@@ -267,12 +267,57 @@ def _assign(full, patch, mask, offset):
     sub[ms] = ps[ms]
 
 
-def _seam_mask(tile_grid, dilate=2):
+def _coarse_date(obs_day, block=9):
+    """Block-median date map: keeps granule regions, drops speckle.
+
+    A raw date-boundary mask flags every 1-2 px date island the newest-clear
+    rule leaves behind, which is most of the canvas, so feathering it washes
+    the whole map toward its local mean.  Medianing the date over `block`
+    pixels keeps the large acquisition footprints (the ones that actually
+    read as rectangles) and erases the isolated islands.
+    """
+    H, W = obs_day.shape
+    b = max(int(block), 1)
+    bh, bw = H // b, W // b
+    if bh == 0 or bw == 0:
+        return np.zeros_like(obs_day)
+    a = obs_day[:bh * b, :bw * b].reshape(bh, b, bw, b).astype(np.float32)
+    a = np.where(a > 0, a, np.nan)
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        med = np.nanmedian(a, axis=(1, 3))
+    med = np.nan_to_num(med, nan=0.0)
+    up = np.repeat(np.repeat(med, b, axis=0), b, axis=1)
+    out = np.zeros_like(obs_day)
+    out[:up.shape[0], :up.shape[1]] = up.astype(obs_day.dtype)
+    return out
+
+
+def _seam_mask(tile_grid, dilate=2, obs_day=None, min_day_gap=2):
+    """Pixels that sit on a mosaic seam.
+
+    Two different things make a seam.  The obvious one is an MGRS tile
+    boundary (two tile ids meeting).  The other, and the one that actually
+    shows up as blocky rectangles, is a *date* boundary: the newest-clear
+    rule can hand adjacent pixels to overpasses several days apart, so the
+    canopy on one side is a few days further into leaf-off than the other.
+    The date test runs on a block-median map so isolated 1-2 px date islands
+    do not count as seams.
+    """
     m = np.zeros(tile_grid.shape, dtype=bool)
+    if obs_day is not None:
+        coarse = _coarse_date(obs_day)
+    else:
+        coarse = None
     for axis in (0, 1):
         for shift in (1, -1):
             other = np.roll(tile_grid, shift, axis=axis)
             m |= ((tile_grid >= 0) & (other >= 0) & (tile_grid != other))
+            if coarse is not None:
+                od = np.roll(coarse, shift, axis=axis)
+                gap = np.abs(coarse.astype(np.int32) - od.astype(np.int32))
+                m |= ((coarse > 0) & (od > 0) & (gap >= int(min_day_gap)))
     for _ in range(int(dilate)):
         grown = m.copy()
         for axis in (0, 1):
@@ -282,6 +327,33 @@ def _seam_mask(tile_grid, dilate=2):
     m[0, :] = m[-1, :] = False
     m[:, 0] = m[:, -1] = False
     return m
+
+
+def _nanboxmean(a, radius):
+    """NaN-aware square box mean via integral images.
+
+    Dependency-free (no scipy) and O(pixels) regardless of radius, so a wide
+    feather costs the same as a narrow one.
+    """
+    r = int(max(radius, 1))
+    H, W = a.shape
+    fin = np.isfinite(a)
+    v = np.where(fin, a, 0.0).astype(np.float64)
+    c = fin.astype(np.float64)
+    pad = r
+    vp = np.pad(v, pad)
+    cp = np.pad(c, pad)
+    k = 2 * r + 1
+    Sv = np.zeros((H + 2 * pad + 1, W + 2 * pad + 1), dtype=np.float64)
+    Sc = np.zeros_like(Sv)
+    Sv[1:, 1:] = vp.cumsum(0).cumsum(1)
+    Sc[1:, 1:] = cp.cumsum(0).cumsum(1)
+    sv = Sv[k:, k:] - Sv[:-k, k:] - Sv[k:, :-k] + Sv[:-k, :-k]
+    sc = Sc[k:, k:] - Sc[:-k, k:] - Sc[k:, :-k] + Sc[:-k, :-k]
+    out = np.full(a.shape, np.nan, dtype=np.float32)
+    ok = sc > 0
+    out[ok] = (sv[ok] / sc[ok]).astype(np.float32)
+    return out
 
 
 def _nanmean3(a):
@@ -295,20 +367,30 @@ def _nanmean3(a):
         return np.nanmean(np.stack(stack), axis=0)
 
 
-def blend_tile_seams(ndvi, redness, tile_grid):
-    """Remove only the narrow MGRS tile-boundary bands.
+def blend_tile_seams(ndvi, redness, tile_grid, obs_day=None,
+                     radius=10, feather=2.0, min_day_gap=2):
+    """Soften mosaic seams over a band wide enough to hide block edges.
 
-    Pixels far from a tile edge keep their exact source value.  Boundary
-    bands get a 3x3 nan-aware mean so adjacent tiles blend into one field
-    instead of showing a mosaic seam.
+    The old pass smoothed a ~4 px band at MGRS tile lines.  A whole granule
+    footprint is a few tens of pixels wide, so a 4 px band left the step
+    visible as a rectangle.  Here the seam band is dilated to `radius` and
+    each pixel in it is mixed toward a box mean of the same radius, weighted
+    so the seam centre gets the full blend and the band edge gets none.
+    Pixels away from any seam are returned unchanged.  The seam set is built
+    from tile ids plus a block-median date map, so it covers real granule
+    edges without treating every 1 px date island as a seam.
     """
-    seam = _seam_mask(tile_grid)
+    seam = _seam_mask(tile_grid, dilate=radius, obs_day=obs_day,
+                      min_day_gap=min_day_gap)
     if not seam.any():
         return ndvi, redness
+    weight = _nanboxmean(seam.astype(np.float32), max(radius // 2, 1))
+    weight = np.clip(np.nan_to_num(weight, nan=0.0) * feather, 0.0, 1.0)
     for arr in (ndvi, redness):
-        mean = _nanmean3(arr)
-        use = seam & np.isfinite(mean) & np.isfinite(arr)
-        arr[use] = mean[use]
+        smooth = _nanboxmean(arr, radius)
+        use = seam & np.isfinite(smooth) & np.isfinite(arr)
+        arr[use] = ((1.0 - weight[use]) * arr[use] +
+                    weight[use] * smooth[use])
     return ndvi, redness
 
 

@@ -575,6 +575,37 @@ def main():
           _q.array_equal(_falling,
                          _phase(0.45, [0.75, 0.62, 0.55, 0.45],
                                 redness=0.80)))
+    # Mosaic seams: two date regions meeting must blend into a ramp, while
+    # pixels away from the boundary must keep their exact source value.
+    from leaf_hls import blend_tile_seams
+    _nv = _q.full((40, 40), 0.30, dtype=_q.float32)
+    _nv[:, 20:] = 0.60
+    _rv = _q.full((40, 40), 0.10, dtype=_q.float32)
+    _od = _q.zeros((40, 40), dtype=_q.int32)
+    _od[:] = 739000
+    _od[:, 20:] = 739006
+    _tg = _q.where(_od > 0, 0, -1).astype(_q.int16)
+    _bn, _br = blend_tile_seams(_nv.copy(), _rv.copy(), _tg,
+                                obs_day=_od, radius=6)
+    _step_before = float(abs(_nv[20, 19] - _nv[20, 20]))
+    _step_after = float(abs(_bn[20, 19] - _bn[20, 20]))
+    check("leaf-seam-step-softened",
+          _step_after < 0.5 * _step_before,
+          f"{_step_before:.3f}->{_step_after:.3f}")
+    check("leaf-seam-ramp-continuous",
+          bool(_q.all(_q.abs(_q.diff(_bn[20, :])) < 0.10)))
+    check("leaf-seam-far-pixel-untouched",
+          abs(float(_bn[0, 0]) - 0.30) < 1e-6 and
+          abs(float(_bn[39, 39]) - 0.60) < 1e-6)
+    # A NaN gap on the seam must stay a gap: the box mean has to ignore it
+    # rather than spread NaN across the boundary.
+    _nv2 = _nv.copy()
+    _nv2[5:9, 17:21] = _q.nan
+    _bn2, _ = blend_tile_seams(_nv2.copy(), _rv.copy(), _tg,
+                               obs_day=_od, radius=6)
+    check("leaf-seam-nan-preserved",
+          bool(_q.isnan(_bn2[6, 18])) and bool(_q.isfinite(_bn2[6, 24])))
+
     _pc, _ = phenology_phase(0.75, [0.75, 0.75], 6, 0.0, False, False)
     check("leaf-crop-subdued", 0.40 <= _pc <= 0.60, _pc)
     _pu, _ = phenology_phase(0.75, [0.75, 0.75], 7, 0.0, False, False)
