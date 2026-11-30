@@ -224,7 +224,7 @@ def _scene_geometry(item, bounds):
         return None
 
 
-def _read_patch(href, geom, resampling, nodata=None):
+def _read_patch(href, geom, resampling, nodata=None, out_shape=None):
     import rasterio
     from rasterio.enums import Resampling as RS
     from rasterio.vrt import WarpedVRT
@@ -238,7 +238,71 @@ def _read_patch(href, geom, resampling, nodata=None):
             kwargs["dtype"] = "float32"
         with WarpedVRT(src, **kwargs) as vrt:
             return vrt.read(1, window=geom["window"],
-                            out_shape=geom["shape"], resampling=rs)
+                            out_shape=out_shape or geom["shape"],
+                            resampling=rs)
+
+
+# A canvas pixel covers ~850 m, an HLS pixel 30 m, so one canvas pixel holds
+# roughly 800 native pixels.  Screening cloud at canvas resolution therefore
+# asks a single 30 m pixel to speak for the whole block.
+SUBPIXEL = 8
+CLEAR_FRACTION = 0.5
+
+
+def _sub_shape(geom, factor=SUBPIXEL):
+    """Oversampled patch shape used for subpixel cloud screening."""
+    h, w = geom["shape"]
+    f = max(1, int(factor))
+    return max(1, int(h) * f), max(1, int(w) * f)
+
+
+def _read_clear_fraction(href, geom, factor=SUBPIXEL, nodata=255):
+    """Clear / snow flags per subpixel of one scene patch.
+
+    The Fmask used to be read with nearest resampling straight to canvas
+    resolution, so one 30 m pixel decided QA for a ~850 m canvas pixel and
+    neighbouring canvas pixels landed on different overpasses.  Screening at
+    `factor`x canvas resolution (about 106 m subpixels) keeps the QA decision
+    coherent and lets the band average reject cloud instead of averaging it
+    in.  The returned arrays are 0/1 on the subpixel grid.
+    """
+    arr = _read_patch(href, geom, "nearest", nodata=nodata,
+                      out_shape=_sub_shape(geom, factor))
+    f = np.clip(np.nan_to_num(arr.astype(np.float32), nan=nodata),
+                0, 255).astype(np.uint8)
+    qa = decode_hls_fmask(f)
+    return (qa["clear"].astype(np.float32),
+            qa["snow"].astype(np.float32))
+
+
+def _pool_weighted(values, weights, shape, factor=SUBPIXEL):
+    """Box-average `values` to canvas `shape`, weighted by `weights`.
+
+    Both inputs are on the `factor`x subpixel grid.  Pixels with no valid
+    value or zero weight are dropped from the mean, so a block that is half
+    cloud keeps only the clear half instead of averaging cloud into the
+    reflectance.
+    """
+    oh, ow = int(shape[0]), int(shape[1])
+    f = max(1, int(factor))
+    hh, ww = oh * f, ow * f
+
+    def fit(a):
+        out = np.full((hh, ww), np.nan, dtype=np.float64)
+        y = min(hh, a.shape[0])
+        x = min(ww, a.shape[1])
+        out[:y, :x] = a[:y, :x]
+        return out
+
+    vals = fit(np.asarray(values, dtype=np.float64))
+    wts = fit(np.asarray(weights, dtype=np.float64))
+    good = np.isfinite(vals) & np.isfinite(wts) & (wts > 0)
+    num = np.where(good, vals * wts, 0.0).reshape(oh, f, ow, f).sum((1, 3))
+    den = np.where(good, wts, 0.0).reshape(oh, f, ow, f).sum((1, 3))
+    out = np.full((oh, ow), np.nan, dtype=np.float32)
+    ok = den > 0
+    out[ok] = (num[ok] / den[ok]).astype(np.float32)
+    return out
 
 
 def _crop(full, offset, shape):
@@ -575,18 +639,22 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
         shape, off = geom["shape"], geom["offset"]
 
         try:
-            fm = _read_patch(signed.assets["Fmask"].href, geom, "nearest",
-                             nodata=255)
+            clear_sub, snow_sub = _read_clear_fraction(
+                signed.assets["Fmask"].href, geom)
         except Exception as exc:
             print(f"[leaf_hls] Fmask skip {item.id}: {exc}")
             continue
-        qa = decode_hls_fmask(fm)
+        clear_frac = _pool_weighted(
+            np.ones(clear_sub.shape, dtype=np.float32), clear_sub, shape)
+        clear_px = clear_frac >= CLEAR_FRACTION
+        snow_frac = _pool_weighted(
+            np.ones(snow_sub.shape, dtype=np.float32), snow_sub, shape)
 
         target_patch = _crop(target, off, shape)
         seen_patch = _crop(observed, off, shape)
-        new = qa["clear"] & target_patch & ~seen_patch
+        new = clear_px & target_patch & ~seen_patch
         # Track snow only where no clear observation exists yet.
-        _assign(snow_seen, qa["valid"] & qa["snow"] & target_patch
+        _assign(snow_seen, (snow_frac >= CLEAR_FRACTION) & target_patch
                 & ~seen_patch, np.ones(shape, dtype=bool), off)
 
         day = _scene_date(item)
@@ -596,40 +664,50 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
             frac = (day - start_day).days / span
             e = min(E - 1, max(0, int(frac * E)))
         e_seen_patch = _crop(ep_seen[e], off, shape)
-        e_new = qa["clear"] & target_patch & ~e_seen_patch
+        e_new = clear_px & target_patch & ~e_seen_patch
         if not new.any() and not e_new.any():
             continue
 
         bands = BANDS[item.collection_id]
         try:
+            sub = _sub_shape(geom)
             red = _read_patch(signed.assets[bands["red"]].href,
-                              geom, "average", nodata=FILL).astype(np.float32)
+                              geom, "average", nodata=FILL,
+                              out_shape=sub).astype(np.float32)
             nir = _read_patch(signed.assets[bands["nir"]].href,
-                              geom, "average", nodata=FILL).astype(np.float32)
+                              geom, "average", nodata=FILL,
+                              out_shape=sub).astype(np.float32)
         except Exception as exc:
             print(f"[leaf_hls] band skip {item.id}: {exc}")
             continue
         red = np.where(red == FILL, np.nan, red * 0.0001)
         nir = np.where(nir == FILL, np.nan, nir * 0.0001)
         with np.errstate(invalid="ignore", divide="ignore"):
-            n = (nir - red) / (nir + red + 1e-6)
-        usable = (new | e_new) & np.isfinite(n) & (red > 0.0) & (nir > 0.0)
+            n_sub = (nir - red) / (nir + red + 1e-6)
+        # Average only over clear subpixels: a half-cloudy canvas pixel keeps
+        # its clear half instead of reading as a dim mixture.
+        n = _pool_weighted(n_sub, clear_sub, shape)
+        usable = (new | e_new) & np.isfinite(n)
         if not usable.any():
             continue
 
         try:
             green = _read_patch(signed.assets[bands["green"]].href,
-                                geom, "average", nodata=FILL).astype(np.float32)
+                                geom, "average", nodata=FILL,
+                                out_shape=sub).astype(np.float32)
             blue = _read_patch(signed.assets[bands["blue"]].href,
-                               geom, "average", nodata=FILL).astype(np.float32)
+                               geom, "average", nodata=FILL,
+                               out_shape=sub).astype(np.float32)
         except Exception:
-            green = np.full(shape, np.nan, dtype=np.float32)
-            blue = np.full(shape, np.nan, dtype=np.float32)
+            green = np.full(sub, np.nan, dtype=np.float32)
+            blue = np.full(sub, np.nan, dtype=np.float32)
         green = np.where(green == FILL, np.nan, green * 0.0001)
         blue = np.where(blue == FILL, np.nan, blue * 0.0001)
         with np.errstate(invalid="ignore", divide="ignore"):
-            r = np.clip(((red / (red + green + blue + 1e-6)) - 0.38) / 0.12,
-                        0.0, 1.0)
+            r_sub = np.clip(((red / (red + green + blue + 1e-6)) - 0.38)
+                            / 0.12, 0.0, 1.0)
+        r_sub = np.where(np.isfinite(r_sub), r_sub, 0.0)
+        r = _pool_weighted(r_sub, clear_sub, shape)
         r = np.where(np.isfinite(r), r, 0.0)
 
         day_ord = day.toordinal() if day else 0
