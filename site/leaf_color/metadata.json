@@ -6,9 +6,9 @@
   "product_name": "NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)",
   "variable": "HLS surface reflectance (blue/green/red/NIR) + Fmask -> NDVI + redness -> circular phenology phase 0..1",
   "source_url": "https://planetarycomputer.microsoft.com/dataset/hls2-l30",
-  "data_time_utc": "HLS newest-clear observation 2026-11-26 (observations <= 21 days old; 45-day search window); retrieved 2026-11-28 08:51 PM EST",
-  "source_last_modified_utc": "mosaic sig 80f3e9783243",
-  "processing_time_utc": "2026-11-28 08:51 PM EST",
+  "data_time_utc": "HLS newest-clear observation 2026-11-26 (observations <= 21 days old; 45-day search window); retrieved 2026-11-29 08:19 PM EST",
+  "source_last_modified_utc": "mosaic sig e2c7b3a12ac0",
+  "processing_time_utc": "2026-11-29 08:19 PM EST",
   "units": "phenology phase 0..1 (display color); source HLS NDVI/reflectance",
   "spatial_resolution_source": "30 m NASA HLS (MGRS/UTM), reprojected to canvas",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -105,7 +105,7 @@
       },
       "T16TCT": {
         "l30": "HLS.L30.T16TCT.2026329T164600.v2.0",
-        "s30": "HLS.S30.T16TCT.2026319T165701.v2.0"
+        "s30": "HLS.S30.T16TCT.2026315T170539.v2.0"
       },
       "T16UEU": {
         "l30": "HLS.L30.T16UEU.2026299T163310.v2.0",
@@ -129,7 +129,7 @@
       },
       "T17UNP": {
         "s30": "HLS.S30.T17UNP.2026305T161421.v2.0",
-        "l30": "HLS.L30.T17UNP.2026326T161443.v2.0"
+        "l30": "HLS.L30.T17UNP.2026320T160244.v2.0"
       },
       "T17UPP": {
         "s30": "HLS.S30.T17UPP.2026305T161421.v2.0",
@@ -144,7 +144,7 @@
         "l30": "HLS.L30.T18UUU.2026322T154958.v2.0"
       },
       "T17UNQ": {
-        "s30": "HLS.S30.T17UNQ.2026300T162651.v2.0",
+        "s30": "HLS.S30.T17UNQ.2026305T161421.v2.0",
         "l30": "HLS.L30.T17UNQ.2026295T160805.v2.0"
       },
       "T18UVU": {
@@ -153,7 +153,7 @@
       },
       "T17UPQ": {
         "s30": "HLS.S30.T17UPQ.2026305T161421.v2.0",
-        "l30": "HLS.L30.T17UPQ.2026303T160829.v2.0"
+        "l30": "HLS.L30.T17UPQ.2026310T161419.v2.0"
       },
       "T17UQQ": {
         "s30": "HLS.S30.T17UQQ.2026305T161421.v2.0",
@@ -168,8 +168,7 @@
         "l30": "HLS.L30.T18UVV.2026321T155548.v2.0"
       },
       "T17UQR": {
-        "s30": "HLS.S30.T17UQR.2026330T161619.v2.0",
-        "l30": "HLS.L30.T17UQR.2026305T155545.v2.0"
+        "s30": "HLS.S30.T17UQR.2026330T161619.v2.0"
       },
       "T18UWU": {
         "l30": "HLS.L30.T18UWU.2026299T154344.v2.0",
@@ -241,7 +240,7 @@
       },
       "T16TCR": {
         "l30": "HLS.L30.T16TCR.2026321T164624.v2.0",
-        "s30": "HLS.S30.T16TCR.2026302T165419.v2.0"
+        "s30": "HLS.S30.T16TCR.2026304T164431.v2.0"
       },
       "T16TCS": {
         "l30": "HLS.L30.T16TCS.2026321T164600.v2.0",
@@ -329,7 +328,7 @@
       },
       "T17TPF": {
         "l30": "HLS.L30.T17TPF.2026304T160416.v2.0",
-        "s30": "HLS.S30.T17TPF.2026325T161601.v2.0"
+        "s30": "HLS.S30.T17TPF.2026314T160651.v2.0"
       },
       "T17TNG": {
         "l30": "HLS.L30.T17TNG.2026329T155807.v2.0",
@@ -337,10 +336,10 @@
       },
       "T17TNF": {
         "l30": "HLS.L30.T17TNF.2026304T160416.v2.0",
-        "s30": "HLS.S30.T17TNF.2026325T161601.v2.0"
+        "s30": "HLS.S30.T17TNF.2026314T160651.v2.0"
       },
       "T18TTM": {
-        "l30": "HLS.L30.T18TTM.2026321T155747.v2.0",
+        "l30": "HLS.L30.T18TTM.2026322T155158.v2.0",
         "s30": "HLS.S30.T18TTM.2026302T160401.v2.0"
       },
       "T17TQH": {
@@ -353,11 +352,11 @@
       },
       "T17TPH": {
         "l30": "HLS.L30.T17TPH.2026304T160353.v2.0",
-        "s30": "HLS.S30.T17TPH.2026325T161601.v2.0"
+        "s30": "HLS.S30.T17TPH.2026314T160651.v2.0"
       },
       "T17TPG": {
         "l30": "HLS.L30.T17TPG.2026304T160353.v2.0",
-        "s30": "HLS.S30.T17TPG.2026305T161421.v2.0"
+        "s30": "HLS.S30.T17TPG.2026314T160651.v2.0"
       },
       "T17TNH": {
         "l30": "HLS.L30.T17TNH.2026321T155747.v2.0",
@@ -365,7 +364,7 @@
       },
       "T17TQK": {
         "l30": "HLS.L30.T17TQK.2026304T160329.v2.0",
-        "s30": "HLS.S30.T17TQK.2026320T161539.v2.0"
+        "s30": "HLS.S30.T17TQK.2026314T160651.v2.0"
       },
       "T17TQJ": {
         "l30": "HLS.L30.T17TQJ.2026322T155110.v2.0",
@@ -373,7 +372,7 @@
       },
       "T17TPK": {
         "l30": "HLS.L30.T17TPK.2026328T160333.v2.0",
-        "s30": "HLS.S30.T17TPK.2026327T161651.v2.0"
+        "s30": "HLS.S30.T17TPK.2026320T162651.v2.0"
       },
       "T17TPJ": {
         "l30": "HLS.L30.T17TPJ.2026304T160329.v2.0",
@@ -400,7 +399,7 @@
         "s30": "HLS.S30.T18TUS.2026305T161421.v2.0"
       },
       "T15TVJ": {
-        "s30": "HLS.S30.T15TVJ.2026320T170601.v2.0",
+        "s30": "HLS.S30.T15TVJ.2026313T171531.v2.0",
         "l30": "HLS.L30.T15TVJ.2026320T165301.v2.0"
       },
       "T15TWJ": {
@@ -424,7 +423,7 @@
         "l30": "HLS.L30.T15TWL.2026320T165237.v2.0"
       },
       "T15TVM": {
-        "s30": "HLS.S30.T15TVM.2026318T171559.v2.0",
+        "s30": "HLS.S30.T15TVM.2026320T170601.v2.0",
         "l30": "HLS.L30.T15TVM.2026326T170431.v2.0"
       },
       "T15TWM": {
@@ -432,7 +431,7 @@
         "l30": "HLS.L30.T15TWM.2026303T165818.v2.0"
       },
       "T15UVQ": {
-        "s30": "HLS.S30.T15UVQ.2026298T172711.v2.0",
+        "s30": "HLS.S30.T15UVQ.2026303T171431.v2.0",
         "l30": "HLS.L30.T15UVQ.2026303T165754.v2.0"
       },
       "T15TXM": {
@@ -452,7 +451,7 @@
         "l30": "HLS.L30.T17TKE.2026327T161052.v2.0"
       },
       "T17TLE": {
-        "s30": "HLS.S30.T17TLE.2026323T162559.v2.0",
+        "s30": "HLS.S30.T17TLE.2026313T162509.v2.0",
         "l30": "HLS.L30.T17TLE.2026302T161701.v2.0"
       },
       "T17TME": {
@@ -540,8 +539,8 @@
         "l30": "HLS.L30.T17TNL.2026328T160309.v2.0"
       },
       "T17TPL": {
-        "s30": "HLS.S30.T17TPL.2026320T162651.v2.0",
-        "l30": "HLS.L30.T17TPL.2026304T160305.v2.0"
+        "s30": "HLS.S30.T17TPL.2026303T162419.v2.0",
+        "l30": "HLS.L30.T17TPL.2026328T160309.v2.0"
       },
       "T17TMM": {
         "s30": "HLS.S30.T17TMM.2026303T162419.v2.0",
@@ -556,7 +555,7 @@
         "l30": "HLS.L30.T17TPM.2026320T160244.v2.0"
       },
       "T17TNE": {
-        "l30": "HLS.L30.T17TNE.2026304T160440.v2.0",
+        "l30": "HLS.L30.T17TNE.2026321T155835.v2.0",
         "s30": "HLS.S30.T17TNE.2026302T160401.v2.0"
       },
       "T18TVK": {
@@ -604,7 +603,7 @@
         "l30": "HLS.L30.T16TBK.2026322T164151.v2.0"
       },
       "T16TCK": {
-        "s30": "HLS.S30.T16TCK.2026319T165701.v2.0",
+        "s30": "HLS.S30.T16TCK.2026314T164521.v2.0",
         "l30": "HLS.L30.T16TCK.2026300T162923.v2.0"
       },
       "T15TXF": {
@@ -620,7 +619,7 @@
         "l30": "HLS.L30.T16TBL.2026322T164127.v2.0"
       },
       "T16TCL": {
-        "s30": "HLS.S30.T16TCL.2026317T165541.v2.0",
+        "s30": "HLS.S30.T16TCL.2026314T164521.v2.0",
         "l30": "HLS.L30.T16TCL.2026300T162859.v2.0"
       },
       "T16TBM": {
@@ -644,7 +643,7 @@
         "l30": "HLS.L30.T16TCN.2026322T164103.v2.0"
       },
       "T16TDN": {
-        "s30": "HLS.S30.T16TDN.2026317T165541.v2.0",
+        "s30": "HLS.S30.T16TDN.2026312T165519.v2.0",
         "l30": "HLS.L30.T16TDN.2026323T163449.v2.0"
       },
       "T16TCP": {
@@ -657,14 +656,14 @@
       },
       "T15TVH": {
         "l30": "HLS.L30.T15TVH.2026320T165325.v2.0",
-        "s30": "HLS.S30.T15TVH.2026320T170601.v2.0"
+        "s30": "HLS.S30.T15TVH.2026313T171531.v2.0"
       },
       "T15TWH": {
         "l30": "HLS.L30.T15TWH.2026321T164711.v2.0",
         "s30": "HLS.S30.T15TWH.2026302T165419.v2.0"
       },
       "T15TVN": {
-        "l30": "HLS.L30.T15TVN.2026303T165818.v2.0",
+        "l30": "HLS.L30.T15TVN.2026318T170435.v2.0",
         "s30": "HLS.S30.T15TVN.2026303T171431.v2.0"
       },
       "T17TQF": {
@@ -681,7 +680,7 @@
       },
       "T16TFQ": {
         "s30": "HLS.S30.T16TFQ.2026301T163401.v2.0",
-        "l30": "HLS.L30.T16TFQ.2026317T162207.v2.0"
+        "l30": "HLS.L30.T16TFQ.2026324T162817.v2.0"
       },
       "T17TLK": {
         "s30": "HLS.S30.T17TLK.2026303T162419.v2.0",
@@ -689,7 +688,7 @@
       },
       "T16TFR": {
         "s30": "HLS.S30.T16TFR.2026301T163401.v2.0",
-        "l30": "HLS.L30.T16TFR.2026317T162143.v2.0"
+        "l30": "HLS.L30.T16TFR.2026324T162753.v2.0"
       },
       "T17TLM": {
         "s30": "HLS.S30.T17TLM.2026323T162559.v2.0",
@@ -708,11 +707,11 @@
         "l30": "HLS.L30.T17UMP.2026325T162051.v2.0"
       },
       "T15TVE": {
-        "s30": "HLS.S30.T15TVE.2026325T170619.v2.0",
+        "s30": "HLS.S30.T15TVE.2026320T170601.v2.0",
         "l30": "HLS.L30.T15TVE.2026296T165408.v2.0"
       },
       "T15TVF": {
-        "s30": "HLS.S30.T15TVF.2026295T170339.v2.0",
+        "s30": "HLS.S30.T15TVF.2026320T170601.v2.0",
         "l30": "HLS.L30.T15TVF.2026296T165344.v2.0"
       },
       "T15TWF": {
@@ -745,14 +744,14 @@
       },
       "T17TPE": {
         "s30": "HLS.S30.T17TPE.2026302T160401.v2.0",
-        "l30": "HLS.L30.T17TPE.2026306T155220.v2.0"
+        "l30": "HLS.L30.T17TPE.2026321T155835.v2.0"
       },
       "T16TGP": {
         "l30": "HLS.L30.T16TGP.2026301T162201.v2.0",
         "s30": "HLS.S30.T16TGP.2026303T162419.v2.0"
       },
       "T16TFP": {
-        "l30": "HLS.L30.T16TFP.2026301T162201.v2.0",
+        "l30": "HLS.L30.T16TFP.2026324T162817.v2.0",
         "s30": "HLS.S30.T16TFP.2026301T163401.v2.0"
       },
       "T16TEP": {
@@ -777,7 +776,7 @@
       },
       "T16TDK": {
         "s30": "HLS.S30.T16TDK.2026301T163401.v2.0",
-        "l30": "HLS.L30.T16TDK.2026300T162923.v2.0"
+        "l30": "HLS.L30.T16TDK.2026323T163537.v2.0"
       },
       "T16TDL": {
         "s30": "HLS.S30.T16TDL.2026301T163401.v2.0",
@@ -788,7 +787,7 @@
         "l30": "HLS.L30.T16TDM.2026323T163449.v2.0"
       },
       "T16TCQ": {
-        "s30": "HLS.S30.T16TCQ.2026317T165541.v2.0",
+        "s30": "HLS.S30.T16TCQ.2026312T165519.v2.0",
         "l30": "HLS.L30.T16TCQ.2026298T164033.v2.0"
       },
       "T16TDQ": {
@@ -800,36 +799,36 @@
         "l30": "HLS.L30.T16TEQ.2026323T163402.v2.0"
       },
       "T17TQE": {
-        "s30": "HLS.S30.T17TQE.2026324T155549.v2.0",
-        "l30": "HLS.L30.T17TQE.2026306T155220.v2.0"
+        "s30": "HLS.S30.T17TQE.2026314T160651.v2.0",
+        "l30": "HLS.L30.T17TQE.2026322T155222.v2.0"
       },
       "T18TTK": {
-        "s30": "HLS.S30.T18TTK.2026324T155549.v2.0",
-        "l30": "HLS.L30.T18TTK.2026306T155220.v2.0"
+        "s30": "HLS.S30.T18TTK.2026312T160451.v2.0",
+        "l30": "HLS.L30.T18TTK.2026322T155222.v2.0"
       },
       "T18TUK": {
-        "s30": "HLS.S30.T18TUK.2026321T155701.v2.0",
-        "l30": "HLS.L30.T18TUK.2026306T155220.v2.0"
+        "s30": "HLS.S30.T18TUK.2026312T160451.v2.0",
+        "l30": "HLS.L30.T18TUK.2026323T154613.v2.0"
       },
       "T18TUL": {
         "s30": "HLS.S30.T18TUL.2026301T155701.v2.0",
-        "l30": "HLS.L30.T18TUL.2026306T155156.v2.0"
+        "l30": "HLS.L30.T18TUL.2026322T155158.v2.0"
       },
       "T18TVL": {
         "s30": "HLS.S30.T18TVL.2026302T160401.v2.0",
-        "l30": "HLS.L30.T18TVL.2026308T153935.v2.0"
+        "l30": "HLS.L30.T18TVL.2026323T154549.v2.0"
       },
       "T18TUM": {
         "s30": "HLS.S30.T18TUM.2026302T160401.v2.0",
-        "l30": "HLS.L30.T18TUM.2026306T155132.v2.0"
+        "l30": "HLS.L30.T18TUM.2026322T155134.v2.0"
       },
       "T18TVM": {
         "s30": "HLS.S30.T18TVM.2026302T160401.v2.0",
-        "l30": "HLS.L30.T18TVM.2026308T153935.v2.0"
+        "l30": "HLS.L30.T18TVM.2026323T154525.v2.0"
       },
       "T18TVN": {
         "s30": "HLS.S30.T18TVN.2026301T155701.v2.0",
-        "l30": "HLS.L30.T18TVN.2026308T153911.v2.0"
+        "l30": "HLS.L30.T18TVN.2026323T154525.v2.0"
       },
       "T16TET": {
         "l30": "HLS.L30.T16TET.2026323T163338.v2.0",
@@ -841,7 +840,7 @@
       },
       "T17UMQ": {
         "s30": "HLS.S30.T17UMQ.2026298T162341.v2.0",
-        "l30": "HLS.L30.T17UMQ.2026293T162027.v2.0"
+        "l30": "HLS.L30.T17UMQ.2026295T160829.v2.0"
       },
       "T15TXK": {
         "s30": "HLS.S30.T15TXK.2026302T165419.v2.0",
@@ -849,18 +848,18 @@
       },
       "T15TYK": {
         "s30": "HLS.S30.T15TYK.2026302T165419.v2.0",
-        "l30": "HLS.L30.T15TYK.2026298T164033.v2.0"
+        "l30": "HLS.L30.T15TYK.2026321T164648.v2.0"
       },
       "T15TXL": {
         "l30": "HLS.L30.T15TXL.2026320T165237.v2.0",
         "s30": "HLS.S30.T15TXL.2026297T165351.v2.0"
       },
       "T15TYL": {
-        "l30": "HLS.L30.T15TYL.2026296T165232.v2.0",
+        "l30": "HLS.L30.T15TYL.2026320T165237.v2.0",
         "s30": "HLS.S30.T15TYL.2026297T165351.v2.0"
       },
       "T15TVG": {
-        "s30": "HLS.S30.T15TVG.2026290T170311.v2.0",
+        "s30": "HLS.S30.T15TVG.2026292T170711.v2.0",
         "l30": "HLS.L30.T15TVG.2026296T165344.v2.0"
       },
       "T16UFU": {
@@ -876,21 +875,20 @@
         "l30": "HLS.L30.T17ULQ.2026293T162027.v2.0"
       },
       "T15UVP": {
-        "s30": "HLS.S30.T15UVP.2026298T171409.v2.0",
+        "s30": "HLS.S30.T15UVP.2026303T171431.v2.0",
         "l30": "HLS.L30.T15UVP.2026303T165754.v2.0"
       },
       "T16UGA": {
-        "s30": "HLS.S30.T16UGA.2026296T163339.v2.0",
-        "l30": "HLS.L30.T16UGA.2026292T162632.v2.0"
+        "s30": "HLS.S30.T16UGA.2026304T164431.v2.0"
       }
     },
     "selected_scene_count": 1260,
-    "used_scene_count": 1151,
-    "composite_sig": "80f3e97832437bcd51aa421c189854a33e9039f50abcdc0379cf1e87198b4331",
+    "used_scene_count": 1152,
+    "composite_sig": "e2c7b3a12ac01dbf3b1530a78222a8104e036871e87560431a794e0d5550d3ac",
     "composite_date": "2026-11-26",
-    "source_age_days": 3,
+    "source_age_days": 4,
     "stale": false,
-    "retrieved": "2026-11-28 08:51 PM EST",
+    "retrieved": "2026-11-29 08:19 PM EST",
     "native_resolution_m": 30,
     "native_crs": "NASA HLS MGRS / UTM",
     "resampling": "average surface reflectance, nearest Fmask, into the shared 1800x1175 EPSG:4326 canvas",
@@ -915,17 +913,17 @@
         "trend_full": 0.12
       },
       "observed": {
-        "ndvi_p05": 0.27,
-        "ndvi_p50": 0.5197,
-        "ndvi_p95": 0.712,
+        "ndvi_p05": 0.2995,
+        "ndvi_p50": 0.5198,
+        "ndvi_p95": 0.6829,
         "redness_p50": 0.2923,
-        "redness_p90": 0.5432,
-        "trend_p10": -0.0834,
+        "redness_p90": 0.5046,
+        "trend_p10": -0.0852,
         "trend_p50": 0.0,
-        "trend_p90": 0.045,
-        "phase_p10": 0.119,
-        "phase_p50": 0.3665,
-        "phase_p90": 0.56
+        "trend_p90": 0.0487,
+        "phase_p10": 0.1289,
+        "phase_p50": 0.3637,
+        "phase_p90": 0.5533
       },
       "mapping": "absolute NDVI as a fraction of each land-cover class's summer canopy potential -> greenness (a mid-autumn NDVI is a partial canopy, not full green); observed NDVI rise confirms green-up, observed decline suppresses it; red chromaticity gated by canopy -> senescence color; no calendar/seasonal clock"
     },
@@ -933,15 +931,15 @@
     "water_mask": "assets/great_lakes_watermask.png (shared)",
     "algorithm": "one HLS newest-clear temporal mosaic over the full basin -> spatially despiked NDVI/redness -> NDVI as a fraction of the land-cover class summer potential + observed multi-epoch NDVI change + red chromaticity -> single continuous phase field -> unchanged 19-anchor OKLab circular LUT; no per-tile gradients"
   },
-  "source_id": "leaf-hls-v3-80f3e9783243-r13",
-  "source_version": "leaf-hls-v3-80f3e9783243-r13",
+  "source_id": "leaf-hls-v3-e2c7b3a12ac0-r13",
+  "source_version": "leaf-hls-v3-e2c7b3a12ac0-r13",
   "stats": {
-    "observed_pixels": 1235633,
+    "observed_pixels": 1231784,
     "opaque_pixels": 1542992,
     "vegetated_pixels": 1542992,
     "coverage_fraction": 1.0,
-    "phase_mean": 0.3677,
-    "stale_dropped_pixels": 122468
+    "phase_mean": 0.3678,
+    "stale_dropped_pixels": 135637
   },
-  "overlay_description": "<p><b>Legend</b><br><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/leaf_color/legend.png?v=leaf-hls-v3-80f3e9783243-r13\" width=\"600\" alt=\"legend\"><br>What each color means (one trip around the year, left to right on the key): <b>deep blue</b> = dormant winter; <b>light blue/cyan</b> = spring awakening and bud break; <b>teal-green</b> = leaf emergence; <b>green</b> = growing season; <b>yellow-green/yellow</b> = first color; <b>orange</b> = autumn coloring; <b>red/magenta</b> = peak color into leaf drop; <b>purple</b> = late drop returning to <b>deep-blue</b> dormant (the scale wraps: both ends are winter). Color is the satellite-derived growth stage, not the color of individual trees. Every vegetated land pixel is painted from the newest clear HLS observation in the rolling window; persistent gaps fall back to the most recent valid observation. <b>Transparent = cities, bare ground, open water, or non-vegetated land</b>.</p><p>NASA HLS harmonized Landsat/Sentinel-2 observations + derived phenology state</p><p><b>Units:</b> phenology color scale (circular)<br/><b>Source:</b> NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)<br/><b>Update:</b> LATEST AVAILABLE COMPOSITE<br/><b>Provenance:</b> <a href=\"https://planetarycomputer.microsoft.com/dataset/hls2-l30\">https://planetarycomputer.microsoft.com/dataset/hls2-l30</a></p>"
+  "overlay_description": "<p><b>Legend</b><br><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/leaf_color/legend.png?v=leaf-hls-v3-e2c7b3a12ac0-r13\" width=\"600\" alt=\"legend\"><br>What each color means (one trip around the year, left to right on the key): <b>deep blue</b> = dormant winter; <b>light blue/cyan</b> = spring awakening and bud break; <b>teal-green</b> = leaf emergence; <b>green</b> = growing season; <b>yellow-green/yellow</b> = first color; <b>orange</b> = autumn coloring; <b>red/magenta</b> = peak color into leaf drop; <b>purple</b> = late drop returning to <b>deep-blue</b> dormant (the scale wraps: both ends are winter). Color is the satellite-derived growth stage, not the color of individual trees. Every vegetated land pixel is painted from the newest clear HLS observation in the rolling window; persistent gaps fall back to the most recent valid observation. <b>Transparent = cities, bare ground, open water, or non-vegetated land</b>.</p><p>NASA HLS harmonized Landsat/Sentinel-2 observations + derived phenology state</p><p><b>Units:</b> phenology color scale (circular)<br/><b>Source:</b> NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)<br/><b>Update:</b> LATEST AVAILABLE COMPOSITE<br/><b>Provenance:</b> <a href=\"https://planetarycomputer.microsoft.com/dataset/hls2-l30\">https://planetarycomputer.microsoft.com/dataset/hls2-l30</a></p>"
 }
