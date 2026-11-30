@@ -629,6 +629,51 @@ def main():
           abs(float(_bn3[20, 19]) - float(_bn3[20, 20])) <
           0.5 * abs(float(_nv[20, 19]) - float(_nv[20, 20])))
 
+    # Subpixel cloud screening: the band average must be taken over clear
+    # subpixels only.  A canvas pixel that is half cloud keeps the clear
+    # half's NDVI instead of reading as a dim mixture, and a fully cloudy
+    # canvas pixel is rejected rather than filled with cloud NDVI (~0).
+    from leaf_hls import _pool_weighted, _sub_shape, SUBPIXEL
+    _sh = _sub_shape({"shape": (4, 3)})
+    check("leaf-subpixel-shape",
+          _sh == (4 * SUBPIXEL, 3 * SUBPIXEL), _sh)
+    _f = int(SUBPIXEL)
+    _vals = _q.full((4 * _f, 3 * _f), 0.05, dtype=_q.float32)
+    _vals[:, :2 * _f] = 0.60            # two clear columns read as canopy
+    _wts = _q.zeros((4 * _f, 3 * _f), dtype=_q.float32)
+    _wts[:, :2 * _f] = 1.0             # third column is cloud
+    _pooled = _pool_weighted(_vals, _wts, (4, 3))
+    check("leaf-subpixel-cloud-excluded",
+          bool(_q.all(_q.abs(_pooled[:, :2] - 0.60) < 1e-6)) and
+          bool(_q.all(_q.isnan(_pooled[:, 2]))), float(_pooled[0, 0]))
+    _half = _q.zeros((4 * _f, 3 * _f), dtype=_q.float32)
+    _half[:, :_f] = 0.70               # only the left third is clear
+    _ph = _pool_weighted(_vals, _half, (4, 3))
+    check("leaf-subpixel-half-cloud",
+          bool(_q.all(_q.abs(_ph[:, 0] - 0.60) < 1e-6)), _ph[0, 0])
+
+    # Averaging reflectance mixes fill (-9999) into the mean, so a sentinel
+    # test can never catch it.  A fill-contaminated subpixel used to divide
+    # by a near-zero denominator and emit NDVI of -54 or +525, which then
+    # painted isolated dark specks.  Non-positive reflectance must be
+    # dropped, and every surviving value must stay in [-1, 1].
+    from leaf_hls import _ndvi_subpixels
+    _r = _q.array([5000.0, 0.0, -41.0, 1e-6, -9999.0, 5000.0],
+                  dtype=_q.float32)
+    _n = _q.array([3000.0, 3000.0, 3000.0, 0.0, -41.0, 0.0],
+                  dtype=_q.float32)
+    _nd = _ndvi_subpixels(_r, _n)
+    check("leaf-ndvi-rejects-fill",
+          bool(_q.isnan(_nd[1])) and bool(_q.isnan(_nd[2])) and
+          bool(_q.isnan(_nd[3])) and bool(_q.isnan(_nd[4])) and
+          bool(_q.isnan(_nd[5])), float(_nd[0]))
+    _fin = _nd[_q.isfinite(_nd)]
+    check("leaf-ndvi-physical-range",
+          bool(_q.all(_fin >= -1.0)) and bool(_q.all(_fin <= 1.0)),
+          (float(_fin.min()), float(_fin.max())))
+    check("leaf-ndvi-plausible", abs(float(_nd[0]) + 0.25) < 1e-4,
+          float(_nd[0]))
+
     _pc, _ = phenology_phase(0.75, [0.75, 0.75], 6, 0.0, False, False)
     check("leaf-crop-subdued", 0.40 <= _pc <= 0.60, _pc)
     _pu, _ = phenology_phase(0.75, [0.75, 0.75], 7, 0.0, False, False)
