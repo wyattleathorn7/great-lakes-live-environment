@@ -594,9 +594,18 @@ def main():
           f"{_step_before:.3f}->{_step_after:.3f}")
     check("leaf-seam-ramp-continuous",
           bool(_q.all(_q.abs(_q.diff(_bn[20, :])) < 0.10)))
-    check("leaf-seam-far-pixel-untouched",
-          abs(float(_bn[0, 0]) - 0.30) < 1e-6 and
-          abs(float(_bn[39, 39]) - 0.60) < 1e-6)
+    # Levelling a scene shifts all its pixels by one constant, so the
+    # overall distribution and within-scene differences must survive.
+    from leaf_hls import balance_scene_offsets
+    _sc0 = _q.full((40, 40), 5, dtype=_q.int32)
+    _sc0[:, 20:] = 9
+    _nb = _q.full((40, 40), 0.30, dtype=_q.float32)
+    _nb[:, 20:] = 0.36          # realistic 0.06 granule offset
+    _bal = balance_scene_offsets(_nb.copy(), _sc0)
+    check("leaf-seam-levels-preserved",
+          abs(float(_q.nanmean(_bal)) - float(_q.nanmean(_nb))) < 1e-5 and
+          abs(float(_bal[0, 0]) - float(_bal[0, 39])) < 2e-3 and
+          abs(float(_bal[0, 0]) - float(_bal[39, 5])) < 1e-6)
     # A NaN gap on the seam must stay a gap: the box mean has to ignore it
     # rather than spread NaN across the boundary.
     _nv2 = _nv.copy()
