@@ -22,7 +22,9 @@ jobs:
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
           LEAF_DEBUG_DUMP: ${{ runner.temp }}/leaf_debug.npz
-        run: python scripts/build_leaf_color.py
+        run: |
+          rm -f output/state/leaf_color.json
+          python scripts/build_leaf_color.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
