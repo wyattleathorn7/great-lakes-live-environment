@@ -674,6 +674,25 @@ def main():
     check("leaf-ndvi-plausible", abs(float(_nd[0]) + 0.25) < 1e-4,
           float(_nd[0]))
 
+    # A wide gap must fill from the observed field around it, smoothly, and
+    # must not fall back to the dormant colour.  Snow and staleness gaps are
+    # tile-shaped and can be hundreds of pixels wide, so an unsmoothed or
+    # dormant fill reads as a hard navy block in the middle of the gradient.
+    from build_leaf_color import fill_phase
+    _g = _q.full((80, 80), 0.42, dtype=_q.float32)
+    _tgt = _q.ones((80, 80), dtype=bool)
+    _g[20:60, 20:60] = _q.nan
+    _fg = fill_phase(_g, _tgt, None, dormant=0.02)
+    check("leaf-fill-complete", bool(_q.all(_q.isfinite(_fg))))
+    check("leaf-fill-not-dormant", float(_q.min(_fg[20:60, 20:60])) > 0.30,
+          float(_q.min(_fg[20:60, 20:60])))
+    _step = _q.abs(_fg[:, 20] - _fg[:, 19])
+    check("leaf-fill-no-hard-edge", float(_q.max(_step)) < 0.05,
+          float(_q.max(_step)))
+    check("leaf-fill-keeps-observed",
+          bool(_q.allclose(_fg[:19], 0.42)) and
+          bool(_q.allclose(_fg[61:], 0.42)))
+
     _pc, _ = phenology_phase(0.75, [0.75, 0.75], 6, 0.0, False, False)
     check("leaf-crop-subdued", 0.40 <= _pc <= 0.60, _pc)
     _pu, _ = phenology_phase(0.75, [0.75, 0.75], 7, 0.0, False, False)

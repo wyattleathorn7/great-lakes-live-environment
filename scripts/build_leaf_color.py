@@ -53,7 +53,7 @@ KML_FILE = "Great_Lakes_Live_Leaf_Color.kml"
 OVERLAY_NAME = "\U0001F342 LIVE LEAF COLOR"
 SKIP_NOTE = "Turn on/off independently of all other layers."
 HIST_SHAPE = (294, 450)  # quarter-res history grids
-ENGINE = "hls-v10"
+ENGINE = "hls-v11"
 
 
 def main():
@@ -184,9 +184,12 @@ def _build(bounds, W, H, scenes, sig, lookback):
     snow = mosaic["snow_seen"] & veg & ~mosaic["observed"]
     phase, details = compute_phase_grid(ndvi, lc, redness, snow, epochs,
                                         return_details=True)
-    # Snow-covered vegetation is dormant winter (the circular scale's deep
-    # blue end), not a hole.  This keeps winter coverage continuous.
-    phase = np.where(snow & veg, 0.02, phase)
+    # A snow-covered pixel has no clear overpass, so its canopy state is
+    # unknown; it is a gap, not a verdict.  Painting every snow pixel dormant
+    # blue turned the mosaic's tile footprints into hard navy blocks, and it
+    # also claimed that conifer stands under snow were bare.  fill_phase
+    # interpolates these gaps from this week's observations instead, so the
+    # map stays one continuous field.
     phase_obs = np.array(phase, dtype=float)
 
     prev_phase = load_prev_phase(W, H)
@@ -365,9 +368,13 @@ def fill_phase(phase, target, prev_phase=None, dormant=0.02):
     this week's field -> previous published phase -> dormant winter blue as
     the final full-coverage backstop.  Nearest-valid comes first so a stale
     green phase from an older run cannot leak into this week's gaps.
-    rasterio.fill is part of the existing rasterio dependency, so large
-    cloud gaps fill from the closest valid phenology instead of becoming
-    artificial blue blocks.
+
+    The interpolation is smoothed: GDAL's conic search leaves concentric
+    rings inside a large gap, and a snow- or staleness-shaped gap can be
+    hundreds of pixels wide, so unsmoothed fill reads as a flat block with
+    a hard edge.  Eight 3x3 passes remove the rings while keeping the gap
+    anchored to the observed field around it.  Observed pixels are never
+    touched by this function.
     """
     from rasterio.fill import fillnodata
     out = np.array(phase, dtype=float)
@@ -376,7 +383,7 @@ def fill_phase(phase, target, prev_phase=None, dormant=0.02):
         seed = np.where(known, out, 0.0).astype(np.float64)
         filled = fillnodata(seed, mask=known.astype(np.uint8),
                             max_search_distance=10000,
-                            smoothing_iterations=0)
+                            smoothing_iterations=8)
         use = target & ~known
         out[use] = filled[use]
         known = np.isfinite(out)
