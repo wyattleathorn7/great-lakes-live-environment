@@ -652,6 +652,26 @@ def main():
     check("leaf-subpixel-half-cloud",
           bool(_q.all(_q.abs(_ph[:, 0] - 0.60) < 1e-6)), _ph[0, 0])
 
+    # Averaging reflectance mixes fill (-9999) into the mean, so a sentinel
+    # test can never catch it.  A fill-contaminated subpixel used to divide
+    # by a near-zero denominator and emit NDVI of -54 or +525, which then
+    # painted isolated dark specks.  Non-positive reflectance must be
+    # dropped, and every surviving value must stay in [-1, 1].
+    from leaf_hls import _ndvi_subpixels
+    _r = _q.array([5000.0, 0.0, -41.0, 1e-6, -9999.0, 5000.0],
+                  dtype=_q.float32)
+    _n = _q.array([3000.0, 3000.0, 3000.0, 0.0, -41.0, 0.0],
+                  dtype=_q.float32)
+    _nd = _ndvi_subpixels(_r, _n)
+    check("leaf-ndvi-rejects-fill",
+          bool(_q.isnan(_nd[1])) and bool(_q.isnan(_nd[2])) and
+          bool(_q.isnan(_nd[3])) and bool(_q.isnan(_nd[4])) and
+          bool(_q.isnan(_nd[5])), _nd)
+    _fin = _nd[_q.isfinite(_nd)]
+    check("leaf-ndvi-physical-range",
+          bool(_q.all(_fin >= -1.0)) and bool(_q.all(_fin <= 1.0)), _fin)
+    check("leaf-ndvi-plausible", abs(float(_nd[0]) + 0.25) < 1e-4, _nd[0])
+
     _pc, _ = phenology_phase(0.75, [0.75, 0.75], 6, 0.0, False, False)
     check("leaf-crop-subdued", 0.40 <= _pc <= 0.60, _pc)
     _pu, _ = phenology_phase(0.75, [0.75, 0.75], 7, 0.0, False, False)

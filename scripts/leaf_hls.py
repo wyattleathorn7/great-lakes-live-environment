@@ -305,6 +305,24 @@ def _pool_weighted(values, weights, shape, factor=SUBPIXEL):
     return out
 
 
+def _ndvi_subpixels(red, nir):
+    """NDVI per subpixel from averaged HLS reflectance, in physical units.
+
+    Averaging reflectance over a window mixes fill into the mean, so a
+    sentinel comparison can never detect it.  A real surface is never
+    darker than zero, so non-positive reflectance is dropped here; without
+    that guard a fill-contaminated subpixel divides by a near-zero
+    denominator and yields NDVI values like -54 or +525.
+    """
+    valid = (np.isfinite(red) & np.isfinite(nir) &
+             (red > 0.0) & (nir > 0.0))
+    r = np.where(valid, red * 0.0001, np.nan)
+    n = np.where(valid, nir * 0.0001, np.nan)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        nd = np.clip((n - r) / (n + r + 1e-6), -1.0, 1.0)
+    return np.where(valid, nd, np.nan)
+
+
 def _crop(full, offset, shape):
     h, w = shape
     or0, oc0 = offset
@@ -680,10 +698,13 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
         except Exception as exc:
             print(f"[leaf_hls] band skip {item.id}: {exc}")
             continue
-        red = np.where(red == FILL, np.nan, red * 0.0001)
-        nir = np.where(nir == FILL, np.nan, nir * 0.0001)
-        with np.errstate(invalid="ignore", divide="ignore"):
-            n_sub = (nir - red) / (nir + red + 1e-6)
+        # An averaged patch never equals FILL, so the sentinel test above
+        # cannot catch fill that was mixed into the mean.  _ndvi_subpixels
+        # rejects non-physical reflectance instead.
+        n_sub = _ndvi_subpixels(red, nir)
+        valid = np.isfinite(n_sub)
+        red = np.where(valid, red * 0.0001, np.nan)
+        nir = np.where(valid, nir * 0.0001, np.nan)
         # Average only over clear subpixels: a half-cloudy canvas pixel keeps
         # its clear half instead of reading as a dim mixture.
         n = _pool_weighted(n_sub, clear_sub, shape)
@@ -706,8 +727,11 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
         with np.errstate(invalid="ignore", divide="ignore"):
             r_sub = np.clip(((red / (red + green + blue + 1e-6)) - 0.38)
                             / 0.12, 0.0, 1.0)
+        # Drop subpixels with no usable chromaticity from the mean rather
+        # than letting them count as zero redness.
+        r_w = clear_sub * np.isfinite(r_sub).astype(np.float32)
         r_sub = np.where(np.isfinite(r_sub), r_sub, 0.0)
-        r = _pool_weighted(r_sub, clear_sub, shape)
+        r = _pool_weighted(r_sub, r_w, shape)
         r = np.where(np.isfinite(r), r, 0.0)
 
         day_ord = day.toordinal() if day else 0
