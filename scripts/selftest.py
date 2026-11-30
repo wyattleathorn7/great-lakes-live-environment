@@ -645,7 +645,7 @@ def main():
     _pooled = _pool_weighted(_vals, _wts, (4, 3))
     check("leaf-subpixel-cloud-excluded",
           bool(_q.all(_q.abs(_pooled[:, :2] - 0.60) < 1e-6)) and
-          bool(_q.all(_q.isnan(_pooled[:, 2]))), _pooled[0])
+          bool(_q.all(_q.isnan(_pooled[:, 2]))), float(_pooled[0, 0]))
     _half = _q.zeros((4 * _f, 3 * _f), dtype=_q.float32)
     _half[:, :_f] = 0.70               # only the left third is clear
     _ph = _pool_weighted(_vals, _half, (4, 3))
@@ -666,11 +666,13 @@ def main():
     check("leaf-ndvi-rejects-fill",
           bool(_q.isnan(_nd[1])) and bool(_q.isnan(_nd[2])) and
           bool(_q.isnan(_nd[3])) and bool(_q.isnan(_nd[4])) and
-          bool(_q.isnan(_nd[5])), _nd)
+          bool(_q.isnan(_nd[5])), float(_nd[0]))
     _fin = _nd[_q.isfinite(_nd)]
     check("leaf-ndvi-physical-range",
-          bool(_q.all(_fin >= -1.0)) and bool(_q.all(_fin <= 1.0)), _fin)
-    check("leaf-ndvi-plausible", abs(float(_nd[0]) + 0.25) < 1e-4, _nd[0])
+          bool(_q.all(_fin >= -1.0)) and bool(_q.all(_fin <= 1.0)),
+          (float(_fin.min()), float(_fin.max())))
+    check("leaf-ndvi-plausible", abs(float(_nd[0]) + 0.25) < 1e-4,
+          float(_nd[0]))
 
     _pc, _ = phenology_phase(0.75, [0.75, 0.75], 6, 0.0, False, False)
     check("leaf-crop-subdued", 0.40 <= _pc <= 0.60, _pc)
