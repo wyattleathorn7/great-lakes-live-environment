@@ -6,9 +6,9 @@
   "product_name": "NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)",
   "variable": "HLS surface reflectance (blue/green/red/NIR) + Fmask -> NDVI + redness -> circular phenology phase 0..1",
   "source_url": "https://planetarycomputer.microsoft.com/dataset/hls2-l30",
-  "data_time_utc": "HLS newest-clear observation 2026-11-26 (observations <= 21 days old; 45-day search window); retrieved 2026-11-29 08:19 PM EST",
+  "data_time_utc": "HLS newest-clear observation 2026-11-26 (observations <= 21 days old; 45-day search window); retrieved 2026-11-29 09:05 PM EST",
   "source_last_modified_utc": "mosaic sig e2c7b3a12ac0",
-  "processing_time_utc": "2026-11-29 08:19 PM EST",
+  "processing_time_utc": "2026-11-29 09:05 PM EST",
   "units": "phenology phase 0..1 (display color); source HLS NDVI/reflectance",
   "spatial_resolution_source": "30 m NASA HLS (MGRS/UTM), reprojected to canvas",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -888,7 +888,7 @@
     "composite_date": "2026-11-26",
     "source_age_days": 4,
     "stale": false,
-    "retrieved": "2026-11-29 08:19 PM EST",
+    "retrieved": "2026-11-29 09:05 PM EST",
     "native_resolution_m": 30,
     "native_crs": "NASA HLS MGRS / UTM",
     "resampling": "average surface reflectance, nearest Fmask, into the shared 1800x1175 EPSG:4326 canvas",
@@ -913,17 +913,17 @@
         "trend_full": 0.12
       },
       "observed": {
-        "ndvi_p05": 0.2995,
-        "ndvi_p50": 0.5198,
-        "ndvi_p95": 0.6829,
-        "redness_p50": 0.2923,
-        "redness_p90": 0.5046,
+        "ndvi_p05": 0.2551,
+        "ndvi_p50": 0.5073,
+        "ndvi_p95": 0.7267,
+        "redness_p50": 0.3136,
+        "redness_p90": 0.583,
         "trend_p10": -0.0852,
         "trend_p50": 0.0,
         "trend_p90": 0.0487,
-        "phase_p10": 0.1289,
-        "phase_p50": 0.3637,
-        "phase_p90": 0.5533
+        "phase_p10": 0.1382,
+        "phase_p50": 0.3875,
+        "phase_p90": 0.56
       },
       "mapping": "absolute NDVI as a fraction of each land-cover class's summer canopy potential -> greenness (a mid-autumn NDVI is a partial canopy, not full green); observed NDVI rise confirms green-up, observed decline suppresses it; red chromaticity gated by canopy -> senescence color; no calendar/seasonal clock"
     },
@@ -938,7 +938,7 @@
     "opaque_pixels": 1542992,
     "vegetated_pixels": 1542992,
     "coverage_fraction": 1.0,
-    "phase_mean": 0.3678,
+    "phase_mean": 0.3838,
     "stale_dropped_pixels": 135637
   },
   "overlay_description": "<p><b>Legend</b><br><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/leaf_color/legend.png?v=leaf-hls-v3-e2c7b3a12ac0-r13\" width=\"600\" alt=\"legend\"><br>What each color means (one trip around the year, left to right on the key): <b>deep blue</b> = dormant winter; <b>light blue/cyan</b> = spring awakening and bud break; <b>teal-green</b> = leaf emergence; <b>green</b> = growing season; <b>yellow-green/yellow</b> = first color; <b>orange</b> = autumn coloring; <b>red/magenta</b> = peak color into leaf drop; <b>purple</b> = late drop returning to <b>deep-blue</b> dormant (the scale wraps: both ends are winter). Color is the satellite-derived growth stage, not the color of individual trees. Every vegetated land pixel is painted from the newest clear HLS observation in the rolling window; persistent gaps fall back to the most recent valid observation. <b>Transparent = cities, bare ground, open water, or non-vegetated land</b>.</p><p>NASA HLS harmonized Landsat/Sentinel-2 observations + derived phenology state</p><p><b>Units:</b> phenology color scale (circular)<br/><b>Source:</b> NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)<br/><b>Update:</b> LATEST AVAILABLE COMPOSITE<br/><b>Provenance:</b> <a href=\"https://planetarycomputer.microsoft.com/dataset/hls2-l30\">https://planetarycomputer.microsoft.com/dataset/hls2-l30</a></p>"
