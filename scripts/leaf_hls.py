@@ -294,22 +294,57 @@ def _coarse_date(obs_day, block=9):
     return out
 
 
-def _seam_mask(tile_grid, dilate=2, obs_day=None, min_day_gap=2):
+def _coarse_mode(grid, block=9):
+    """Block-mode of an integer grid: keeps large regions, drops speckle.
+
+    Scene codes are unordered, so a median is meaningless; the most common
+    code in each block is the consensus of the acquisition that actually
+    covers it.  Isolated 1-2 px scenes disappear, real granule footprints
+    survive.
+    """
+    H, W = grid.shape
+    b = max(int(block), 1)
+    bh, bw = H // b, W // b
+    out = np.zeros_like(grid)
+    if bh == 0 or bw == 0:
+        return out
+    cells = (grid[:bh * b, :bw * b]
+             .reshape(bh, b, bw, b)
+             .transpose(0, 2, 1, 3)
+             .reshape(bh * bw, b * b))
+    modes = np.full(bh * bw, -1, dtype=np.int64)
+    for i in range(bh * bw):
+        row = cells[i]
+        row = row[row >= 0]
+        if row.size == 0:
+            continue
+        modes[i] = int(np.argmax(np.bincount(row.astype(np.int64))))
+    up = np.repeat(np.repeat(modes.reshape(bh, bw), b, axis=0), b, axis=1)
+    out[:up.shape[0], :up.shape[1]] = up.astype(grid.dtype)
+    return out
+
+
+def _seam_mask(tile_grid, dilate=2, obs_day=None, min_day_gap=2,
+               sensor_grid=None, scene_grid=None):
     """Pixels that sit on a mosaic seam.
 
-    Two different things make a seam.  The obvious one is an MGRS tile
-    boundary (two tile ids meeting).  The other, and the one that actually
-    shows up as blocky rectangles, is a *date* boundary: the newest-clear
-    rule can hand adjacent pixels to overpasses several days apart, so the
-    canopy on one side is a few days further into leaf-off than the other.
-    The date test runs on a block-median map so isolated 1-2 px date islands
-    do not count as seams.
+    Three things make a seam.  An MGRS tile boundary is the obvious one.
+    A *date* boundary matters because the newest-clear rule can hand
+    adjacent pixels to overpasses several days apart, so the canopy on one
+    side is further into leaf-off than the other.  A *scene* or *sensor*
+    boundary matters because Landsat and Sentinel-2 are only approximately
+    harmonised: adjacent pixels from L30 and S30 (or two different
+    overpasses of the same tile) carry a small systematic NDVI offset that
+    reads as a flat wedge.  The date test runs on a block-median map and the
+    scene test on a block-mode map, so isolated 1-2 px islands do not count
+    as seams.
     """
     m = np.zeros(tile_grid.shape, dtype=bool)
     if obs_day is not None:
         coarse = _coarse_date(obs_day)
     else:
         coarse = None
+    coarse_scene = _coarse_mode(scene_grid) if scene_grid is not None else None
     for axis in (0, 1):
         for shift in (1, -1):
             other = np.roll(tile_grid, shift, axis=axis)
@@ -318,6 +353,14 @@ def _seam_mask(tile_grid, dilate=2, obs_day=None, min_day_gap=2):
                 od = np.roll(coarse, shift, axis=axis)
                 gap = np.abs(coarse.astype(np.int32) - od.astype(np.int32))
                 m |= ((coarse > 0) & (od > 0) & (gap >= int(min_day_gap)))
+            if sensor_grid is not None:
+                os_ = np.roll(sensor_grid, shift, axis=axis)
+                m |= ((sensor_grid >= 0) & (os_ >= 0) &
+                      (sensor_grid != os_))
+            if coarse_scene is not None:
+                osc = np.roll(coarse_scene, shift, axis=axis)
+                m |= ((coarse_scene >= 0) & (osc >= 0) &
+                      (coarse_scene != osc))
     for _ in range(int(dilate)):
         grown = m.copy()
         for axis in (0, 1):
@@ -368,7 +411,8 @@ def _nanmean3(a):
 
 
 def blend_tile_seams(ndvi, redness, tile_grid, obs_day=None,
-                     radius=10, feather=2.0, min_day_gap=2):
+                     radius=10, feather=2.0, min_day_gap=2,
+                     sensor_grid=None, scene_grid=None):
     """Soften mosaic seams over a band wide enough to hide block edges.
 
     The old pass smoothed a ~4 px band at MGRS tile lines.  A whole granule
@@ -377,11 +421,13 @@ def blend_tile_seams(ndvi, redness, tile_grid, obs_day=None,
     each pixel in it is mixed toward a box mean of the same radius, weighted
     so the seam centre gets the full blend and the band edge gets none.
     Pixels away from any seam are returned unchanged.  The seam set is built
-    from tile ids plus a block-median date map, so it covers real granule
-    edges without treating every 1 px date island as a seam.
+    from tile ids, a block-median date map, sensor (L30/S30) changes and a
+    block-mode scene map, so it covers real granule edges without treating
+    every 1 px island as a seam.
     """
     seam = _seam_mask(tile_grid, dilate=radius, obs_day=obs_day,
-                      min_day_gap=min_day_gap)
+                      min_day_gap=min_day_gap, sensor_grid=sensor_grid,
+                      scene_grid=scene_grid)
     if not seam.any():
         return ndvi, redness
     weight = _nanboxmean(seam.astype(np.float32), max(radius // 2, 1))
@@ -418,6 +464,8 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
     redness = np.full((H, W), np.nan, dtype=np.float32)
     obs_day = np.full((H, W), -1, dtype=np.int32)
     tile_grid = np.full((H, W), -1, dtype=np.int16)
+    sensor_grid = np.full((H, W), -1, dtype=np.int8)
+    scene_grid = np.full((H, W), -1, dtype=np.int32)
     observed = np.zeros((H, W), dtype=bool)
     snow_seen = np.zeros((H, W), dtype=bool)
 
@@ -431,6 +479,7 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
     ep_seen = np.zeros((E, H, W), dtype=bool)
 
     tile_codes = {}
+    scene_codes = {}
     used_ids = []
     used_dates = []
     item_map = {}
@@ -512,12 +561,18 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
 
         day_ord = day.toordinal() if day else 0
         code = tile_codes.setdefault(tid, len(tile_codes))
+        sens = 0 if item.collection_id == "hls2-l30" else 1
+        scode = scene_codes.setdefault(item.id, len(scene_codes))
 
         _assign(ndvi, n, usable & new, off)
         _assign(redness, r, usable & new, off)
         _assign(obs_day, np.full(shape, day_ord, dtype=np.int32),
                 usable & new, off)
         _assign(tile_grid, np.full(shape, code, dtype=np.int16),
+                usable & new, off)
+        _assign(sensor_grid, np.full(shape, sens, dtype=np.int8),
+                usable & new, off)
+        _assign(scene_grid, np.full(shape, scode, dtype=np.int32),
                 usable & new, off)
         _assign(observed, np.ones(shape, dtype=bool), usable & new, off)
         # Epoch slices feed the phenology trajectory, newest-first per slice.
@@ -558,7 +613,8 @@ def mosaic_scenes(scenes, target, bounds, epochs=4):
     }
     return {
         "ndvi": ndvi, "redness": redness, "obs_day": obs_day,
-        "tile_grid": tile_grid, "observed": observed,
+        "tile_grid": tile_grid, "sensor_grid": sensor_grid,
+        "scene_grid": scene_grid, "observed": observed,
         "snow_seen": snow_seen, "used_ids": used_ids,
         "ndvi_epochs": ep_ndvi, "redness_epochs": ep_red,
         "item_map": item_map, "stats": stats,
