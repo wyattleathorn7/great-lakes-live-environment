@@ -410,21 +410,94 @@ def _nanmean3(a):
         return np.nanmean(np.stack(stack), axis=0)
 
 
-def blend_tile_seams(ndvi, redness, tile_grid, obs_day=None,
-                     radius=10, feather=2.0, min_day_gap=2,
-                     sensor_grid=None, scene_grid=None):
-    """Soften mosaic seams over a band wide enough to hide block edges.
+def balance_scene_offsets(arr, scene_grid, max_iter=400, min_pairs=6,
+                          clamp=0.12):
+    """Remove per-scene level offsets so granule seams disappear.
 
-    The old pass smoothed a ~4 px band at MGRS tile lines.  A whole granule
-    footprint is a few tens of pixels wide, so a 4 px band left the step
-    visible as a rectangle.  Here the seam band is dilated to `radius` and
-    each pixel in it is mixed toward a box mean of the same radius, weighted
-    so the seam centre gets the full blend and the band edge gets none.
-    Pixels away from any seam are returned unchanged.  The seam set is built
-    from tile ids, a block-median date map, sensor (L30/S30) changes and a
-    block-mode scene map, so it covers real granule edges without treating
-    every 1 px island as a seam.
+    Two adjacent granules can differ by a small systematic offset (L30 vs
+    S30 harmonisation, view geometry, residual atmosphere).  Blurring that
+    away also blurs real signal, and because it pulls every pixel toward its
+    local mean it washes the whole map toward the dominant colour.  Instead,
+    measure the median step across every shared scene boundary, solve for a
+    zero-mean offset per scene, and subtract it.  Within-scene detail and the
+    overall colour distribution are untouched; only the block levels move.
     """
+    H, W = arr.shape
+    ok = (scene_grid >= 0) & np.isfinite(arr)
+    if not ok.any():
+        return arr
+    codes = np.unique(scene_grid[ok])
+    n = int(codes.size)
+    if n < 2:
+        return arr
+    lab = np.searchsorted(codes, scene_grid).astype(np.int32)
+    lab[~ok] = -1
+
+    sums = np.zeros(n * n, dtype=np.float64)
+    cnts = np.zeros(n * n, dtype=np.float64)
+    for axis in (1, 0):
+        if axis == 1:
+            s1, s2 = lab[:, :-1], lab[:, 1:]
+            d = arr[:, :-1] - arr[:, 1:]
+        else:
+            s1, s2 = lab[:-1, :], lab[1:, :]
+            d = arr[:-1, :] - arr[1:, :]
+        m = (s1 >= 0) & (s2 >= 0) & (s1 != s2) & np.isfinite(d)
+        if not m.any():
+            continue
+        key = s1[m].astype(np.int64) * n + s2[m].astype(np.int64)
+        np.add.at(sums, key, d[m].astype(np.float64))
+        np.add.at(cnts, key, 1.0)
+
+    e = np.nonzero(cnts >= min_pairs)[0]
+    if e.size == 0:
+        return arr
+    ei, ej = (e // n).astype(np.int32), (e % n).astype(np.int32)
+    ew = cnts[e]
+    ed = sums[e] / cnts[e]
+
+    off = np.zeros(n, dtype=np.float64)
+    for _ in range(int(max_iter)):
+        num = np.zeros(n, dtype=np.float64)
+        den = np.zeros(n, dtype=np.float64)
+        np.add.at(num, ei, ew * (off[ej] + ed))
+        np.add.at(den, ei, ew)
+        np.add.at(num, ej, ew * (off[ei] - ed))
+        np.add.at(den, ej, ew)
+        upd = np.where(den > 0, num / np.maximum(den, 1e-9), off)
+        # Damped Jacobi: an undamped two-node update just swaps the pair
+        # and oscillates forever.
+        new = 0.5 * off + 0.5 * upd
+        new -= new.mean()
+        delta = float(np.max(np.abs(new - off)))
+        off = new
+        if delta < 1e-5:
+            break
+    off = np.clip(off, -clamp, clamp)
+
+    out = arr.astype(np.float32).copy()
+    m = lab >= 0
+    out[m] = (arr[m] - off[lab[m]].astype(np.float32))
+    return out
+
+
+def blend_tile_seams(ndvi, redness, tile_grid, obs_day=None,
+                     radius=3, feather=2.0, min_day_gap=2,
+                     sensor_grid=None, scene_grid=None):
+    """Remove mosaic seams: level each scene, then feather what is left.
+
+    Granule boundaries used to be feathered with a ~4 px band, far narrower
+    than a footprint, so each block kept its own NDVI level and read as a
+    patch.  Widening the feather removes the patches but washes the map
+    toward its local mean.  The fix is two-stage: first subtract a
+    zero-mean offset per scene (measured across shared boundaries), which
+    removes the level differences without moving the distribution; then a
+    narrow feather cleans the residual 1-2 px edges.  Pixels away from a
+    seam are returned unchanged.
+    """
+    if scene_grid is not None:
+        ndvi = balance_scene_offsets(ndvi, scene_grid)
+        redness = balance_scene_offsets(redness, scene_grid)
     seam = _seam_mask(tile_grid, dilate=radius, obs_day=obs_day,
                       min_day_gap=min_day_gap, sensor_grid=sensor_grid,
                       scene_grid=scene_grid)

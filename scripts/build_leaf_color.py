@@ -53,7 +53,7 @@ KML_FILE = "Great_Lakes_Live_Leaf_Color.kml"
 OVERLAY_NAME = "\U0001F342 LIVE LEAF COLOR"
 SKIP_NOTE = "Turn on/off independently of all other layers."
 HIST_SHAPE = (294, 450)  # quarter-res history grids
-ENGINE = "hls-v7"
+ENGINE = "hls-v8"
 
 
 def main():
