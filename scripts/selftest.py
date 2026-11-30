@@ -605,6 +605,20 @@ def main():
                                obs_day=_od, radius=6)
     check("leaf-seam-nan-preserved",
           bool(_q.isnan(_bn2[6, 18])) and bool(_q.isfinite(_bn2[6, 24])))
+    # L30 and S30 are only approximately harmonised: a sensor change carries
+    # a small systematic NDVI offset even when tile and date are identical,
+    # and it must blend just like a date seam.
+    _sn = _q.zeros((40, 40), dtype=_q.int8)
+    _sn[:, 20:] = 1
+    _sc = _q.full((40, 40), 5, dtype=_q.int32)
+    _sc[:, 20:] = 9
+    _tg0 = _q.zeros((40, 40), dtype=_q.int16)
+    _od0 = _q.full((40, 40), 739000, dtype=_q.int32)
+    _bn3, _ = blend_tile_seams(_nv.copy(), _rv.copy(), _tg0, obs_day=_od0,
+                               sensor_grid=_sn, scene_grid=_sc, radius=6)
+    check("leaf-seam-sensor-blended",
+          abs(float(_bn3[20, 19]) - float(_bn3[20, 20])) <
+          0.5 * abs(float(_nv[20, 19]) - float(_nv[20, 20])))
 
     _pc, _ = phenology_phase(0.75, [0.75, 0.75], 6, 0.0, False, False)
     check("leaf-crop-subdued", 0.40 <= _pc <= 0.60, _pc)

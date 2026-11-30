@@ -53,7 +53,7 @@ KML_FILE = "Great_Lakes_Live_Leaf_Color.kml"
 OVERLAY_NAME = "\U0001F342 LIVE LEAF COLOR"
 SKIP_NOTE = "Turn on/off independently of all other layers."
 HIST_SHAPE = (294, 450)  # quarter-res history grids
-ENGINE = "hls-v6"
+ENGINE = "hls-v7"
 
 
 def main():
@@ -130,7 +130,9 @@ def _build(bounds, W, H, scenes, sig, lookback):
     ndvi = mosaic["ndvi"]
     redness = mosaic["redness"]
     ndvi, redness = blend_tile_seams(ndvi, redness, mosaic["tile_grid"],
-                                     obs_day=mosaic["obs_day"])
+                                     obs_day=mosaic["obs_day"],
+                                     sensor_grid=mosaic.get("sensor_grid"),
+                                     scene_grid=mosaic.get("scene_grid"))
 
     comp_date = mosaic["stats"]["composite_date"]
     today = dt.datetime.now(dt.timezone.utc).date()
@@ -141,6 +143,9 @@ def _build(bounds, W, H, scenes, sig, lookback):
             obs_day=mosaic["obs_day"], epochs=mosaic["ndvi_epochs"],
             redness_epochs=mosaic["redness_epochs"],
             snow_seen=mosaic["snow_seen"], veg=veg, lc=lc,
+            tile_grid=mosaic["tile_grid"],
+            sensor_grid=mosaic["sensor_grid"],
+            scene_grid=mosaic["scene_grid"],
             comp_date=np.array(str(comp_date)))
 
     # A pixel whose newest clear overpass is older than the freshness cap is
