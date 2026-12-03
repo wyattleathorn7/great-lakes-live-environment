@@ -5,7 +5,7 @@ from NOMADS (same pattern as the RRFS fetches): PRATE (total
 precipitation rate) + categorical CSNOW / CRAIN / CFRZR / CICEP flags.
 
 Rendered ONLY where verified radar (IEM/ECCC/OPERA) has no coverage and
-at a deliberately lower opacity than radar, explicitly labeled
+at the same uniform opacity as radar, explicitly labeled
 model-ESTIMATED (never radar):
   CSNOW=1 or CICEP=1 & wet            -> estimated snow/ice (Snow ramp)
   CSNOW=0 and CICEP=0 & wet           -> estimated rain (Rain ramp;
@@ -38,12 +38,17 @@ WET_MM_H = 0.1
 # mesh of thin filaments; 1.0 mm/h (~24.8 dBZ via Z=300R^1.4) keeps
 # coherent systems and drops the drizzle fringe. Tune only here.
 DISPLAY_WET_MM_H = 1.0
-# Two-tier overlay opacity. Observed radar is the primary, most visible
-# source; GFS model estimates are deliberately fainter so they read as
-# secondary context, not as radar. RADAR_ALPHA caps every radar /
-# observation echo; MODEL_ALPHA is the much lower model-fill opacity.
-RADAR_ALPHA = 205   # ~80% opacity for observed radar
-MODEL_ALPHA = 96    # ~38% opacity for GFS model estimates
+# Uniform overlay opacity: every precipitation pixel (observed radar and
+# GFS model estimates alike) paints at the SAME brightness, 205/255
+# (~80%), matching the observed radar over the United States. Model fill
+# elsewhere must never be dimmed relative to radar: doing that made the
+# global layer look patchy and reverted the global-brightness fix (an
+# earlier attempt at 96/160 left everything outside North America faint).
+# Radar still reads as primary because precedence paints it wherever it
+# exists and its higher-intensity ramp colors (green->yellow->red) are
+# more vivid than the model's light-rain greens.
+RADAR_ALPHA = 205
+MODEL_ALPHA = 205
 LICENSE = "Public domain (NOAA/NCEP GFS)"
 FOOTPRINT = "Worldwide (0.25 deg global grid)"
 

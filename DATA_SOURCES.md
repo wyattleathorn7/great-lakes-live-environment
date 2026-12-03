@@ -1258,8 +1258,9 @@ worldwide layers integrate around them with a per-run source registry
   per cycle. PRATE (kg/m²/s -> mm/h) + categorical CSNOW/CRAIN/CFRZR/
   CICEP. Display threshold 1.0 mm/h + organized-systems QC (>=12
    cells). Painted ONLY in verified radar gaps (outside MRMS domain,
-   ECCC coverage, OPERA coverage, JMA box), at a distinctly lower alpha
-   than radar (96 vs 205) so observations stay primary; CSNOW/CICEP ->
+   ECCC coverage, OPERA coverage, JMA box), at the same uniform alpha as
+   radar (205/255) so the layer is equally bright worldwide (the U.S.
+   radar is the brightness reference); CSNOW/CICEP ->
    Snow/Sleet ramp, every other wet cell (CRAIN/CFRZR/untyped) -> Rain
    ramp. Always labeled estimates. Public domain. Config `model_fill:
    false` disables it.

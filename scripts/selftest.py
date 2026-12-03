@@ -1206,16 +1206,21 @@ def main():
                and _SW[-1] == 6 and _SW[:-1] == [1] * 16),
           (float(_SB[-2]), float(_SB[-1]), _SW[-1]))
 
-    # ---- GFS model-fill policy: secondary opacity, no dropped wet cells ---
-    # Radar stays the primary, most opaque source; model estimates are much
-    # fainter. The display threshold is 1.0 mm/h, and wet cells the model
-    # leaves untyped must default to the Rain ramp instead of vanishing.
+    # ---- GFS model-fill policy: uniform opacity, no dropped wet cells ---
+    # One uniform opacity for radar and model fill: the whole layer must be
+    # equally bright, using the U.S. observed radar as the reference.
+    # Dimming model fill relative to radar made areas outside North
+    # America look faint (a previous regression). The display threshold is
+    # 1.0 mm/h, and wet cells the model leaves untyped must default to the
+    # Rain ramp instead of vanishing.
     from precip_gfs import (DISPLAY_WET_MM_H as _DWT,
                             MODEL_ALPHA as _MA, RADAR_ALPHA as _RA)
     from build_precipitation_na import _gfs_type_masks as _gtm
     check("precip-gfs-display-threshold-1mm", abs(_DWT - 1.0) < 1e-9, _DWT)
-    check("precip-radar-outranks-model",
-          bool(_RA > _MA and _RA >= 200 and _MA <= 110), (_RA, _MA))
+    # Radar and model fill share one uniform opacity (205/255); model fill
+    # must never be dimmed relative to radar.
+    check("precip-uniform-overlay-alpha",
+          bool(_RA == _MA and _RA == 205), (_RA, _MA))
     _gwet = np.array([True, True, True, True, False])
     _gfl = {"csnow": np.array([False, True, False, False, False]),
             "crain": np.array([True, False, False, False, False]),

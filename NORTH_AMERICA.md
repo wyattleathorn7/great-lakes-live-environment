@@ -100,11 +100,12 @@ scale contracts, 3 hideable overlays + radioFolder + 1-ON/2-OFF.
   box hid GFS-wet open-ocean pixels and cut systems at lon −130.
   GFS longitude is periodic: the −180 grid column is duplicated at +180
   and flag lookup wraps, so no seam at the dateline.
-  Radar is the primary, most opaque source (alpha 205/255); GFS model
-  estimates are deliberately much fainter (alpha 96/255) so forecast data
-  never competes visually with observation. Both use the same 5–75 dBZ
-  severity scale — estimates are disclosed as model output in the
-  metadata and registry, not by separate colors.
+  Radar and GFS model estimates share one uniform opacity (alpha 205/255)
+  so the layer is equally bright worldwide, with the U.S. radar as the
+  brightness reference; radar still leads by precedence and stronger
+  echo colors. Both use the same 5–75 dBZ severity scale — estimates are
+  disclosed as model output in the metadata and registry, not by
+  separate colors.
   That scale is drawn on two ramps matching the NOAA/CSU MRMS
   precipitation-type event loop: **Rain** (dark green → green → yellow →
   orange → red → magenta → purple) and **Snow/Sleet** (pale blue → blue →

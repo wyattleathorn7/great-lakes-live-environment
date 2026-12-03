@@ -115,8 +115,9 @@ SCALE_HTML_NA = (
     "SfcPrecipType (snow classes) in Canada, and GFS CSNOW/CICEP for model "
     "snow/ice in verified radar gaps only. Echoes from sources that publish "
     "no type (OPERA EU, JMA) stay on the Rain ramp. No echo = transparent; "
-    "GFS pixels are model estimates, never radar, and render fainter than "
-    "observed radar so the observation layer stays primary.")
+    "GFS pixels are model estimates, never radar, and render at the same "
+    "uniform opacity as observed radar; radar stays primary by precedence "
+    "and stronger echo colors.")
 
 
 SCALE_HTML = (
@@ -140,7 +141,7 @@ SCALE_HTML = (
     "(legacy product: no separate snow scale); JMA nowcast colors are Z-R "
     "estimated dBZ equivalents (mm/h classes 1-80; 80+ class unverified); "
     "GFS MODEL estimates render on the same two ramps where no radar "
-    "covers, but at a distinctly lower opacity than radar — model output, "
+    "covers, but at the same uniform opacity as radar (205/255) — model output, "
     "never radar.")
 
 
