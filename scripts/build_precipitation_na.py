@@ -19,9 +19,12 @@ Precedence (explicit, documented):
      (Japan + vicinity box).
   5) Regional MRMS (Alaska / Hawaii / Caribbean) in verified non-NA
      radar gaps.
-  6) Translucent GFS model estimates only in verified radar gaps.
-  7) Transparent elsewhere (no source coverage: northern Arctic, oceans
-     beyond radar range, Greenland interior).
+  6) GFS model estimates only in verified radar gaps, at a distinctly
+     lower opacity than radar (secondary/context, never competing with
+     the observed layer).
+  7) Transparent wherever no source has an echo (below the model display
+     threshold, or dry).  Radar is always the primary, most opaque
+     source; model fill is deliberately faint.
 
 ECCC RAIN rates (mm/h) map to ESTIMATED dBZ equivalents via the NWS
 NEXRAD Z-R bridge (Z=300R^1.4) — ECCC publishes rates, not
@@ -60,6 +63,7 @@ from build_kml import (assert_no_vector_geometry, build_entry_kml, build_kml,
                        live_out_dirs)
 from build_precipitation import (RAIN_COLORS, SCALE_HTML_NA, SNOW_COLORS,
                                  SNOW_WIDTHS)
+from precip_gfs import MODEL_ALPHA, RADAR_ALPHA
 from geospatial_utils import (REPO_ROOT, RENDER_VERSION, SITE_DIR,
                               base_metadata, now_det_str,
                               promote_stage, read_state, save_png,
@@ -147,6 +151,31 @@ def _type_pixel_counts(rgba):
     snow = int((np.isin(packed, _SNOW_PACKED) & opaque).sum())
     rain = int(opaque.sum()) - snow
     return rain, snow
+
+
+def _canvas_note(b):
+    """Accurate canvas description for a bounds dict (per-variant metadata).
+
+    base_metadata() always describes the Great Lakes basin canvas, which is
+    only correct for the basin variant; every other coverage must override
+    both spatial_resolution_rendered and render_bounds with its own grid."""
+    w, h = b["canvas_width"], b["canvas_height"]
+    dx = (b["lon_max"] - b["lon_min"]) / w
+    dy = (b["lat_max"] - b["lat_min"]) / h
+    return f"canvas {w}x{h} ({dx:.3f} x {dy:.3f} deg/px)"
+
+
+def _apply_variant_geometry(meta, b):
+    """Point a metadata dict at the variant's real canvas + bounds."""
+    meta["spatial_resolution_rendered"] = (
+        f"{b['canvas_width']}x{b['canvas_height']} canvas over "
+        f"lon [{b['lon_min']},{b['lon_max']}], "
+        f"lat [{b['lat_min']},{b['lat_max']}]")
+    meta["render_bounds"] = {"lon_min": b["lon_min"],
+                             "lon_max": b["lon_max"],
+                             "lat_min": b["lat_min"],
+                             "lat_max": b["lat_max"]}
+    return meta
 
 
 def na_wms_111(base, layers, bounds, w, h, extra="", style=""):
@@ -581,16 +610,17 @@ def _rate_to_dbz(r_mmh):
 ECCC_CLASS_DBZ = [_rate_to_dbz(r) for r in ECCC_RAIN_RATES]
 
 # LEGACY, unused: the GDPS WCS fill was replaced by the GFS PRATE fill above
-# (which paints at MODEL_ALPHA like radar, per the single-scale direction).
+# (which paints at MODEL_ALPHA, distinctly fainter than radar).
 # Kept only so old logs/diffs remain readable; nothing calls this value or
 # _gdps_precip_fill().
 GDPS_FILL_ALPHA = 120
 
-# GFS model estimates use the SAME two ramps as radar (per user
-# direction): no muted/pale estimate swatches, no separate estimate rows —
-# one visual scale everywhere. Snow/ice use the Snow/Sleet ramp gated on
-# GFS CSNOW/CICEP; estimates are disclosed as model output in the
-# subtitle, folder text, metadata source registry, and docs (never radar).
+# GFS model estimates use the SAME two ramps as radar (one visual scale),
+# but at MODEL_ALPHA — clearly fainter than the RADAR_ALPHA observation
+# layer — so forecast data never competes visually with observed radar.
+# Snow/ice use the Snow/Sleet ramp gated on GFS CSNOW/CICEP; estimates are
+# disclosed as model output in the subtitle, folder text, metadata source
+# registry, and docs (never radar).
 
 
 def eccc_time_default(layer, timeout=30):
@@ -704,6 +734,20 @@ def run():
         traceback.print_exc()
         print(f"[{PRODUCT}] FAILED: {type(e).__name__}: {e}. Keeping previous.")
         return 2
+
+
+def _gfs_type_masks(wet, flags):
+    """Split GFS wet cells into (rain, snow/ice) masks.
+
+    CSNOW/CICEP are the only snow/ice signatures. Everything else that is
+    wet is rain: CRAIN and CFRZR explicitly, and untyped cells — the model
+    does not set a categorical type at every wet cell (~21% of them), and
+    those must not be discarded. This mirrors the rule already used for
+    OPERA/JMA, which publish no type at all.
+    """
+    snow = wet & (flags["csnow"] | flags["cicep"])
+    rain = wet & ~snow
+    return rain, snow
 
 
 def _compose_radar(scan_dt, bounds, W, H, tag):
@@ -926,7 +970,7 @@ def _compose_radar(scan_dt, bounds, W, H, tag):
             from na_common import bin_points_to_canvas as _bin_canvas
             from na_common import sanitize_model_vals as _san
             from na_common import smooth_field as _smooth
-            from precip_gfs import (DISPLAY_WET_MM_H, MODEL_ALPHA,
+            from precip_gfs import (DISPLAY_WET_MM_H,
                                      fetch_cycle as _gfs_fetch,
                                      latest_cycle as _gfs_cyc,
                                      read_fields as _gfs_read)
@@ -996,10 +1040,9 @@ def _compose_radar(scan_dt, bounds, W, H, tag):
             _wet = (np.isfinite(_g_rate) & (_g_rate >= DISPLAY_WET_MM_H)
                     & ~_radar_cov)
             # Frozen model precipitation: snow (CSNOW) and ice pellets
-            # (CICEP) use the Snow/Sleet ramp. Freezing rain (CFRZR) is
-            # liquid and stays on the Rain ramp.
-            _snow_est = _wet & (_flag["csnow"] | _flag["cicep"])
-            _rain_est = _wet & ~_snow_est & (_flag["crain"] | _flag["cfrzr"])
+            # (CICEP) use the Snow/Sleet ramp; everything else wet is rain
+            # (including untyped cells — see _gfs_type_masks).
+            _rain_est, _snow_est = _gfs_type_masks(_wet, _flag)
             # QC on continuous model fields only: keep organized systems
             # (>=12 cells, ~1.2 deg across), drop drizzle speckles. Radar
             # echoes are never despeckled.
@@ -1007,7 +1050,10 @@ def _compose_radar(scan_dt, bounds, W, H, tag):
             _keep = _desp(_snow_est | _rain_est, min_size=12)
             _snow_est = _snow_est & _keep
             _rain_est = _rain_est & _keep
-            _paint_est = _rain_est | _snow_est
+            # Radar is the primary source: never paint a model estimate over
+            # a pixel any observation already claimed (belt-and-braces on top
+            # of _radar_cov, since MRMS can reach slightly beyond its gate).
+            _paint_est = (_rain_est | _snow_est) & (out[:, :, 3] == 0)
             if _paint_est.any():
                 # GFS estimates from PRATE -> dBZ severity on the same two
                 # ramps as radar; snow/ice pixels take the Snow/Sleet ramp.
@@ -1016,27 +1062,26 @@ def _compose_radar(scan_dt, bounds, W, H, tag):
                 out[_paint_est, :3] = _paint_dbz(
                     _dbz, _snow_est[_paint_est])
                 out[_paint_est, 3] = MODEL_ALPHA
-                n_rain_est = int(_rain_est.sum())
-                n_snow_est = int(_snow_est.sum())
+                n_rain_est = int((_rain_est & _paint_est).sum())
+                n_snow_est = int((_snow_est & _paint_est).sum())
             gfs_prov = (f"GFS {_yyyymmdd} {_hh}z est rain px={n_rain_est} "
                         f"snow px={n_snow_est} (public domain)")
         except Exception as e:
             gfs_prov = f"GFS unavailable:{type(e).__name__}"
     else:
         gfs_prov = "GFS model fill off (config)"
-    # ---- Uniform overlay transparency (Goal 2): the KML GroundOverlay
-    # carries NO <color> opacity element, so PNG alpha is the single and
-    # only transparency control. Radar echoes used to paint at alpha 255
-    # (MRMS / ECCC source / OPERA) while GFS estimates paint at
-    # MODEL_ALPHA — that gap is exactly why North America looked more
-    # opaque than the global layer. Cap every echo pixel at MODEL_ALPHA
-    # (min, not assignment: WMS-feathered echo edges below the cap and
-    # fully transparent no-data pixels pass through untouched, GFS pixels
-    # already at the cap are untouched, and nothing is ever double-
-    # scaled). Compositing above is overwrite-by-precedence (never alpha
-    # blending of two echo layers), so overlaps cannot darken.
+    # ---- Two-tier overlay transparency: the KML GroundOverlay carries NO
+    # <color> opacity element, so PNG alpha is the single and only
+    # transparency control. Observed radar is the primary source and stays
+    # at RADAR_ALPHA; GFS model estimates paint at the much lower
+    # MODEL_ALPHA so they are visibly secondary. Cap every echo pixel at
+    # RADAR_ALPHA (min, not assignment: WMS-feathered echo edges below the
+    # cap and fully transparent no-data pixels pass through untouched, and
+    # GFS pixels already at MODEL_ALPHA are untouched). Compositing above
+    # is overwrite-by-precedence (never alpha blending of two echo layers),
+    # so overlaps cannot darken.
     _a = out[:, :, 3]
-    out[_a > MODEL_ALPHA, 3] = MODEL_ALPHA
+    out[_a > RADAR_ALPHA, 3] = RADAR_ALPHA
     base = out  # unmasked composite; each coverage masks its own copy
     n_iem = int(iem_fill.sum())
     n_eccc = int(eccc_echo.sum())
@@ -1126,7 +1171,8 @@ def _build(scan_dt, source_id, bounds, W, H):
                       "extended200": gbounds}
     # Per-variant composite: basin uses the NA radar composite;
     # continental + global use the worldwide composite (MRMS+ECCC+OPERA
-    # radar + GFS estimates (same colors) in verified radar gaps;
+    # radar + GFS estimates (same ramps, rendered fainter) in verified
+    # radar gaps;
     # continental additionally gated to worldwide land).
     VARIANT_BASE = {"basin": base, "landonly": gbase, "global": gbase,
                     "extended200": gbase}
@@ -1204,7 +1250,8 @@ def _build(scan_dt, source_id, bounds, W, H):
             data_time_utc=data_time,
             source_last_modified_utc=f"ECCC rain {t_rain}; snow {t_snow}; type {t_type}",
             units="5-75 dBZ severity on two ramps: Rain (green->purple) and Snow/Sleet (pale blue->purple)",
-            source_resolution="MRMS SeamlessHSR ~1km CONUS + regional AK/HI/CARIB composite 2-min (measured dBZ -> severity ramps; PrecipFlag selects snow); ECCC 1km rain/snow/type 6-min (class severity -> estimated dBZ via NWS Z=300R^1.4; snow classes use the Snow/Sleet ramp)",
+            source_resolution=("MRMS SeamlessHSR ~1km CONUS + regional AK/HI/CARIB composite 2-min (measured dBZ -> severity ramps; PrecipFlag selects snow); ECCC 1km rain/snow/type 6-min (class severity -> estimated dBZ via NWS Z=300R^1.4; snow classes use the Snow/Sleet ramp); "
+                               + _canvas_note(VARIANT_BOUNDS[mode])),
             color_min=5.0, color_max=75.0, color_units="dBZ",
             missing_data_treatment=("ECCC where RADAR_COVERAGE_*.INV is transparent (all precipitation types -> severity ramps); MRMS SeamlessHSR (CONUS + regional AK/HI/CARIB) fills ECCC gaps (measured dBZ -> severity ramps; PrecipFlag snow); "
                                      "10-px cross-fade on the coverage edge; OPERA EU + JMA JP radar fill remaining gaps; GFS model estimates "
@@ -1214,6 +1261,7 @@ def _build(scan_dt, source_id, bounds, W, H):
         vmeta["source_id"] = source_id
         vmeta["source_version"] = token
         vmeta["na_bounds"] = VARIANT_BOUNDS[mode]
+        _apply_variant_geometry(vmeta, VARIANT_BOUNDS[mode])
         vmeta["coverage_mode"] = mode
         vmeta["stats"] = {"opaque_pixels": n_opaque,
                           "rain_pixels": v_rain,
@@ -1234,7 +1282,7 @@ def _build(scan_dt, source_id, bounds, W, H):
             f"<b>Precedence:</b> {CONFIG_NA['precedence']}<br>"
             f"<b>Coverage:</b> {COVERAGE_LABELS[mode]}<br>"
             f"<b>Radar note:</b> radar echoes (MRMS CONUS + regional AK/HI/CARIB/ECCC/OPERA/JMA); GFS model estimates "
-            f"(not radar) in verified radar gaps, same colors<br>"
+            f"(not radar) in verified radar gaps, same ramps, rendered fainter<br>"
             f"<b>Data time:</b> {data_time}</p>") + coverage_selector_html(mode)
         write_metadata(vdir, vmeta)
 
@@ -1249,7 +1297,7 @@ def _build(scan_dt, source_id, bounds, W, H):
         os.path.join(stage_prod, "legend.png"), CONFIG_NA["title"], subtitle,
         RAIN_COLORS, SNOW_COLORS,
         f"MRMS {scan_dt:%H:%MZ} + ECCC rain {t_rain} / snow {t_snow} / type {t_type} | {now_det_str()}",
-        note=["Radar echoes where available; GFS model estimates fill verified radar gaps (same colors).",
+        note=["Radar echoes where available; GFS model estimates fill verified radar gaps (same ramps, rendered fainter).",
               "No echo = transparent. Type: MRMS PrecipFlag / ECCC SfcPrecipType / GFS CSNOW-CICEP."],
         snow_widths=SNOW_WIDTHS)
     meta = base_metadata(
@@ -1257,7 +1305,8 @@ def _build(scan_dt, source_id, bounds, W, H):
         CONFIG_NA["source_name"], CONFIG_NA["source_url"], CONFIG_NA["variable"],
         data_time_utc=data_time, source_last_modified_utc=f"ECCC rain {t_rain}; snow {t_snow}; type {t_type}",
         units="5-75 dBZ severity on two ramps: Rain (green->purple) and Snow/Sleet (pale blue->purple)",
-        source_resolution="MRMS SeamlessHSR ~1km CONUS + regional AK/HI/CARIB composite 2-min (measured dBZ -> severity ramps; PrecipFlag snow); ECCC 1km NA composite 6-min (class severity -> estimated dBZ via NWS Z=300R^1.4; snow classes use the Snow/Sleet ramp); canvas 3300x1600 (0.05 deg/px)",
+        source_resolution=("MRMS SeamlessHSR ~1km CONUS + regional AK/HI/CARIB composite 2-min (measured dBZ -> severity ramps; PrecipFlag snow); ECCC 1km NA composite 6-min (class severity -> estimated dBZ via NWS Z=300R^1.4; snow classes use the Snow/Sleet ramp); "
+                           + _canvas_note(VARIANT_BOUNDS[default_cover])),
         color_min=5.0, color_max=75.0, color_units="dBZ",
         missing_data_treatment=("ECCC wins where RADAR_COVERAGE_*.INV is transparent "
                                 "(verified authoritative coverage); MRMS SeamlessHSR (CONUS + regional AK/HI/CARIB) fills ECCC gaps "
@@ -1267,10 +1316,12 @@ def _build(scan_dt, source_id, bounds, W, H):
                                 "never zero-filled."))
     meta["legend_size"] = [lw, lh]
     meta["legend_scale_html"] = (SCALE_HTML_NA + " GFS model estimates "
-        "(not radar) use the same two ramps where no radar covers.")
+        "(not radar) use the same two ramps where no radar covers, "
+        "rendered fainter than radar.")
     meta["source_id"] = source_id
     meta["source_version"] = source_token(source_id)
     meta["na_bounds"] = VARIANT_BOUNDS[default_cover]
+    _apply_variant_geometry(meta, VARIANT_BOUNDS[default_cover])
     meta["stats"] = {"mrms_pixels": n_iem, "eccc_pixels": n_eccc,
                      "opera_pixels": ginfo.get("n_opera", 0),
                      "jma_pixels": ginfo.get("n_jma", 0),
@@ -1295,7 +1346,7 @@ def _build(scan_dt, source_id, bounds, W, H):
                    f"<b>Precedence:</b> {CONFIG_NA['precedence']}<br>"
                    f"<b>Coverage:</b> {COVERAGE_LABELS[default_cover]}<br>"
                    f"<b>Radar note:</b> radar echoes (MRMS CONUS + regional AK/HI/CARIB/ECCC/OPERA/JMA); GFS model estimates "
-                   f"(not radar) in verified radar gaps, same colors<br>"
+                   f"(not radar) in verified radar gaps, same ramps, rendered fainter<br>"
                    f"<b>Data time:</b> {data_time}</p>")
     meta["folder_html"] = folder_html + coverage_selector_html(default_cover)
     meta["coverage_mode"] = default_cover

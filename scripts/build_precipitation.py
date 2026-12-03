@@ -115,7 +115,8 @@ SCALE_HTML_NA = (
     "SfcPrecipType (snow classes) in Canada, and GFS CSNOW/CICEP for model "
     "snow/ice in verified radar gaps only. Echoes from sources that publish "
     "no type (OPERA EU, JMA) stay on the Rain ramp. No echo = transparent; "
-    "GFS pixels are model estimates, never radar.")
+    "GFS pixels are model estimates, never radar, and render fainter than "
+    "observed radar so the observation layer stays primary.")
 
 
 SCALE_HTML = (
@@ -138,8 +139,9 @@ SCALE_HTML = (
     "the white extreme row); ECCC snow echoes render on the same dBZ key "
     "(legacy product: no separate snow scale); JMA nowcast colors are Z-R "
     "estimated dBZ equivalents (mm/h classes 1-80; 80+ class unverified); "
-    "GFS MODEL estimates (6-h mean rates) render in the same colors "
-    "where no radar covers — model output, never radar.")
+    "GFS MODEL estimates render on the same two ramps where no radar "
+    "covers, but at a distinctly lower opacity than radar — model output, "
+    "never radar.")
 
 
 def wms_url():

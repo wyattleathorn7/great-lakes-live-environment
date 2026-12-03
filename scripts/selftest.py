@@ -1206,6 +1206,28 @@ def main():
                and _SW[-1] == 6 and _SW[:-1] == [1] * 16),
           (float(_SB[-2]), float(_SB[-1]), _SW[-1]))
 
+    # ---- GFS model-fill policy: secondary opacity, no dropped wet cells ---
+    # Radar stays the primary, most opaque source; model estimates are much
+    # fainter. The display threshold is 1.0 mm/h, and wet cells the model
+    # leaves untyped must default to the Rain ramp instead of vanishing.
+    from precip_gfs import (DISPLAY_WET_MM_H as _DWT,
+                            MODEL_ALPHA as _MA, RADAR_ALPHA as _RA)
+    from build_precipitation_na import _gfs_type_masks as _gtm
+    check("precip-gfs-display-threshold-1mm", abs(_DWT - 1.0) < 1e-9, _DWT)
+    check("precip-radar-outranks-model",
+          bool(_RA > _MA and _RA >= 200 and _MA <= 110), (_RA, _MA))
+    _gwet = np.array([True, True, True, True, False])
+    _gfl = {"csnow": np.array([False, True, False, False, False]),
+            "crain": np.array([True, False, False, False, False]),
+            "cfrzr": np.array([False, False, True, False, False]),
+            "cicep": np.array([False, False, False, False, False])}
+    _grain, _gsnow = _gtm(_gwet, _gfl)
+    # 0 CRAIN -> rain, 1 CSNOW -> snow, 2 CFRZR -> rain, 3 untyped -> rain
+    check("precip-untyped-wet-is-rain",
+          bool(np.array_equal(_grain, [True, False, True, True, False])
+               and np.array_equal(_gsnow, [False, True, False, False, False])),
+          (_grain.tolist(), _gsnow.tolist()))
+
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     return 1 if FAIL else 0
 

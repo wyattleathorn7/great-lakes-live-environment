@@ -1256,12 +1256,13 @@ worldwide layers integrate around them with a per-run source registry
 - **NOAA GFS 0.25° f000 analysis** (`scripts/precip_gfs.py`): NOMADS
   byte-range GRIB fetch (same pattern as RRFS), 6-hourly cycles, cached
   per cycle. PRATE (kg/m²/s -> mm/h) + categorical CSNOW/CRAIN/CFRZR/
-  CICEP. Display threshold 0.25 mm/h + organized-systems QC (>=12
+  CICEP. Display threshold 1.0 mm/h + organized-systems QC (>=12
    cells). Painted ONLY in verified radar gaps (outside MRMS domain,
-   ECCC coverage, OPERA coverage, JMA box), uniform alpha 160 with radar;
-   CSNOW/CICEP -> Snow/Sleet ramp, CRAIN/CFRZR -> Rain ramp. Always
-   labeled estimates. Public domain. Config `model_fill: false`
-   disables it.
+   ECCC coverage, OPERA coverage, JMA box), at a distinctly lower alpha
+   than radar (96 vs 205) so observations stay primary; CSNOW/CICEP ->
+   Snow/Sleet ramp, every other wet cell (CRAIN/CFRZR/untyped) -> Rain
+   ramp. Always labeled estimates. Public domain. Config `model_fill:
+   false` disables it.
 
 ### Snowfall finding
 No single genuine global snowfall *radar* product was verified to

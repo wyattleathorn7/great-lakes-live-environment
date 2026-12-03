@@ -93,14 +93,16 @@ scale contracts, 3 hideable overlays + radioFolder + 1-ON/2-OFF.
   covers (e.g. Iceland) → JMA nowcast
   intensity (mm/h classes 1–80 via Z-R equivalents, no type product, Rain
   ramp) in the Japan box (lon 122–148, lat 24–46) → GFS estimates
-  (CSNOW/CICEP → Snow/Sleet ramp, CRAIN/CFRZR → Rain ramp, ≥0.25 mm/h,
+  (CSNOW/CICEP → Snow/Sleet ramp, everything else wet → Rain ramp, ≥1.0 mm/h,
   organized systems only) in verified radar gaps → transparent.
   The IEM box is intersected with land+~200km offshore (WSR-88D range),
   so open ocean never suppresses model estimates — previously the raw
   box hid GFS-wet open-ocean pixels and cut systems at lon −130.
   GFS longitude is periodic: the −180 grid column is duplicated at +180
   and flag lookup wraps, so no seam at the dateline.
-  All echo pixels share one uniform alpha (160/255) and one 5–75 dBZ
+  Radar is the primary, most opaque source (alpha 205/255); GFS model
+  estimates are deliberately much fainter (alpha 96/255) so forecast data
+  never competes visually with observation. Both use the same 5–75 dBZ
   severity scale — estimates are disclosed as model output in the
   metadata and registry, not by separate colors.
   That scale is drawn on two ramps matching the NOAA/CSU MRMS

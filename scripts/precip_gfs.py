@@ -4,11 +4,14 @@ GFS 0.25° f000 analysis, 6-hourly cycles, fetched by GRIB byte-range
 from NOMADS (same pattern as the RRFS fetches): PRATE (total
 precipitation rate) + categorical CSNOW / CRAIN / CFRZR / CICEP flags.
 
-Rendered ONLY where verified radar (IEM/ECCC/OPERA) has no coverage,
-pale-tinted and explicitly labeled model-ESTIMATED (never radar):
-  CSNOW=1 & wet        -> estimated snow (pale-tinted blues, same order)
-  CRAIN/CFRZR/CICEP=1 (CSNOW=0) & wet -> estimated rain (pale key, same order)
-Wet = PRATE >= 0.1 mm/h. Semantics (verified): CSNOW/CRAIN/CFRZR/CICEP
+Rendered ONLY where verified radar (IEM/ECCC/OPERA) has no coverage and
+at a deliberately lower opacity than radar, explicitly labeled
+model-ESTIMATED (never radar):
+  CSNOW=1 or CICEP=1 & wet            -> estimated snow/ice (Snow ramp)
+  CSNOW=0 and CICEP=0 & wet           -> estimated rain (Rain ramp;
+                                         includes untyped cells)
+Wet = PRATE >= 1.0 mm/h (display threshold; see DISPLAY_WET_MM_H).
+Semantics (verified): CSNOW/CRAIN/CFRZR/CICEP
 are CATEGORICAL presence/absence flags (yes=1/no=0, WMO GRIB2 code
 table 4.222) — they carry no amount. Amount/severity comes from PRATE
 (kg/m2/s water-equivalent rate): for snow, ranked at the standard 10:1
@@ -30,14 +33,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 NOMADS = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
 UA = {"User-Agent": "great-lakes-live-environment/1.0 (gfs-model-fill)"}
 WET_MM_H = 0.1
-# Display threshold for model estimates is intentionally stricter
-# (0.25 mm/h ≈ light returns): model drizzle at the instrument floor
-# renders as salt-and-pepper noise, not systems.
-DISPLAY_WET_MM_H = 0.25
-# Uniform overlay standard for ALL precipitation echo pixels (radar and
-# estimates alike): 160/255 (~63% opacity). The builder caps every echo
-# pixel at this value, so radar regions and model regions always match.
-MODEL_ALPHA = 160
+# Display threshold for model estimates. 0.25 mm/h sat on the model's
+# light-precipitation floor and turned its whole envelope into a global
+# mesh of thin filaments; 1.0 mm/h (~24.8 dBZ via Z=300R^1.4) keeps
+# coherent systems and drops the drizzle fringe. Tune only here.
+DISPLAY_WET_MM_H = 1.0
+# Two-tier overlay opacity. Observed radar is the primary, most visible
+# source; GFS model estimates are deliberately fainter so they read as
+# secondary context, not as radar. RADAR_ALPHA caps every radar /
+# observation echo; MODEL_ALPHA is the much lower model-fill opacity.
+RADAR_ALPHA = 205   # ~80% opacity for observed radar
+MODEL_ALPHA = 96    # ~38% opacity for GFS model estimates
 LICENSE = "Public domain (NOAA/NCEP GFS)"
 FOOTPRINT = "Worldwide (0.25 deg global grid)"
 
