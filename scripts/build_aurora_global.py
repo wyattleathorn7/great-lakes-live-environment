@@ -57,6 +57,13 @@ GBOUNDS = {"lon_min": CONFIG["lon_min"], "lon_max": CONFIG["lon_max"],
 # via CLI (--show-aur-labels) without restoring deleted code.
 SHOW_AUR_LABELS = False
 
+# Half-width (deg) of the non-auroral equatorial artifact band in the
+# SWPC OVATION source. Spurious nonzero cells appear at lat -2/-1/+0
+# (e.g. lat-0 reaching 5+); real auroral precipitation is strictly
+# high-latitude, so cells at |lat| <= this inside the band are dropped
+# before rendering. See global_viewline in build_aurora.py (same artifact).
+EQUATOR_ARTIFACT_LAT_MAX = 2.0
+
 
 def resample_global(lons, lats, vals):
     """Bin OVATION obs to the 1-degree grid, then bilinear to 0.1 deg."""
@@ -141,6 +148,22 @@ def _build(obs, fcst, lons, lats, vals, hemi, kpf, kp_now, source_id,
           f"max={vals[ok].max() if ok.any() else float('nan'):.1f}")
     if ok.sum() < 1000:
         raise ValueError("too few valid cells")
+    # Non-auroral equatorial artifact band (source-verified; same known
+    # artifact build_aurora.global_viewline guards against): the SWPC
+    # OVATION JSON carries spurious NONZERO cells at lat -2/-1/+0
+    # (e.g. a lat-0 row reaching 5+ and lat=-1 reaching ~2-5, with a hard
+    # cutoff to exactly 0 at lat=+1). Real auroral precipitation is
+    # strictly high-latitude; this band is model noise, not aurora.
+    # These cells sit ABOVE the < 2.0 floor-fill threshold below, so the
+    # floor mask never removes them, they mark `core` (>= 5) support, and
+    # bilinear resampling then smears the sharp lat=0 vs lat=+1
+    # discontinuity into a green gradient strip along the equator. Drop
+    # the spurious nonzero cells (keep zero cells for count-correct
+    # binning) BEFORE floor-fill binning and resampling so nothing
+    # equatorial can paint. Genuine storm expansions poleward are
+    # untouched (real activity is at |lat| >= ~30).
+    artifact = (np.abs(lats) <= EQUATOR_ARTIFACT_LAT_MAX) & (vals > 0.0)
+    src = ok & ~artifact
     # Source-level floor mask (verified signature, not assumed): obs cells
     # at exactly the model floor (< 2.0) with no real activity (>= 2.0)
     # within 3 deg are fill, not precipitation — static across frames,
@@ -150,7 +173,7 @@ def _build(obs, fcst, lons, lats, vals, hemi, kpf, kp_now, source_id,
     _jj = np.clip(np.floor(lons + 180.0).astype(int), 0, 359)
     _ii2 = np.clip(np.floor(lats + 90.0).astype(int), 0, 179)
     _gmax = np.full(180 * 360, -1.0)
-    _vv = np.where(ok, vals, -1.0)
+    _vv = np.where(src, vals, -1.0)
     np.maximum.at(_gmax, _ii2 * 360 + _jj, _vv)
     _gmax = _gmax.reshape(180, 360)
     _dil = _gmax.copy()
@@ -159,9 +182,10 @@ def _build(obs, fcst, lons, lats, vals, hemi, kpf, kp_now, source_id,
             _dil = np.maximum(_dil, np.roll(np.roll(_gmax, _di, axis=0),
                                             _dj, axis=1))
     _cellmax = _dil[_ii2, _jj]
-    _bg = ok & (vals < 2.0) & (_cellmax < 2.0)
-    print(f"[{PRODUCT}] floor-fill masked obs cells: {int(_bg.sum())}")
-    use = ok & ~_bg
+    _bg = src & (vals < 2.0) & (_cellmax < 2.0)
+    print(f"[{PRODUCT}] floor-fill masked obs cells: {int(_bg.sum())}; "
+          f"equatorial artifact cells dropped: {int(artifact.sum())}")
+    use = src & ~_bg
     field = resample_global(lons[use], lats[use], vals[use])
     # Background-noise rule (documented; applies equally at ALL latitudes,
     # so it is not a geographic bias): OVATION carries a persistent,
