@@ -24,6 +24,7 @@ import concurrent.futures
 import datetime as dt
 import hashlib
 import json
+import posixpath
 import re
 import sys
 import time
@@ -105,7 +106,7 @@ def verify_asset(base_url, expected, *, fetch=fetch, timeout=60,
               "expected_sha256": expected["sha256"],
               "actual_bytes": None, "actual_sha256": None,
               "http_status": None, "status": "unknown", "reason": ""}
-    control = Path(path).name in PAGES_CONTROL_FILES
+    control = posixpath.normpath(path) in PAGES_CONTROL_FILES
     if control and expected["bytes"] != 0:
         record.update(status="malformed",
                       reason="Pages control file must be zero bytes")

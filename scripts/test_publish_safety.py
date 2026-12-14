@@ -2633,6 +2633,24 @@ class LiveSiteVerifierTests(_ServerTestCase):
             {"path": "a.png", "status": "missing", "reason": "HTTP 404"})
         self.assertTrue(failure.startswith("FAIL a.png"), failure)
 
+    def test_nested_nojekyll_is_an_ordinary_asset(self):
+        nested = self.site / "nested"
+        nested.mkdir()
+        (nested / ".nojekyll").write_bytes(b"")
+        _, sha = deployment_state.payload_manifest(self.site)
+        state = json.loads(self.state_path.read_text())
+        state["last_payload"]["manifest_sha256"] = sha
+        self.state_path.write_text(json.dumps(state))
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, "nested/.nojekyll"), "missing")
+
+    def test_root_nojekyll_with_nonempty_200_body_is_malformed(self):
+        self._route(".nojekyll", b"x")
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, ".nojekyll"), "malformed")
+
     def test_nonempty_nojekyll_manifest_entry_is_rejected(self):
         (self.site / ".nojekyll").write_bytes(b"x")
         _, sha = deployment_state.payload_manifest(self.site)
