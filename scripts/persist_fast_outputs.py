@@ -11,10 +11,15 @@ with the same server-enforced API update.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
+import deployment_state
+import publish_ledger
 from remote_content import (InvalidRemoteContent, validate_json_bytes,
                             validate_kml_bytes, validate_metadata_json_bytes,
                             validate_png_bytes)
@@ -99,6 +104,55 @@ def plan(artifact_roots):
     return planned
 
 
+def high_water_problems(products, state):
+    """Same ordering rules as the deployment protocol, for every product.
+
+    Returns a list of human-readable rejections covering BOTH deployed and
+    high_water floors.  Any entry means the whole persistence must fail.
+    """
+    problems = []
+    for label in ("deployed", "high_water"):
+        floors = state.get(label) or {}
+        for directory, candidate in sorted(products.items()):
+            old = floors.get(directory)
+            if old is None:
+                continue
+            reason = publish_ledger.check_entry(old, candidate)
+            if reason:
+                problems.append(
+                    f"{directory}: {reason} [{label} "
+                    f"version={old.get('source_version')!r} "
+                    f"version_epoch={old.get('version_epoch')} "
+                    f"processing_epoch={old.get('processing_epoch')} | candidate "
+                    f"version={candidate.get('source_version')!r} "
+                    f"version_epoch={candidate.get('version_epoch')} "
+                    f"processing_epoch={candidate.get('processing_epoch')}]")
+    return problems
+
+
+def _load_state(path):
+    return deployment_state.load(path)
+
+
+def _state_digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest() \
+        if Path(path).is_file() else None
+
+
+def candidate_products(planned):
+    """Product entries for exactly the directories represented by planned files."""
+    directories = sorted({Path(rel).parts[1] for rel in planned
+                          if rel.startswith("site/")
+                          and Path(rel).name == "metadata.json"})
+    with tempfile.TemporaryDirectory() as tmp:
+        for rel, source in planned.items():
+            target = Path(tmp) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(source.read_bytes())
+        captured = publish_ledger.capture(Path(tmp) / "site")
+    return directories, {d: captured[d] for d in directories if d in captured}
+
+
 def _git(*args, check=True):
     result = subprocess.run(["git", *args], capture_output=True, text=True)
     if check and result.returncode != 0:
@@ -106,10 +160,27 @@ def _git(*args, check=True):
     return result
 
 
-def apply_plan(checkout, planned, message, push):
+def apply_plan(checkout, planned, message, push, state_path=None):
     checkout = Path(checkout)
     if _git("-C", str(checkout), "status", "--porcelain").stdout.strip():
         raise PersistError("checkout is not clean before persistence")
+    state_digest = None
+    directories = []
+    if state_path is not None:
+        state = _load_state(state_path)
+        state_digest = _state_digest(state_path)
+        directories, products = candidate_products(planned)
+        missing = [d for d in directories if d not in products]
+        if missing:
+            raise PersistError(f"candidate metadata missing for {missing}")
+        problems = high_water_problems(products, state)
+        if problems:
+            for problem in problems:
+                print(f"REJECT {problem}")
+            raise PersistError(
+                f"{len(problems)} candidate problem(s); no generated files committed")
+        print(f"high-water gate passed for {len(directories)} product dirs "
+              f"({len(products) * 2} deployed/high-water comparisons)")
     for rel, source in sorted(planned.items()):
         target = checkout / rel
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -124,6 +195,17 @@ def apply_plan(checkout, planned, message, push):
     if not changed:
         print("nothing to commit: generated outputs already match main")
         return _git("-C", str(checkout), "rev-parse", "HEAD").stdout.strip()
+    if state_path is not None and _state_digest(state_path) != state_digest:
+        # State advanced between validation and commit: re-evaluate the exact
+        # candidates against the new authoritative state and fail closed.
+        state = _load_state(state_path)
+        _, products = candidate_products(planned)
+        problems = high_water_problems(products, state)
+        if problems:
+            raise PersistError(
+                "deployment state changed before commit and candidates are now "
+                f"stale: {problems[0]}")
+        print("deployment state advanced before commit; candidates revalidated")
     _git("-C", str(checkout), "commit", "-q", "-m", message)
     commit = _git("-C", str(checkout), "rev-parse", "HEAD").stdout.strip()
     print(f"persisted {len(changed)} generated files in commit {commit}")
@@ -144,6 +226,8 @@ def main(argv=None):
                         help="product=path (repeatable)")
     parser.add_argument("--commit-message", default="Persist fast-lane generated outputs")
     parser.add_argument("--push", action="store_true")
+    parser.add_argument("--state",
+                        help="authoritative deployment state JSON for the gate")
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args(argv)
     roots = {}
@@ -159,7 +243,7 @@ def main(argv=None):
             print(f"check-only: {len(planned)} files would be persisted")
             return 0
         commit = apply_plan(args.checkout, planned, args.commit_message,
-                            args.push)
+                            args.push, state_path=args.state)
     except (OSError, PersistError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

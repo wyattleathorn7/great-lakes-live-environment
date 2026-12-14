@@ -65,6 +65,7 @@ from build_precipitation import (RAIN_COLORS, SCALE_HTML_NA, SNOW_COLORS,
 from precip_gfs import MODEL_ALPHA, RADAR_ALPHA
 from geospatial_utils import (REPO_ROOT, RENDER_VERSION, SITE_DIR,
                               base_metadata, now_det_str,
+                              product_freshness_problem,
                               promote_stage, read_state, save_png,
                               source_token, stage_dir, write_metadata,
                               write_state)
@@ -730,11 +731,32 @@ def run():
         print(f"[{PRODUCT}] source unchanged ({source_id}); keeping raster.")
         return 0
     try:
-        return _build(scan_dt, source_id, bounds, W, H)
+        rc = _build(scan_dt, source_id, bounds, W, H)
     except Exception as e:
         traceback.print_exc()
         print(f"[{PRODUCT}] FAILED: {type(e).__name__}: {e}. Keeping previous.")
         return 2
+    # This check is deliberately OUTSIDE the handler above: a stale or
+    # unverifiable product version must fail the build (exit 1), never be
+    # reported as "source unavailable, previous raster kept" (exit 2), which
+    # the workflow treats as success and turns into an uploaded artifact.
+    meta_path = os.path.join(SITE_DIR, PRODUCT, "metadata.json")
+    try:
+        with open(meta_path) as stream:
+            meta = json.load(stream)
+    except Exception:
+        meta = {}
+    current = dt.datetime.now(dt.timezone.utc)
+    problem = product_freshness_problem(
+        meta.get("source_version"), current, MRMS_MAX_AGE_MIN)
+    print(f"[{PRODUCT}] freshness: now={current:%Y-%m-%d %H:%M}Z "
+          f"version={meta.get('source_version')} "
+          f"data_time={meta.get('data_time_utc')} "
+          f"decision={problem or 'ok'}")
+    if problem:
+        raise RuntimeError(
+            f"{PRODUCT} produced stale or unverifiable output: {problem}")
+    return rc
 
 
 def _gfs_type_masks(wet, flags):
