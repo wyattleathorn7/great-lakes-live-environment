@@ -27,6 +27,8 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
+import deployment_state  # noqa: E402
+import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
 import publish_ledger  # noqa: E402
@@ -659,22 +661,27 @@ class PublishLedgerTests(_ServerTestCase):
 
 
 class DeploymentLineageTests(_ServerTestCase):
-    """A -> B -> C deployment lineage.
+    """A -> B -> C deployment lineage enforced by the deployment-state protocol.
 
-    A is the accepted repository ledger entry, B is a newer fast artifact
-    that deployed successfully *without* updating the ledger, and C is an
-    artifact newer than A but older than B (e.g. queued behind B).
-
-    Expected-failure tests assert the desired invariant (C must not replace
-    B); they document the known lineage gap rather than weakening the suite.
+    A is the accepted repository ledger entry, B is a newer fast artifact that
+    deployed successfully *without* updating the repository ledger, and C is
+    an artifact newer than A but older than B (queued behind B).
     """
 
     PRODUCT = "cloud_cover_na"
+
+    A = {"version": "vA", "proc": "2026-12-13 07:00 PM EST",
+         "obs": "2026-12-14 00:00 UTC"}
+    B = {"version": "vB", "proc": "2026-12-13 08:00 PM EST",
+         "obs": "2026-12-14 01:00 UTC"}
+    C = {"version": "vC", "proc": "2026-12-13 07:30 PM EST",
+         "obs": "2026-12-14 00:30 UTC"}
 
     def setUp(self):
         super().setUp()
         self.site = self.root / "site"
         self.ledger = self.root / "ledger.json"
+        self.state = self.root / "deployment_state.json"
 
     def _meta(self, version, proc, obs):
         return dict(META, product=self.PRODUCT, source_version=version,
@@ -703,6 +710,25 @@ class DeploymentLineageTests(_ServerTestCase):
         finally:
             sys.argv = old
 
+    def _state_check(self):
+        return deployment_state.check(
+            deployment_state.load(self.state),
+            publish_ledger.capture(self.site),
+            publish_ledger.load(self.ledger))
+
+    def _deploy(self, meta, run_id):
+        """Model one successful deployment: intent -> Pages -> success state."""
+        self._write_candidate(meta)
+        state = deployment_state.begin(
+            deployment_state.load(self.state),
+            publish_ledger.capture(self.site), run_id=run_id,
+            commit=f"commit-{run_id}", job="test",
+            ledger=publish_ledger.load(self.ledger))
+        deployment_state.write_atomic(self.state, state)
+        state = deployment_state.finish(
+            deployment_state.load(self.state), status="success", run_id=run_id)
+        deployment_state.write_atomic(self.state, state)
+
     def _serve(self, meta):
         self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
             200, json.dumps(meta).encode(), "application/json")
@@ -711,101 +737,115 @@ class DeploymentLineageTests(_ServerTestCase):
         self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
             200, b"", "application/json")
 
-    # version A: accepted/repository state
-    A = {"version": "vA", "proc": "2026-12-13 07:00 PM EST",
-         "obs": "2026-12-14 00:00 UTC"}
-    # version B: newer fast artifact, deployed but never committed
-    B = {"version": "vB", "proc": "2026-12-13 08:00 PM EST",
-         "obs": "2026-12-14 01:00 UTC"}
-    # version C: newer than A, older than B
-    C = {"version": "vC", "proc": "2026-12-13 07:30 PM EST",
-         "obs": "2026-12-14 00:30 UTC"}
-
-    def _scenario(self, live):
+    def _workflow(self, live="empty", status=None):
         self._write_candidate(self._meta(**self.A))
         self._seed_ledger()
+        self._deploy(self._meta(**self.A), "100")
+        self._deploy(self._meta(**self.B), "101")
         self._write_candidate(self._meta(**self.C))
-        if live is None:
+        if status is not None:
+            self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
+                status, b"", "text/plain")
+        elif live == "empty":
             self._serve_empty()
+        elif live == "malformed":
+            self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
+                200, b'{"product":', "application/json")
         else:
             self._serve(self._meta(**live))
-        return self._guard()
+        return self._guard(), self._state_check()
 
     def test_ledger_does_not_advance_after_successful_fast_deployment(self):
         self._write_candidate(self._meta(**self.A))
         self._seed_ledger()
         before = self.ledger.read_bytes()
-        self._serve(self._meta(**self.B))   # B deployed; no workflow records it
+        self._deploy(self._meta(**self.B), "200")
         self.assertEqual(self.ledger.read_bytes(), before)
-        self.assertEqual(publish_ledger.load(self.ledger)["products"][self.PRODUCT]
-                         ["source_version"], "vA")
-        # Only the live readback knows about B: the A candidate is blocked,
-        # demonstrating that the durable repository state never saw B.
-        self.assertEqual(self._guard(), 1)
+        deployed = deployment_state.load(self.state)["deployed"]
+        self.assertEqual(deployed[self.PRODUCT]["source_version"], "vB")
 
-    @unittest.expectedFailure
     def test_C_cannot_replace_B_when_live_unreadable(self):
-        self.assertEqual(self._scenario(live=None), 1)
+        guard, problems = self._workflow(live="empty")
+        self.assertEqual(guard, 0)   # the guard alone cannot see B
+        self.assertTrue(problems, problems)
 
-    @unittest.expectedFailure
     def test_C_cannot_replace_B_when_live_returns_503(self):
-        self._write_candidate(self._meta(**self.A)); self._seed_ledger()
-        self._write_candidate(self._meta(**self.C))
-        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (503, b"", "text/plain")
         original = publish_guard.time.sleep
         publish_guard.time.sleep = lambda _s: None
         try:
-            self.assertEqual(self._guard(), 1)
+            guard, problems = self._workflow(status=503)
         finally:
             publish_guard.time.sleep = original
+        self.assertEqual(guard, 0)
+        self.assertTrue(problems, problems)
 
-    @unittest.expectedFailure
     def test_C_cannot_replace_B_when_live_malformed(self):
-        self._write_candidate(self._meta(**self.A)); self._seed_ledger()
-        self._write_candidate(self._meta(**self.C))
-        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
-            200, b'{"product":', "application/json")
-        self.assertEqual(self._guard(), 1)
+        guard, problems = self._workflow(live="malformed")
+        self.assertEqual(guard, 0)
+        self.assertTrue(problems, problems)
 
-    @unittest.expectedFailure
     def test_C_cannot_replace_B_when_live_only_slightly_newer(self):
-        slightly_newer = dict(self.B, obs="2026-12-14 00:35 UTC")
-        self.assertEqual(self._scenario(live=slightly_newer), 1)
+        guard, problems = self._workflow(
+            live=dict(self.B, obs="2026-12-14 00:35 UTC"))
+        self.assertEqual(guard, 0)
+        self.assertTrue(problems, problems)
 
     def test_C_is_blocked_when_live_substantially_newer(self):
-        # The 20-minute advisory threshold is the only thing that catches C.
-        self.assertEqual(self._scenario(live=self.B), 1)
+        guard, problems = self._workflow(live=self.B)
+        self.assertEqual(guard, 1)
+        self.assertTrue(problems, problems)
+
+    def test_guard_alone_accepts_C_which_is_why_state_is_required(self):
+        guard, _ = self._workflow(live="empty")
+        self.assertEqual(guard, 0)
 
     def test_recovery_deployment_reconciles_live_and_allows_publish(self):
         self._write_candidate(self._meta(**self.A))
         self._seed_ledger()
-        self._serve(self._meta(**self.A))   # repository-only recovery deployed A
+        self._deploy(self._meta(**self.A), "300")
+        self._serve(self._meta(**self.A))
         self.assertEqual(self._guard(), 0)
+        self.assertEqual(self._state_check(), [])
 
-    def test_failed_deployment_leaves_live_unchanged(self):
+    def test_failed_deployment_leaves_deployed_state_unchanged(self):
         self._write_candidate(self._meta(**self.A))
         self._seed_ledger()
-        self._serve(self._meta(**self.A))   # deploy of B failed: live is still A
+        self._deploy(self._meta(**self.A), "400")
         self._write_candidate(self._meta(**self.B))
-        self.assertEqual(self._guard(), 0)
+        state = deployment_state.begin(
+            deployment_state.load(self.state),
+            publish_ledger.capture(self.site), run_id="401",
+            commit="commit-401", job="test",
+            ledger=publish_ledger.load(self.ledger))
+        deployment_state.write_atomic(self.state, state)
+        state = deployment_state.finish(
+            deployment_state.load(self.state), status="failed", run_id="401")
+        deployment_state.write_atomic(self.state, state)
+        self.assertEqual(
+            deployment_state.load(self.state)["deployed"][self.PRODUCT]
+            ["source_version"], "vA")
+        self.assertIsNone(deployment_state.load(self.state)["pending"])
 
     def test_retry_is_deterministic(self):
-        self._write_candidate(self._meta(**self.A)); self._seed_ledger()
-        self._write_candidate(self._meta(**self.C)); self._serve_empty()
-        first = self._guard()
-        second = self._guard()
-        self.assertEqual(first, second)
+        _, first = self._workflow(live="empty")
+        self._write_candidate(self._meta(**self.C))
+        self._serve_empty()
+        _, second = self._guard(), self._state_check()
+        self.assertEqual(bool(first), bool(second))
 
     def test_removed_product_directory_is_detected(self):
         self._write_candidate(self._meta(**self.A))
         self._seed_ledger()
+        self._deploy(self._meta(**self.A), "500")
         (self.site / self.PRODUCT / "metadata.json").unlink()
         self._serve_empty()
         self.assertEqual(self._guard(), 1)
+        self.assertTrue(self._state_check())
 
     def test_new_product_directory_is_allowed(self):
         self._write_candidate(self._meta(**self.A))
         self._seed_ledger()
+        self._deploy(self._meta(**self.A), "600")
         meta = self._meta(**self.B)
         meta["product"] = "brand_new_layer"
         new_dir = self.site / "brand_new_layer"
@@ -814,7 +854,401 @@ class DeploymentLineageTests(_ServerTestCase):
         (new_dir / "current.png").write_bytes(make_png(size=(1800, 1175)))
         (new_dir / "legend.png").write_bytes(make_png())
         self._serve_empty()
-        self.assertEqual(self._guard(), 0)
+        self.assertEqual(self._state_check(), [])
+
+class DeploymentStateProtocolTests(unittest.TestCase):
+    PRODUCT = "cloud_cover_na"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.site = self.root / "site"
+        self.ledger = self.root / "ledger.json"
+        self.state = self.root / "deployment_state.json"
+
+    def _meta(self, version="v1", proc="2026-12-13 07:00 PM EST",
+              obs="2026-12-14 00:00 UTC"):
+        return dict(META, product=self.PRODUCT, source_version=version,
+                    processing_time_utc=proc, observation_time_utc=obs)
+
+    def _write(self, meta):
+        directory = self.site / self.PRODUCT
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+
+    def _candidate(self, meta):
+        self._write(meta)
+        return publish_ledger.capture(self.site)
+
+    def _ledger(self):
+        return publish_ledger.load(self.ledger)
+
+    def _begin(self, meta, run="1", allow_rollback=False, reason=None,
+               operator=None):
+        return deployment_state.begin(
+            deployment_state.load(self.state), self._candidate(meta),
+            run_id=run, commit=f"commit-{run}", job="test",
+            ledger=self._ledger(), allow_rollback=allow_rollback,
+            reason=reason, operator=operator)
+
+    def _deploy(self, meta, run="1"):
+        deployment_state.write_atomic(self.state, self._begin(meta, run))
+        deployment_state.write_atomic(
+            self.state, deployment_state.finish(
+                deployment_state.load(self.state), status="success",
+                run_id=run))
+
+    def test_revision_advances_monotonically(self):
+        state = self._begin(self._meta())
+        self.assertEqual(state["revision"], 1)
+        state = deployment_state.finish(state, status="success", run_id="1")
+        self.assertEqual(state["revision"], 2)
+        self.assertEqual(state["deployed"][self.PRODUCT]["source_version"], "v1")
+
+    def test_pending_blocks_different_candidate(self):
+        deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
+        with self.assertRaises(ValueError) as ctx:
+            self._begin(self._meta(version="v2", proc="2026-12-13 08:00 PM EST"), "2")
+        self.assertIn("pending", str(ctx.exception))
+
+    def test_same_manifest_retry_is_allowed(self):
+        deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
+        retry = self._begin(self._meta(), "2")
+        self.assertEqual(retry["pending"]["run_id"], "2")
+
+    def test_finish_requires_matching_run(self):
+        deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
+        with self.assertRaises(ValueError):
+            deployment_state.finish(
+                deployment_state.load(self.state), status="success", run_id="2")
+
+    def test_failed_deployment_does_not_advance_state(self):
+        self._deploy(self._meta(), "1")
+        state = self._begin(self._meta(
+            version="v2", proc="2026-12-13 08:00 PM EST"), "2")
+        state = deployment_state.finish(state, status="failed", run_id="2")
+        self.assertEqual(state["deployed"][self.PRODUCT]["source_version"], "v1")
+        self.assertIsNone(state["pending"])
+        self.assertEqual(state["last_deployment"]["status"], "failed")
+
+    def test_ambiguous_outcome_keeps_pending_and_blocks(self):
+        deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
+        state = deployment_state.finish(
+            deployment_state.load(self.state), status="ambiguous", run_id="1",
+            note="runner died during deploy")
+        deployment_state.write_atomic(self.state, state)
+        self.assertEqual(deployment_state.load(self.state)["pending"]["state"],
+                         "ambiguous")
+        problems = deployment_state.check(
+            deployment_state.load(self.state),
+            self._candidate(self._meta(version="v2",
+                                       proc="2026-12-13 08:00 PM EST")))
+        self.assertTrue(problems)
+
+    def test_reconcile_deployed_requires_matching_manifest(self):
+        state = self._begin(self._meta(), "1")
+        deployment_state.write_atomic(self.state, state)
+        pending = state["pending"]["manifest_sha256"]
+        wrong = deployment_state.manifest(self._candidate(
+            self._meta(version="v2", proc="2026-12-13 08:00 PM EST")))
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                deployment_state.load(self.state), decision="deployed",
+                run_id="1", manifest_sha=wrong, operator="op", note="checked")
+        reconciled = deployment_state.reconcile(
+            deployment_state.load(self.state), decision="deployed",
+            run_id="1", manifest_sha=pending, operator="op",
+            note="deployment record 123 success")
+        self.assertEqual(reconciled["deployed"][self.PRODUCT]
+                         ["source_version"], "v1")
+        self.assertIsNone(reconciled["pending"])
+
+    def test_reconcile_not_deployed_clears_without_advancing(self):
+        deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
+        state = deployment_state.reconcile(
+            deployment_state.load(self.state), decision="not-deployed",
+            run_id="1", manifest_sha=None, operator="op", note="deploy failed")
+        self.assertEqual(state["deployed"], {})
+        self.assertIsNone(state["pending"])
+
+    def test_rollback_requires_reason_and_operator(self):
+        self._deploy(self._meta(version="v2",
+                                proc="2026-12-13 08:00 PM EST"), "1")
+        with self.assertRaises(ValueError):
+            self._begin(self._meta(), "2", allow_rollback=True)
+        state = self._begin(self._meta(), "2", allow_rollback=True,
+                            reason="recover known-good", operator="op")
+        state = deployment_state.finish(state, status="success", run_id="2")
+        self.assertEqual(state["deployed"][self.PRODUCT]["source_version"], "v1")
+        self.assertEqual(state["last_deployment"]["rollback"]["operator"], "op")
+
+    def test_missing_deployed_product_blocks(self):
+        self._deploy(self._meta(), "1")
+        (self.site / self.PRODUCT / "metadata.json").unlink()
+        problems = deployment_state.check(
+            deployment_state.load(self.state),
+            publish_ledger.capture(self.site))
+        self.assertTrue(any("missing from candidate" in p for p in problems))
+
+    def test_new_product_directory_is_allowed(self):
+        self._deploy(self._meta(), "1")
+        meta = self._meta(version="v2", proc="2026-12-13 08:00 PM EST")
+        meta["product"] = "brand_new_layer"
+        directory = self.site / "brand_new_layer"
+        directory.mkdir()
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+        self.assertEqual(
+            deployment_state.check(deployment_state.load(self.state),
+                                   publish_ledger.capture(self.site)), [])
+
+    def test_corrupt_state_is_rejected(self):
+        self.state.write_text("{not json")
+        with self.assertRaises(ValueError):
+            deployment_state.load(self.state)
+        self.state.write_text(json.dumps({"schema": 99, "deployed": {}}))
+        with self.assertRaises(ValueError):
+            deployment_state.load(self.state)
+
+    def test_interrupted_atomic_write_preserves_state(self):
+        self._deploy(self._meta(), "1")
+        before = self.state.read_bytes()
+        original = deployment_state.os.replace
+        deployment_state.os.replace = lambda *a, **k: (_ for _ in ()).throw(OSError("boom"))
+        try:
+            with self.assertRaises(OSError):
+                deployment_state.write_atomic(self.state,
+                                              deployment_state.empty_state())
+        finally:
+            deployment_state.os.replace = original
+        self.assertEqual(self.state.read_bytes(), before)
+        self.assertEqual(list(self.root.glob("*.tmp-part")), [])
+
+    def test_manifest_covers_exact_file_hashes(self):
+        first = self._candidate(self._meta())
+        changed = dict(first[self.PRODUCT], legend_png_sha256="0" * 64)
+        self.assertNotEqual(
+            deployment_state.product_manifest(first[self.PRODUCT]),
+            deployment_state.product_manifest(changed))
+        self.assertNotEqual(deployment_state.manifest(first),
+                            deployment_state.manifest({self.PRODUCT: changed}))
+
+    def test_equal_version_timestamp_different_version_blocks(self):
+        old = {"source_version": "a", "version_epoch": 100,
+               "processing_epoch": 100}
+        new = {"source_version": "b", "version_epoch": 100,
+               "processing_epoch": 200}
+        self.assertIn("identical timestamp",
+                      publish_ledger.check_entry(old, new))
+
+
+class DeploymentStateRefTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(self.origin)],
+                       check=True)
+        self.work = self.root / "work"
+        subprocess.run(["git", "init", "-q", str(self.work)], check=True)
+        for key, value in (("user.name", "t"), ("user.email", "t@t")):
+            subprocess.run(["git", "-C", str(self.work), "config", key, value],
+                           check=True)
+        (self.work / "deployment_state.json").write_text(
+            json.dumps(deployment_state.empty_state()))
+        subprocess.run(["git", "-C", str(self.work), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qm", "seed"],
+                       check=True)
+        subprocess.run(["git", "-C", str(self.work), "branch", "-M",
+                        "deployment-state"], check=True)
+        subprocess.run(["git", "-C", str(self.work), "remote", "add", "origin",
+                        str(self.origin)], check=True)
+        subprocess.run(["git", "-C", str(self.work), "push", "-qu", "origin",
+                        "deployment-state"], check=True)
+        self.cwd = os.getcwd()
+        os.chdir(self.work)
+        self.addCleanup(os.chdir, self.cwd)
+
+    def test_fetch_roundtrip(self):
+        out, sha = self.root / "out.json", self.root / "sha"
+        deployment_state_ref.fetch("deployment-state", str(out), str(sha))
+        self.assertEqual(json.loads(out.read_text())["schema"], 1)
+        expected = subprocess.run(
+            ["git", "rev-parse", "deployment-state"], capture_output=True,
+            text=True, check=True).stdout.strip()
+        self.assertEqual(sha.read_text(), expected)
+
+    def test_stale_compare_and_swap_is_rejected(self):
+        out, sha = self.root / "out.json", self.root / "sha"
+        deployment_state_ref.fetch("deployment-state", str(out), str(sha))
+        old = sha.read_text()
+        state = json.loads(out.read_text())
+        state["revision"] = 1
+        out.write_text(json.dumps(state))
+        self.assertEqual(deployment_state_ref.push(
+            "deployment-state", str(out), old, "first", str(sha)), 0)
+        state["revision"] = 2
+        out.write_text(json.dumps(state))
+        self.assertEqual(deployment_state_ref.push(
+            "deployment-state", str(out), old, "second", str(sha)), 1)
+
+    def test_push_creates_absent_ref(self):
+        origin2 = self.root / "origin2.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(origin2)], check=True)
+        work2 = self.root / "work2"
+        subprocess.run(["git", "clone", "-q", str(origin2), str(work2)],
+                       check=True)
+        subprocess.run(["git", "-C", str(work2), "config", "user.name", "t"],
+                       check=True)
+        subprocess.run(["git", "-C", str(work2), "config", "user.email", "t@t"],
+                       check=True)
+        os.chdir(work2)
+        out, sha = self.root / "out2.json", self.root / "sha2"
+        deployment_state_ref.fetch("deployment-state", str(out), str(sha))
+        self.assertFalse(out.exists())
+        self.assertEqual(sha.read_text(), "")
+        out.write_text(json.dumps(deployment_state.empty_state()))
+        self.assertEqual(deployment_state_ref.push(
+            "deployment-state", str(out), "", "create", str(sha)), 0)
+        deployment_state_ref.fetch("deployment-state", str(out), str(sha))
+        self.assertEqual(json.loads(out.read_text())["schema"], 1)
+
+
+class DeploymentStateWorkflowTests(unittest.TestCase):
+    """Run the real begin/finish shell steps against a local bare origin."""
+
+    PRODUCT = "cloud_cover_na"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(self.origin)],
+                       check=True)
+        self.work = self.root / "work"
+        subprocess.run(["git", "init", "-q", str(self.work)], check=True)
+        for key, value in (("user.name", "t"), ("user.email", "t@t")):
+            subprocess.run(["git", "-C", str(self.work), "config", key, value],
+                           check=True)
+        (self.work / "seed.txt").write_text("seed")
+        subprocess.run(["git", "-C", str(self.work), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qm", "seed"],
+                       check=True)
+        subprocess.run(["git", "-C", str(self.work), "remote", "add", "origin",
+                        str(self.origin)], check=True)
+        subprocess.run(["git", "-C", str(self.work), "push", "-qu", "origin",
+                        "HEAD:refs/heads/main"], check=True)
+        os.symlink(REPO / "scripts", self.work / "scripts")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        shim = self.bin / "python"
+        shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        shim.chmod(0o755)
+        self.state_dir = self.root / "state"
+        self.ledger = self.work / "output" / "state" / "publish_ledger.json"
+
+    def _write_site(self, version, proc, obs):
+        directory = self.work / "site" / self.PRODUCT
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "metadata.json").write_text(json.dumps(dict(
+            META, product=self.PRODUCT, source_version=version,
+            processing_time_utc=proc, observation_time_utc=obs)))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+        if not self.ledger.exists():
+            subprocess.run(
+                [sys.executable, str(REPO / "scripts" / "publish_ledger.py"),
+                 "--site", str(self.work / "site"), "--ledger", str(self.ledger)],
+                check=True, capture_output=True)
+
+    def _env(self, run_id):
+        env = dict(os.environ)
+        env.update({
+            "PATH": f"{self.bin}:{env['PATH']}",
+            "STATE_DIR": str(self.state_dir),
+            "RUN_ID": str(run_id),
+            "JOB_NAME": "test_publish",
+        })
+        return env
+
+    def _run(self, script, *args, run_id, expect=0):
+        result = subprocess.run(
+            ["bash", f"scripts/{script}", *args], cwd=self.work,
+            env=self._env(run_id), capture_output=True, text=True)
+        if expect is not None:
+            self.assertEqual(result.returncode, expect,
+                             result.stdout + result.stderr)
+        return result
+
+    def _state_on_ref(self):
+        out = self.root / "fetched.json"
+        subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "deployment_state_ref.py"),
+             "fetch", "--out", str(out)],
+            cwd=self.work, env=self._env(0), check=True,
+            capture_output=True)
+        return deployment_state.load(out) if out.exists() else deployment_state.empty_state()
+
+    def test_begin_and_finish_advance_deployed_state(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=100)
+        self.assertEqual(self._state_on_ref()["pending"]["run_id"], "100")
+        self._run("deploy_state_finish.sh", "success", run_id=100)
+        state = self._state_on_ref()
+        self.assertIsNone(state["pending"])
+        self.assertEqual(state["deployed"][self.PRODUCT]["source_version"], "vA")
+
+    def test_older_candidate_is_rejected_after_newer_deploy(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=200)
+        self._run("deploy_state_finish.sh", "success", run_id=200)
+        self._write_site("vB", "2026-12-13 08:00 PM EST", "2026-12-14 01:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=201)
+        self._run("deploy_state_finish.sh", "success", run_id=201)
+        self._write_site("vC", "2026-12-13 07:30 PM EST", "2026-12-14 00:30 UTC")
+        self._run("deploy_state_begin.sh", run_id=202, expect=1)
+        self.assertEqual(self._state_on_ref()["deployed"][self.PRODUCT]
+                         ["source_version"], "vB")
+
+    def test_unfinished_intent_blocks_until_reconciled(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=300)
+        pending = self._state_on_ref()["pending"]
+        self._write_site("vB", "2026-12-13 08:00 PM EST", "2026-12-14 01:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=301, expect=1)
+        state_path = self.state_dir / "deployment_state.json"
+        subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "deployment_state.py"),
+             "--state", str(state_path), "reconcile", "--decision", "deployed",
+             "--run-id", "300", "--manifest-sha",
+             pending["manifest_sha256"], "--operator", "op",
+             "--note", "verified deployment record"],
+            cwd=self.work, env=self._env(300), check=True,
+            capture_output=True)
+        subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "deployment_state_ref.py"),
+             "push", "--file", str(state_path), "--expected-sha",
+             (self.state_dir / "deployment_state.sha").read_text(),
+             "--message", "reconcile"],
+            cwd=self.work, env=self._env(300), check=True,
+            capture_output=True)
+        self._run("deploy_state_begin.sh", run_id=302)
+
+    def test_corrupt_state_ref_fails_closed(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        bad = self.root / "bad.json"
+        bad.write_text("{corrupt")
+        subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "deployment_state_ref.py"),
+             "push", "--file", str(bad), "--message", "corrupt"],
+            cwd=self.work, env=self._env(0), check=True, capture_output=True)
+        self._run("deploy_state_begin.sh", run_id=400, expect=1)
 
 
 class WorkflowSafetyTests(unittest.TestCase):
@@ -878,6 +1312,43 @@ class WorkflowSafetyTests(unittest.TestCase):
         text = (REPO / "scripts" / "publish_ledger.py").read_text()
         for forbidden in ("urlopen", "urllib", "http://", "https://"):
             self.assertNotIn(forbidden, text, forbidden)
+
+    def test_all_publishing_paths_record_deployment_state(self):
+        fast = self.read("update_fast_live.yml")
+        self.assertEqual(fast.count("Record deployment intent"), 2)
+        self.assertEqual(fast.count("Record deployment success"), 2)
+        main = self.read("update_environment.yml")
+        self.assertEqual(main.count("Record deployment intent"), 1)
+        self.assertEqual(main.count("Record deployment success"), 1)
+        recovery = self.read("deploy_pages_only.yml")
+        self.assertEqual(recovery.count("Record deployment intent"), 1)
+        self.assertEqual(recovery.count("Record deployment success"), 1)
+
+    def test_state_intent_precedes_upload_and_success_follows_deploy(self):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
+            text = self.read(name)
+            self.assertLess(text.index("Record deployment intent"),
+                            text.index("upload-pages-artifact"), name)
+            self.assertLess(text.index("deploy-pages"),
+                            text.index("Record deployment success"), name)
+
+    def test_only_publish_jobs_get_write_permission(self):
+        text = self.read("update_fast_live.yml")
+        self.assertEqual(text.count("contents: write"), 2)
+        self.assertIn("contents: read", text)  # builders stay read-only
+
+    def test_state_ref_push_is_compare_and_swap(self):
+        text = (REPO / "scripts" / "deployment_state_ref.py").read_text()
+        self.assertIn("--force-with-lease", text)
+
+    def test_recovery_uses_trusted_tooling_and_target_content(self):
+        text = self.read("deploy_pages_only.yml")
+        self.assertIn("path: target", text)
+        self.assertIn("path: tooling", text)
+        self.assertIn("ref: ${{ github.sha }}", text)
+        self.assertIn("--site target/site", text)
+        self.assertIn("--repo-root target", text)
 
     def test_fast_lane_validates_before_upload(self):
         text = self.read("update_fast_live.yml")

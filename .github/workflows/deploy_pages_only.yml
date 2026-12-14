@@ -1,9 +1,12 @@
 name: Deploy verified repository site (Pages only)
 
-# Repository-only recovery path. It checks out an explicitly selected
-# commit or branch, verifies the complete site tree from that checkout and
-# deploys it to Pages. It never downloads content from the live Pages site,
-# never runs the data-generation pipeline and never commits or pushes.
+# Repository-only recovery path. The *content* comes from an explicitly
+# selected commit or branch (checked out read-only, its code is never
+# executed); the *tooling* comes from the commit that defines this workflow,
+# so recovery of pre-tooling snapshots still uses the trusted protocol.
+# It never downloads content from the live Pages site and never commits to
+# main. The only write is the compare-and-swap update of the deployment-state
+# ref, which records the exact deployed candidate.
 
 on:
   workflow_dispatch:
@@ -13,9 +16,19 @@ on:
         required: true
         default: "main"
         type: string
+      allow_rollback:
+        description: "Allow deploying a snapshot older than the recorded deployment"
+        required: false
+        default: false
+        type: boolean
+      rollback_reason:
+        description: "Required when allow_rollback is true"
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: read
+  contents: write   # compare-and-swap update of the deployment-state ref
   pages: write
   id-token: write
 
@@ -32,33 +45,69 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout recovery target (content only)
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          path: target
           persist-credentials: false
+      - name: Checkout trusted tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          path: tooling
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: tooling/requirements.txt
       - name: Install validation dependencies
         run: pip install "pillow>=10.1"
       - name: Record selected revision
-        env:
-          TARGET_REF: ${{ inputs.ref }}
+        id: target
         run: |
           set -euo pipefail
-          test -n "$TARGET_REF"
-          echo "requested: $TARGET_REF"
-          git rev-parse --verify HEAD
-          git log -1 --format='%H %cI %s'
+          commit="$(git -C target rev-parse --verify HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "requested: ${{ inputs.ref }}"
+          git -C target log -1 --format='%H %cI %s'
       - name: Verify complete site integrity
         run: |
-          python scripts/verify_site_integrity.py \
-            --site site \
+          python tooling/scripts/verify_site_integrity.py \
+            --site target/site \
+            --repo-root target \
             --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Record deployment intent
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: recovery_deploy
+          SITE: ../target/site
+          LEDGER: ../target/output/state/publish_ledger.json
+          COMMIT: ${{ steps.target.outputs.commit }}
+          ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+          ROLLBACK_REASON: ${{ inputs.rollback_reason }}
+          OPERATOR: ${{ github.actor }}
+        run: bash scripts/deploy_state_begin.sh
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: site
+          path: target/site
       - id: deployment
         uses: actions/deploy-pages@v5
+      - name: Record deployment success
+        if: success()
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: bash scripts/deploy_state_finish.sh success
+      - name: Record deployment failure
+        if: failure()
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+        run: bash scripts/deploy_state_finish.sh failed

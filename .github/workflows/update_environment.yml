@@ -1125,13 +1125,33 @@ jobs:
             echo "- Site files: $(find site -type f | wc -l | tr -d ' ')"
             echo "- Ledger: \`output/state/publish_ledger.json\`"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Record deployment intent
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: publish
+        run: bash scripts/deploy_state_begin.sh
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
         uses: actions/deploy-pages@v5
+      - name: Record deployment success
+        if: success()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: bash scripts/deploy_state_finish.sh success
+      - name: Record deployment failure
+        if: failure()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+        run: bash scripts/deploy_state_finish.sh failed
       - name: Record Pages deployment result
+        if: success()
         run: |
           {
             echo "### Pages deployment"
