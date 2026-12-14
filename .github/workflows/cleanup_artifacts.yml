@@ -1,0 +1,85 @@
+name: Cleanup historical gradient artifacts
+
+# Deployment-aware retention for site-* gradient snapshots.
+# Default is DRY-RUN, including every scheduled run. Deletion requires a
+# manual dispatch with mode=delete and confirmation=DELETE.
+#
+# Policy: current deployed snapshot kept; pending/ambiguous kept; superseded
+# snapshots kept seven days after the superseding successful deployment;
+# unknown artifacts kept forever. Pages transport artifacts (github-pages*)
+# are never candidates. See scripts/gradient_retention.py.
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run or delete"
+        required: false
+        default: "dry-run"
+        type: choice
+        options: ["dry-run", "delete"]
+      confirmation:
+        description: "Type DELETE to authorize deletion when mode=delete"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+  actions: write   # delete eligible artifacts (destructive mode only)
+
+# Same lock as publishing: cleanup cannot race a deployment.
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Fetch deployment state
+        run: |
+          python scripts/deployment_state_ref.py fetch \
+            --out "$RUNNER_TEMP/deployment_state.json" \
+            --sha-out "$RUNNER_TEMP/deployment_state.sha"
+      - name: Inventory artifacts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/gradient_retention.py inventory \
+            --out "$RUNNER_TEMP/artifacts.tsv"
+      - name: Plan retention (dry-run)
+        run: |
+          python scripts/gradient_retention.py plan \
+            --artifacts "$RUNNER_TEMP/artifacts.tsv" \
+            --state "$RUNNER_TEMP/deployment_state.json" \
+            --out "$RUNNER_TEMP/audit-plan.jsonl" \
+            --summary "$RUNNER_TEMP/summary.json"
+          cat "$RUNNER_TEMP/summary.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete eligible artifacts
+        if: ${{ (inputs.mode || 'dry-run') == 'delete' && inputs.confirmation == 'DELETE' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/gradient_retention.py delete \
+            --artifacts "$RUNNER_TEMP/artifacts.tsv" \
+            --state "$RUNNER_TEMP/deployment_state.json" \
+            --audit "$RUNNER_TEMP/audit-delete.jsonl" \
+            --confirm-delete
+      - name: Upload audit record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: artifact-retention-audit-${{ github.run_id }}
+          path: ${{ runner.temp }}/audit-*.jsonl
+          retention-days: 30
+          if-no-files-found: warn

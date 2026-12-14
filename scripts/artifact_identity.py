@@ -52,8 +52,15 @@ def fetch_artifact(artifact_id, repo, token, api_url, timeout=30):
         raise InvalidArtifact(f"artifact API returned malformed JSON: {exc}") from exc
 
 
-def validate_artifact(data, *, artifact_id, name, run_id, head_sha):
-    """Return the normalized identity record or raise InvalidArtifact."""
+def validate_artifact(data, *, artifact_id, name, run_id, run_head_sha,
+                      source_commit_sha, repository_id):
+    """Return the normalized identity record or raise InvalidArtifact.
+
+    ``run_head_sha`` is the workflow run's dispatch SHA (GITHUB_SHA), which is
+    what ``workflow_run.head_sha`` records.  ``source_commit_sha`` is the
+    checkout whose contents were staged for deployment; it is carried for the
+    pending-intent binding and is NOT compared with the run head.
+    """
     if not isinstance(data, dict):
         raise InvalidArtifact("artifact API response is not an object")
     try:
@@ -74,9 +81,17 @@ def validate_artifact(data, *, artifact_id, name, run_id, head_sha):
     if str(workflow_run.get("id")) != str(run_id):
         raise InvalidArtifact(
             f"artifact run {workflow_run.get('id')} != current run {run_id}")
-    if workflow_run.get("head_sha") != head_sha:
+    if workflow_run.get("head_sha") != run_head_sha:
         raise InvalidArtifact(
-            f"artifact head_sha {workflow_run.get('head_sha')} != {head_sha}")
+            f"artifact run head {workflow_run.get('head_sha')} != "
+            f"dispatch SHA {run_head_sha}")
+    expected_repo = str(repository_id)
+    for field in ("repository_id", "head_repository_id"):
+        value = workflow_run.get(field)
+        if value is None or str(value) != expected_repo:
+            raise InvalidArtifact(
+                f"artifact {field} {value!r} != expected repository "
+                f"{expected_repo}")
     digest = data.get("digest")
     if not isinstance(digest, str) or not DIGEST_RE.fullmatch(digest):
         raise InvalidArtifact(f"missing or invalid artifact digest: {digest!r}")
@@ -89,7 +104,9 @@ def validate_artifact(data, *, artifact_id, name, run_id, head_sha):
         "digest": digest,
         "size_in_bytes": size,
         "run_id": str(run_id),
-        "head_sha": head_sha,
+        "run_head_sha": run_head_sha,
+        "source_commit_sha": source_commit_sha,
+        "repository_id": expected_repo,
         "retrieved_utc": dt.datetime.now(
             dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
@@ -102,7 +119,9 @@ def main(argv=None):
     fetch.add_argument("--artifact-id", required=True)
     fetch.add_argument("--name", required=True)
     fetch.add_argument("--run-id", required=True)
-    fetch.add_argument("--head-sha", required=True)
+    fetch.add_argument("--run-head-sha", required=True)
+    fetch.add_argument("--source-commit-sha", required=True)
+    fetch.add_argument("--repository-id", required=True)
     fetch.add_argument("--out", required=True)
     fetch.add_argument("--timeout", type=int, default=30)
     args = parser.parse_args(argv)
@@ -119,7 +138,9 @@ def main(argv=None):
                               timeout=args.timeout)
         record = validate_artifact(
             data, artifact_id=args.artifact_id, name=args.name,
-            run_id=args.run_id, head_sha=args.head_sha)
+            run_id=args.run_id, run_head_sha=args.run_head_sha,
+            source_commit_sha=args.source_commit_sha,
+            repository_id=args.repository_id)
     except (InvalidArtifact, urllib.error.URLError, OSError) as exc:
         print(f"FAIL: could not verify Pages artifact identity: {exc}",
               file=sys.stderr)

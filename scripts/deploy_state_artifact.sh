@@ -12,10 +12,15 @@ set -euo pipefail
 : "${RUN_ID:?RUN_ID required}"
 JOB_NAME="${JOB_NAME:-${GITHUB_JOB:-manual}}"
 COMMIT="${COMMIT:-$(git rev-parse HEAD)}"
+RUN_HEAD_SHA="${RUN_HEAD_SHA:-${GITHUB_SHA:-}}"
+REPOSITORY_ID="${REPOSITORY_ID:-${GITHUB_REPOSITORY_ID:-}}"
 REF="${DEPLOYMENT_STATE_REF:-deployment-state}"
 STATE="$STATE_DIR/deployment_state.json"
 SHA_FILE="$STATE_DIR/deployment_state.sha"
 IDENTITY="$STATE_DIR/artifact_identity.json"
+
+: "${RUN_HEAD_SHA:?RUN_HEAD_SHA required (workflow dispatch SHA)}"
+: "${REPOSITORY_ID:?REPOSITORY_ID required}"
 
 if [ ! -f "$STATE" ]; then
   echo "FAIL: no local deployment state" >&2
@@ -26,7 +31,9 @@ python scripts/artifact_identity.py fetch \
   --artifact-id "$ARTIFACT_ID" \
   --name "$ARTIFACT_NAME" \
   --run-id "$RUN_ID" \
-  --head-sha "$COMMIT" \
+  --run-head-sha "$RUN_HEAD_SHA" \
+  --source-commit-sha "$COMMIT" \
+  --repository-id "$REPOSITORY_ID" \
   --out "$IDENTITY"
 
 python scripts/deployment_state.py --state "$STATE" attach-artifact \

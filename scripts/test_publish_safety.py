@@ -10,6 +10,7 @@ Run: python scripts/test_publish_safety.py
 
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import io
 import re
@@ -30,6 +31,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import artifact_identity  # noqa: E402
 import deployment_state  # noqa: E402
+import gradient_retention  # noqa: E402
 import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
@@ -71,6 +73,11 @@ class _Handler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
+    def do_DELETE(self):
+        self.server.deleted.append(self.path)
+        self.send_response(204)
+        self.end_headers()
+
     def log_message(self, *args):
         pass
 
@@ -80,6 +87,7 @@ class _ServerTestCase(unittest.TestCase):
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         cls.server.routes = {}
+        cls.server.deleted = []
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
@@ -1129,7 +1137,8 @@ class DeploymentStateProtocolTests(unittest.TestCase):
 
     ARTIFACT = {"artifact_id": 123, "name": "github-pages",
                 "digest": "sha256:" + "b" * 64, "size_in_bytes": 1000,
-                "run_id": "1", "head_sha": "commit-1",
+                "run_id": "1", "run_head_sha": "dispatch-sha",
+                "source_commit_sha": "commit-1", "repository_id": "42",
                 "retrieved_utc": "2026-12-14T00:00:00Z"}
 
     def _attach(self, state, artifact=None, run="1", job="test"):
@@ -1144,13 +1153,14 @@ class DeploymentStateProtocolTests(unittest.TestCase):
         self.assertEqual(record["pending_revision"], state["pending"]["revision"])
         self.assertEqual(record["payload_manifest_sha256"],
                          state["pending"]["manifest_sha256"])
-        self.assertEqual(record["head_sha"], "commit-1")
+        self.assertEqual(record["source_commit_sha"], "commit-1")
+        self.assertEqual(record["run_head_sha"], "dispatch-sha")
         self.assertEqual(attached["revision"], state["revision"] + 1)
 
     def test_attach_rejects_wrong_run_or_job(self):
         state = self._begin(self._meta(), "1")
         with self.assertRaises(ValueError):
-            self._attach(state, dict(self.ARTIFACT, head_sha="other"), run="1")
+            self._attach(state, dict(self.ARTIFACT, source_commit_sha="other"), run="1")
         with self.assertRaises(ValueError):
             self._attach(state, run="1", job="other_job")
 
@@ -1475,7 +1485,8 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
                               capture_output=True, text=True, check=True).stdout.strip()
         artifact = {"artifact_id": 1, "name": "github-pages",
                     "digest": "sha256:" + "e" * 64, "size_in_bytes": 1,
-                    "run_id": "800", "head_sha": head}
+                    "run_id": "800", "run_head_sha": head,
+                    "source_commit_sha": head, "repository_id": "42"}
         artifact_path = self.root / "artifact.json"
         artifact_path.write_text(json.dumps(artifact))
         subprocess.run([sys.executable, str(REPO / "scripts" / "deployment_state.py"),
@@ -1732,11 +1743,14 @@ class PayloadVerifyTests(unittest.TestCase):
 class ArtifactIdentityTests(_ServerTestCase):
     GOOD = {"id": 123, "name": "github-pages", "size_in_bytes": 1000,
             "expired": False, "digest": "sha256:" + "a" * 64,
-            "workflow_run": {"id": 555, "head_sha": "deadbeef"}}
+            "workflow_run": {"id": 555, "head_sha": "dispatch-sha",
+                             "repository_id": 42,
+                             "head_repository_id": 42}}
 
     def _validate(self, data=None, **overrides):
         args = dict(artifact_id=123, name="github-pages", run_id="555",
-                    head_sha="deadbeef")
+                    run_head_sha="dispatch-sha",
+                    source_commit_sha="source-sha", repository_id=42)
         args.update(overrides)
         return artifact_identity.validate_artifact(data or self.GOOD, **args)
 
@@ -1745,14 +1759,41 @@ class ArtifactIdentityTests(_ServerTestCase):
         self.assertEqual(record["artifact_id"], 123)
         self.assertEqual(record["digest"], self.GOOD["digest"])
         self.assertEqual(record["run_id"], "555")
-        self.assertEqual(record["head_sha"], "deadbeef")
+        self.assertEqual(record["run_head_sha"], "dispatch-sha")
+        self.assertEqual(record["source_commit_sha"], "source-sha")
+        self.assertEqual(record["repository_id"], "42")
+
+    def test_run_head_and_source_commit_are_independent(self):
+        # D1: the run head is the dispatch SHA; the source commit is what was
+        # checked out and staged. They are recorded separately and may differ.
+        record = self._validate(source_commit_sha="a-different-checkout")
+        self.assertEqual(record["run_head_sha"], "dispatch-sha")
+        self.assertEqual(record["source_commit_sha"], "a-different-checkout")
 
     def test_wrong_identity_fields_are_rejected(self):
-        for field, value in (("id", 999), ("name", "other"),
-                             ("workflow_run", {"id": 999, "head_sha": "deadbeef"}),
-                             ("workflow_run", {"id": 555, "head_sha": "other"})):
+        cases = [
+            dict(self.GOOD, id=999),
+            dict(self.GOOD, name="other"),
+            dict(self.GOOD, workflow_run={"id": 999, "head_sha": "dispatch-sha",
+                                          "repository_id": 42,
+                                          "head_repository_id": 42}),
+            dict(self.GOOD, workflow_run={"id": 555, "head_sha": "other",
+                                          "repository_id": 42,
+                                          "head_repository_id": 42}),
+            dict(self.GOOD, workflow_run={"id": 555, "head_sha": "dispatch-sha",
+                                          "repository_id": 7,
+                                          "head_repository_id": 42}),
+            dict(self.GOOD, workflow_run={"id": 555, "head_sha": "dispatch-sha",
+                                          "repository_id": 42,
+                                          "head_repository_id": 7}),
+            dict(self.GOOD, workflow_run={"id": 555, "head_sha": "dispatch-sha",
+                                          "head_repository_id": 42}),
+        ]
+        for data in cases:
             with self.assertRaises(artifact_identity.InvalidArtifact):
-                self._validate(dict(self.GOOD, **{field: value}))
+                self._validate(data)
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            self._validate(repository_id="not-a-number")
 
     def test_missing_or_invalid_digest_is_rejected(self):
         for digest in (None, "", "sha256:xyz", "md5:" + "a" * 32):
@@ -1780,6 +1821,422 @@ class ArtifactIdentityTests(_ServerTestCase):
     def test_fetch_api_unavailable_raises(self):
         with self.assertRaises(urllib.error.HTTPError):
             artifact_identity.fetch_artifact(999, "o/r", "token", self.base)
+
+
+class ArtifactIdentityWorkflowTests(_ServerTestCase):
+    """End-to-end: real deploy_state_artifact.sh + fake API + bare origin."""
+
+    def setUp(self):
+        super().setUp()
+        self._counter = 0
+        self.origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(self.origin)],
+                       check=True)
+        self.work = self.root / "work"
+        subprocess.run(["git", "init", "-q", str(self.work)], check=True)
+        for key, value in (("user.name", "t"), ("user.email", "t@t")):
+            subprocess.run(["git", "-C", str(self.work), "config", key, value],
+                           check=True)
+        (self.work / "seed.txt").write_text("seed")
+        subprocess.run(["git", "-C", str(self.work), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qm", "seed"],
+                       check=True)
+        subprocess.run(["git", "-C", str(self.work), "remote", "add", "origin",
+                        str(self.origin)], check=True)
+        subprocess.run(["git", "-C", str(self.work), "push", "-qu", "origin",
+                        "HEAD:refs/heads/main"], check=True)
+        os.symlink(REPO / "scripts", self.work / "scripts")
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        shim = self.bin / "python"
+        shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        shim.chmod(0o755)
+        self.state_dir = self.root / "state"
+        product = self.work / "site" / "cloud_cover_na"
+        product.mkdir(parents=True)
+        (product / "metadata.json").write_text(json.dumps(
+            dict(META, product="cloud_cover_na")))
+        (product / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (product / "legend.png").write_bytes(make_png())
+        ledger = self.work / "output" / "state" / "publish_ledger.json"
+        subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "publish_ledger.py"),
+             "--site", str(self.work / "site"), "--ledger", str(ledger)],
+            check=True, capture_output=True)
+        self.commit = subprocess.run(
+            ["git", "-C", str(self.work), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=True).stdout.strip()
+
+    def _env(self, extra=None):
+        env = dict(os.environ)
+        env.update({"PATH": f"{self.bin}:{env['PATH']}",
+                    "STATE_DIR": str(self.state_dir),
+                    "JOB_NAME": "test_publish",
+                    "GITHUB_REPOSITORY": "o/r",
+                    "GITHUB_TOKEN": "token"})
+        env.update(extra or {})
+        return env
+
+    def _run(self, script, *args, extra=None, expect=0, run_id="900"):
+        env = self._env({"RUN_ID": str(run_id), **(extra or {})})
+        result = subprocess.run(["bash", f"scripts/{script}", *args],
+                                cwd=self.work, env=env, capture_output=True,
+                                text=True)
+        if expect is not None:
+            self.assertEqual(result.returncode, expect,
+                             result.stdout + result.stderr)
+        return result
+
+    def _route(self, **overrides):
+        data = {"id": 123, "name": "github-pages", "size_in_bytes": 1000,
+                "expired": False, "digest": "sha256:" + "a" * 64,
+                "workflow_run": {"id": 900, "head_sha": "dispatch-sha",
+                                 "repository_id": 42,
+                                 "head_repository_id": 42}}
+        data.update(overrides)
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = (
+            200, json.dumps(data).encode(), "application/json")
+
+    def _begin(self, run_id="900"):
+        self._run("deploy_state_begin.sh", run_id=run_id)
+
+    def _identity(self, expect=0, extra=None):
+        return self._run("deploy_state_artifact.sh", expect=expect, extra={
+            "ARTIFACT_ID": "123", "ARTIFACT_NAME": "github-pages",
+            "RUN_HEAD_SHA": "dispatch-sha", "REPOSITORY_ID": "42",
+            "COMMIT": self.commit, "GITHUB_API_URL": self.base,
+            **(extra or {})})
+
+    def _state(self):
+        self._counter += 1
+        out = self.root / f"fetched-{self._counter}.json"
+        subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "deployment_state_ref.py"),
+             "fetch", "--out", str(out)], cwd=self.work, env=self._env(),
+            check=True, capture_output=True)
+        return (deployment_state.load(out) if out.exists()
+                else deployment_state.empty_state())
+
+    def test_valid_artifact_is_durably_attached(self):
+        self._begin()
+        self._route()
+        self._identity()
+        transport = self._state()["pending"]["transport_artifact"]
+        self.assertEqual(transport["artifact_id"], 123)
+        self.assertEqual(transport["source_commit_sha"], self.commit)
+        self.assertEqual(transport["run_head_sha"], "dispatch-sha")
+        self.assertEqual(transport["repository_id"], "42")
+
+    def test_api_unavailable_attaches_nothing(self):
+        self._begin()
+        self._identity(expect=1)
+        self.assertIsNone(self._state()["pending"].get("transport_artifact"))
+
+    def test_invalid_json_attaches_nothing(self):
+        self._begin()
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = (
+            200, b"not json", "application/json")
+        self._identity(expect=1)
+        self.assertIsNone(self._state()["pending"].get("transport_artifact"))
+
+    def test_wrong_identity_fields_are_rejected(self):
+        self._begin()
+        for overrides in (
+                {"id": 999}, {"name": "other"},
+                {"workflow_run": {"id": 901, "head_sha": "dispatch-sha",
+                                  "repository_id": 42,
+                                  "head_repository_id": 42}},
+                {"workflow_run": {"id": 900, "head_sha": "other",
+                                  "repository_id": 42,
+                                  "head_repository_id": 42}},
+                {"workflow_run": {"id": 900, "head_sha": "dispatch-sha",
+                                  "repository_id": 7,
+                                  "head_repository_id": 42}},
+                {"workflow_run": {"id": 900, "head_sha": "dispatch-sha",
+                                  "repository_id": 42,
+                                  "head_repository_id": 7}},
+                {"digest": None}, {"expired": True}):
+            self._route(**overrides)
+            self._identity(expect=1)
+        self.assertIsNone(self._state()["pending"].get("transport_artifact"))
+
+    def test_idempotent_retry_keeps_one_identity(self):
+        self._begin()
+        self._route()
+        self._identity()
+        revision = self._state()["revision"]
+        self._identity()
+        state = self._state()
+        self.assertEqual(state["revision"], revision)
+        self.assertEqual(state["pending"]["transport_artifact"]["artifact_id"], 123)
+
+    def test_different_artifact_for_same_intent_is_rejected(self):
+        self._begin()
+        self._route()
+        self._identity()
+        self.server.routes["/repos/o/r/actions/artifacts/124"] = (
+            200, json.dumps({"id": 124, "name": "github-pages",
+                             "size_in_bytes": 1, "expired": False,
+                             "digest": "sha256:" + "b" * 64,
+                             "workflow_run": {"id": 900,
+                                              "head_sha": "dispatch-sha",
+                                              "repository_id": 42,
+                                              "head_repository_id": 42}}).encode(),
+            "application/json")
+        self._identity(expect=1, extra={"ARTIFACT_ID": "124"})
+
+    def test_cas_conflict_between_lookup_and_attachment(self):
+        self._begin()
+        self._route()
+        second = self.root / "second"
+        second.mkdir()
+        env = self._env()
+        ref_script = str(REPO / "scripts" / "deployment_state_ref.py")
+        subprocess.run([sys.executable, ref_script, "fetch",
+                        "--out", str(second / "state.json"),
+                        "--sha-out", str(second / "sha")],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        competing = json.loads((second / "state.json").read_text())
+        competing["revision"] += 100
+        (second / "state.json").write_text(json.dumps(competing))
+        subprocess.run([sys.executable, ref_script, "push",
+                        "--file", str(second / "state.json"),
+                        "--expected-sha", (second / "sha").read_text(),
+                        "--message", "competing writer"],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        self._identity(expect=1)
+        self.assertEqual(self._state()["revision"], competing["revision"])
+
+    def test_attached_intent_blocks_a_newer_candidate(self):
+        self._begin()
+        self._route()
+        self._identity()
+        directory = self.work / "site" / "cloud_cover_na"
+        (directory / "metadata.json").write_text(json.dumps(dict(
+            META, product="cloud_cover_na", source_version="v2",
+            processing_time_utc="2026-12-13 08:00 PM EST")))
+        self._run("deploy_state_begin.sh", run_id="901", expect=1)
+
+
+class RetentionPolicyTests(_ServerTestCase):
+    """Seven-day, deployment-aware retention. No real deletion is issued."""
+
+    def setUp(self):
+        super().setUp()
+        self.server.deleted = []
+        self.now = dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc)
+
+    def _entry(self, version, proc, run, deployed):
+        return {"source_version": version, "processing_time_utc": "x",
+                "processing_epoch": proc, "version_epoch": None,
+                "run_id": str(run), "deployed_utc": deployed,
+                "manifest_sha256": "m" + version}
+
+    def _state(self):
+        return {
+            "deployed": {
+                "cloud_cover_na": self._entry("v2", 200, 200,
+                                             "2026-12-10T00:00:00Z"),
+                "wind_na": self._entry("w2", 300, 300,
+                                       "2026-12-12T00:00:00Z"),
+            },
+            "pending": None,
+            "history": [
+                {"run_id": "100", "status": "success",
+                 "recorded_utc": "2026-12-01T00:00:00Z", "manifest_sha256": "m1",
+                 "transport_artifact": {"artifact_id": 11,
+                                        "name": "site-cloud_cover_na",
+                                        "run_head_sha": "h100"}},
+                {"run_id": "200", "status": "success",
+                 "recorded_utc": "2026-12-10T00:00:00Z", "manifest_sha256": "m2",
+                 "transport_artifact": {"artifact_id": 22,
+                                        "name": "site-cloud_cover_na",
+                                        "run_head_sha": "h200"}},
+                {"run_id": "300", "status": "success",
+                 "recorded_utc": "2026-12-12T00:00:00Z", "manifest_sha256": "m3",
+                 "transport_artifact": {"artifact_id": 33,
+                                        "name": "site-wind_na",
+                                        "run_head_sha": "h300"}},
+                {"run_id": "090", "status": "failed",
+                 "recorded_utc": "2026-11-20T00:00:00Z", "manifest_sha256": "m0",
+                 "transport_artifact": {"artifact_id": 88,
+                                        "name": "site-cloud_cover_na",
+                                        "run_head_sha": "h090"}},
+            ],
+            "last_deployment": None,
+        }
+
+    def _artifact(self, artifact_id, name="site-cloud_cover_na", run=100,
+                  head="h100", size=100, created="2026-11-30T00:00:00Z"):
+        return {"id": artifact_id, "name": name, "size": size,
+                "created": created, "run_id": run, "head_sha": head}
+
+    def _classify(self, artifact, state=None, now=None):
+        return gradient_retention.plan(
+            [artifact], state or self._state(), now or self.now)[0]
+
+    def test_current_snapshot_retained_indefinitely(self):
+        record = self._classify(self._artifact(22, run=200, head="h200"),
+                                now=dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc))
+        self.assertEqual(record["status"], "current")
+        self.assertFalse(record["eligible"])
+
+    def test_pending_snapshot_retained(self):
+        state = self._state()
+        state["pending"] = {"run_id": "400", "state": "intent",
+                            "products": {"cloud_cover_na": {}},
+                            "transport_artifact": {"name": "site-cloud_cover_na"}}
+        record = self._classify(self._artifact(77, run=400), state,
+                                now=dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc))
+        self.assertEqual(record["status"], "pending")
+        self.assertFalse(record["eligible"])
+
+    def test_ambiguous_pending_snapshot_retained(self):
+        state = self._state()
+        state["pending"] = {"run_id": "400", "state": "ambiguous",
+                            "products": {"cloud_cover_na": {}},
+                            "transport_artifact": {"name": "site-cloud_cover_na"}}
+        record = self._classify(self._artifact(77, run=400), state,
+                                now=dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc))
+        self.assertEqual(record["status"], "pending")
+
+    def test_failed_deployment_snapshot_retained(self):
+        record = self._classify(self._artifact(88, run=90, head="h090"),
+                                now=dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc))
+        self.assertEqual(record["status"], "unknown")
+        self.assertFalse(record["eligible"])
+
+    def test_superseded_younger_than_seven_days_retained(self):
+        record = self._classify(self._artifact(11))
+        self.assertEqual(record["status"], "superseded")
+        self.assertFalse(record["eligible"])
+        self.assertEqual(record["eligible_at"], "2026-12-17T00:00:00+00:00")
+
+    def test_superseded_at_seven_days_is_eligible(self):
+        record = self._classify(
+            self._artifact(11),
+            now=dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))
+        self.assertTrue(record["eligible"])
+
+    def test_seven_day_clock_uses_superseding_deployment(self):
+        # The artifact is old, but the superseding deployment was 2026-12-10.
+        record = self._classify(
+            self._artifact(11, created="2026-11-01T00:00:00Z"))
+        self.assertFalse(record["eligible"])
+        self.assertEqual(record["superseding"]["recorded_utc"],
+                         "2026-12-10T00:00:00+00:00")
+
+    def test_per_gradient_isolation(self):
+        wind = self._classify(self._artifact(33, name="site-wind_na", run=300,
+                                            head="h300"))
+        cloud = self._classify(self._artifact(11))
+        self.assertEqual(wind["status"], "current")
+        self.assertEqual(cloud["status"], "superseded")
+
+    def test_unknown_artifact_retained(self):
+        record = self._classify(self._artifact(44, run=150, head="h150"))
+        self.assertEqual(record["status"], "unknown")
+        self.assertFalse(record["eligible"])
+
+    def test_transport_artifact_excluded(self):
+        record = self._classify(self._artifact(55, name="github-pages-cloud"))
+        self.assertEqual(record["kind"], "transport")
+        self.assertFalse(record["eligible"])
+
+    def test_mismatched_source_identity_retained(self):
+        record = self._classify(self._artifact(11, head="not-h100"))
+        self.assertEqual(record["status"], "unknown")
+
+    def test_stale_candidate_rejected_after_newer_deployment(self):
+        records = [self._classify(
+            self._artifact(11),
+            now=dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))]
+        self.assertTrue(records[0]["eligible"])
+        state = self._state()
+        state["history"][1]["recorded_utc"] = "2026-12-20T00:00:00Z"
+        deleted = []
+        audit = gradient_retention.delete_eligible(
+            records, deleted.append,
+            lambda record: gradient_retention.plan(
+                [self._artifact(11)], state,
+                dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))[0])
+        self.assertEqual(deleted, [])
+        self.assertEqual(audit[0]["deletion"], "skipped")
+
+    def test_state_change_between_plan_and_delete_revalidates(self):
+        records = [self._classify(
+            self._artifact(11),
+            now=dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))]
+        changed = self._state()
+        changed["deployed"]["cloud_cover_na"] = self._entry(
+            "v9", 900, 100, "2026-12-18T00:00:00Z")
+        deleted = []
+        audit = gradient_retention.delete_eligible(
+            records, deleted.append,
+            lambda record: gradient_retention.plan(
+                [self._artifact(11)], changed,
+                dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))[0])
+        self.assertEqual(deleted, [])
+        self.assertEqual(audit[0]["deletion"], "skipped")
+
+    def test_inventory_pagination_and_partial_failure(self):
+        def fetch(page):
+            if page == 3:
+                raise RuntimeError("boom")
+            return {"artifacts": [{"id": page * 100 + i} for i in range(100)]}
+        result = gradient_retention.inventory(fetch)
+        self.assertFalse(result["complete"])
+        self.assertEqual(len(result["artifacts"]), 200)
+        self.assertIn("boom", result["error"])
+
+    def test_inventory_complete(self):
+        def fetch(page):
+            if page <= 2:
+                return {"artifacts": [{"id": page * 100 + i} for i in range(100)]}
+            return {"artifacts": [{"id": 999}]}
+        result = gradient_retention.inventory(fetch)
+        self.assertTrue(result["complete"])
+        self.assertEqual(len(result["artifacts"]), 201)
+
+    def test_repeated_cleanup_is_idempotent(self):
+        records = [self._classify(
+            self._artifact(11),
+            now=dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))]
+        deleted = []
+        gradient_retention.delete_eligible(records, deleted.append,
+                                           lambda record: record)
+        second = gradient_retention.delete_eligible(
+            records, deleted.append,
+            lambda record: {"eligible": False, "reason": "artifact no longer exists"})
+        self.assertEqual(deleted, [11])
+        self.assertEqual(second[0]["deletion"], "skipped")
+
+    def test_deletion_audit_is_accurate(self):
+        records = [self._classify(
+            self._artifact(11),
+            now=dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))]
+        audit = gradient_retention.delete_eligible(records, lambda _id: None,
+                                                   lambda record: record)
+        entry = audit[0]
+        for key in ("artifact_id", "name", "size", "gradient", "created",
+                    "superseding", "eligible_at", "deletion"):
+            self.assertIn(key, entry)
+        self.assertEqual(entry["deletion"], "deleted")
+
+    def test_delete_api_call_is_well_formed(self):
+        status = gradient_retention.delete_artifact_api(
+            self.base, "o/r", "token", 123)
+        self.assertEqual(status, 204)
+        self.assertEqual(self.server.deleted,
+                         ["/repos/o/r/actions/artifacts/123"])
+
+    def test_cleanup_workflow_is_locked_and_dry_run_by_default(self):
+        text = (REPO / ".github" / "workflows" /
+                "cleanup_artifacts.yml").read_text()
+        self.assertIn("group: pages-publish", text)
+        self.assertIn('default: "dry-run"', text)
+        self.assertIn("confirmation == 'DELETE'", text)
+        self.assertIn("--confirm-delete", text)
 
 
 class WorkflowSafetyTests(unittest.TestCase):

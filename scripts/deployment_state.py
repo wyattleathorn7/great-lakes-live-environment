@@ -435,14 +435,16 @@ def attach_artifact(state, artifact, *, run_id, job):
         "digest": artifact["digest"],
         "size_in_bytes": int(artifact["size_in_bytes"]),
         "run_id": str(artifact["run_id"]),
-        "head_sha": artifact["head_sha"],
+        "run_head_sha": artifact["run_head_sha"],
+        "source_commit_sha": artifact["source_commit_sha"],
+        "repository_id": str(artifact["repository_id"]),
         "retrieved_utc": artifact.get("retrieved_utc") or now_utc(),
         "pending_revision": pending["revision"],
         "payload_manifest_sha256": pending["manifest_sha256"],
     }
     if record["run_id"] != pending.get("run_id"):
         raise ValueError("artifact belongs to a different workflow run")
-    if record["head_sha"] != pending.get("commit"):
+    if record["source_commit_sha"] != pending.get("commit"):
         raise ValueError("artifact source commit does not match the pending intent")
     existing = pending.get("transport_artifact")
     if existing:

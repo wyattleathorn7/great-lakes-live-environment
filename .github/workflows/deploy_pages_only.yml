@@ -118,6 +118,8 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           JOB_NAME: recovery_deploy
           COMMIT: ${{ steps.target.outputs.commit }}
+          RUN_HEAD_SHA: ${{ github.sha }}
+          REPOSITORY_ID: ${{ github.repository_id }}
         run: bash scripts/deploy_state_artifact.sh
       - name: Verify deployment payload is unchanged
         working-directory: tooling
