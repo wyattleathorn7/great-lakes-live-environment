@@ -2592,7 +2592,74 @@ class LiveSiteVerifierTests(_ServerTestCase):
     def test_complete_valid_site_passes(self):
         report = self._verify()
         self.assertTrue(report["ok"], report)
-        self.assertEqual(report["summary"], {"ok": 5})
+        self.assertEqual(report["summary"], {"not_applicable": 1, "ok": 4})
+        self.assertEqual(report["served_asset_count"], 4)
+
+    def test_nojekyll_artifact_entry_is_valid_and_zero_byte(self):
+        entry = next(e for e in self.manifest["files"] if e["path"] == ".nojekyll")
+        self.assertEqual(entry["bytes"], 0)
+        self.assertEqual(entry["sha256"], hashlib.sha256(b"").hexdigest())
+
+    def test_nojekyll_404_is_not_applicable(self):
+        del self.server.routes["/.nojekyll"]
+        report = self._verify()
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(self._status(report, ".nojekyll"), "not_applicable")
+        self.assertEqual(report["served_asset_count"], 4)
+
+    def test_missing_ordinary_asset_is_still_missing(self):
+        del self.server.routes["/kml/x.kml"]
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, "kml/x.kml"), "missing")
+
+    def test_zero_byte_ordinary_asset_is_not_exempted(self):
+        self._route("a/current.png", b"")
+        report = self._verify()
+        self.assertEqual(self._status(report, "a/current.png"), "zero_byte")
+
+    def test_ordinary_asset_gets_full_byte_and_hash_verification(self):
+        report = self._verify()
+        record = next(a for a in report["assets"] if a["path"] == "index.html")
+        self.assertEqual(record["actual_bytes"], len(self.files["index.html"]))
+        self.assertEqual(record["actual_sha256"],
+                         hashlib.sha256(self.files["index.html"]).hexdigest())
+
+    def test_control_file_is_reported_as_a_note_not_failure(self):
+        note = verify_live_site.asset_line(
+            {"path": ".nojekyll", "status": "not_applicable", "reason": "control"})
+        self.assertTrue(note.startswith("NOTE .nojekyll"), note)
+        failure = verify_live_site.asset_line(
+            {"path": "a.png", "status": "missing", "reason": "HTTP 404"})
+        self.assertTrue(failure.startswith("FAIL a.png"), failure)
+
+    def test_nested_nojekyll_is_an_ordinary_asset(self):
+        nested = self.site / "nested"
+        nested.mkdir()
+        (nested / ".nojekyll").write_bytes(b"")
+        _, sha = deployment_state.payload_manifest(self.site)
+        state = json.loads(self.state_path.read_text())
+        state["last_payload"]["manifest_sha256"] = sha
+        self.state_path.write_text(json.dumps(state))
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, "nested/.nojekyll"), "missing")
+
+    def test_root_nojekyll_with_nonempty_200_body_is_malformed(self):
+        self._route(".nojekyll", b"x")
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, ".nojekyll"), "malformed")
+
+    def test_nonempty_nojekyll_manifest_entry_is_rejected(self):
+        (self.site / ".nojekyll").write_bytes(b"x")
+        _, sha = deployment_state.payload_manifest(self.site)
+        state = json.loads(self.state_path.read_text())
+        state["last_payload"]["manifest_sha256"] = sha
+        self.state_path.write_text(json.dumps(state))
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, ".nojekyll"), "malformed")
 
     def test_zero_byte_response_fails(self):
         self._route("a/current.png", b"")
