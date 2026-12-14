@@ -2303,7 +2303,7 @@ class RetentionPolicyTests(_ServerTestCase):
     def test_cleanup_workflow_is_locked_and_dry_run_by_default(self):
         text = (REPO / ".github" / "workflows" /
                 "cleanup_artifacts.yml").read_text()
-        self.assertIn("group: pages-publish", text)
+        self.assertIn("group: artifact-cleanup", text)
         self.assertIn('default: "dry-run"', text)
         self.assertIn("confirmation == 'DELETE'", text)
         self.assertIn("--confirm-delete", text)
@@ -2493,8 +2493,8 @@ class CleanupSafetyTests(_ServerTestCase):
     def test_cleanup_inventory_runs_outside_publish_lock(self):
         text = (REPO / ".github" / "workflows" /
                 "cleanup_artifacts.yml").read_text()
-        self.assertEqual(text.count("group: pages-publish"), 1)
-        self.assertGreater(text.index("group: pages-publish"),
+        self.assertEqual(text.count("group: artifact-cleanup"), 1)
+        self.assertGreater(text.index("group: artifact-cleanup"),
                            text.index("\n  delete:\n"))
         self.assertLess(text.index("\n  inventory:\n"),
                         text.index("\n  delete:\n"))
@@ -2835,6 +2835,121 @@ class WorkflowArtifactIdentityEnvTests(unittest.TestCase):
     def test_cleanup_workflow_still_passes_token(self):
         text = (REPO / ".github" / "workflows" / "cleanup_artifacts.yml").read_text()
         self.assertIn("GITHUB_TOKEN: ${{ github.token }}", text)
+
+
+class CleanupRunGuardTests(unittest.TestCase):
+    """Active-run protection and cleanup/publishing lock isolation."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.site = self.root / "site"
+        directory = self.site / "cloud_cover_na"
+        directory.mkdir(parents=True)
+        (directory / "metadata.json").write_text(json.dumps(
+            dict(META, product="cloud_cover_na", source_version="v2",
+                 processing_time_utc="2026-12-13 08:00 PM EST")))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+        products = publish_ledger.capture(self.site)
+        self.state = {"deployed": products, "high_water": products,
+                      "pending": None, "history": []}
+        self.record = {"eligible": True, "artifact_id": 11, "run_id": "100",
+                       "name": "site-cloud_cover_na", "size": 100,
+                       "gradient": "cloud_cover_na", "created": "",
+                       "superseding": None, "eligible_at": ""}
+        self.fresh = {"id": 11, "name": "site-cloud_cover_na",
+                      "size_in_bytes": 100,
+                      "workflow_run": {"id": 100, "head_sha": "h100"}}
+
+    def _revalidate(self, run_status="completed", fresh=None, run_raises=False):
+        def fetch_run(_run_id):
+            if run_raises:
+                raise RuntimeError("api down")
+            return {"status": run_status}
+        return gradient_retention.revalidate_candidate(
+            self.record,
+            fetch_artifact=lambda _id: self.fresh if fresh is None else fresh,
+            fetch_run=fetch_run,
+            load_state=lambda: self.state,
+            now=dt.datetime(2026, 12, 20, tzinfo=dt.timezone.utc))
+
+    def test_active_and_queued_runs_are_protected(self):
+        for status in ("queued", "in_progress", "waiting", "requested",
+                       "pending", None):
+            ok, _, reason = gradient_retention.check_run_status(
+                "100", lambda _id, s=status: {"status": s})
+            self.assertFalse(ok, status)
+            self.assertIn("nonterminal", reason)
+
+    def test_completed_run_proceeds(self):
+        ok, status, _ = gradient_retention.check_run_status(
+            "100", lambda _id: {"status": "completed"})
+        self.assertTrue(ok)
+        self.assertEqual(status, "completed")
+
+    def test_run_lookup_failure_is_protected(self):
+        def boom(_run_id):
+            raise RuntimeError("api down")
+        ok, status, reason = gradient_retention.check_run_status("100", boom)
+        self.assertFalse(ok)
+        self.assertIsNone(status)
+        self.assertIn("lookup failed", reason)
+
+    def test_missing_or_malformed_run_id_is_protected(self):
+        self.assertFalse(gradient_retention.check_run_status(
+            None, lambda _id: {"status": "completed"})[0])
+        self.assertFalse(gradient_retention.check_run_status(
+            "100", lambda _id: "not-a-dict")[0])
+
+    def test_ownership_mismatch_is_protected(self):
+        result = self._revalidate(fresh=dict(
+            self.fresh, workflow_run={"id": 999, "head_sha": "h100"}))
+        self.assertFalse(result["eligible"])
+        self.assertIn("ownership", result["reason"])
+
+    def test_nonterminal_run_is_protected_before_lineage(self):
+        result = self._revalidate(run_status="in_progress")
+        self.assertFalse(result["eligible"])
+        self.assertIn("nonterminal", result["reason"])
+        self.assertFalse(result["run_status_verified"])
+
+    def test_completed_run_reaches_lineage_checks(self):
+        result = self._revalidate()
+        self.assertTrue(result["run_status_verified"])
+        self.assertEqual(result["run_status"], "completed")
+
+    def test_identity_change_before_delete_prevents_deletion(self):
+        changed = dict(self.fresh, name="site-unrelated")
+        result = self._revalidate(fresh=changed)
+        self.assertFalse(result["eligible"])
+
+    def test_audit_records_run_status_attempt_and_outcome(self):
+        entries = []
+        gradient_retention.delete_eligible(
+            [self.record], lambda _id: None,
+            lambda record: {"eligible": True, "run_status": "completed",
+                            "run_status_verified": True},
+            audit_sink=entries.append)
+        self.assertEqual([e["deletion"] for e in entries],
+                         ["attempted", "deleted"])
+        for entry in entries:
+            self.assertEqual(entry["owning_run_id"], "100")
+            self.assertEqual(entry["run_status"], "completed")
+            self.assertTrue(entry["run_status_verified"])
+
+    def test_cleanup_uses_dedicated_group(self):
+        text = (REPO / ".github" / "workflows" /
+                "cleanup_artifacts.yml").read_text()
+        self.assertEqual(text.count("group: artifact-cleanup"), 1)
+        self.assertNotIn("group: pages-publish", text)
+
+    def test_publishers_keep_the_shared_group(self):
+        for name in ("deploy_pages_only.yml", "update_environment.yml",
+                     "update_fast_live.yml"):
+            text = (REPO / ".github" / "workflows" / name).read_text()
+            self.assertIn("group: pages-publish", text, name)
 
 
 class WorkflowSafetyTests(unittest.TestCase):
