@@ -4,9 +4,10 @@ name: Cleanup historical gradient artifacts
 # Default is DRY-RUN, including every scheduled run. Deletion requires a
 # manual dispatch with mode=delete and confirmation=DELETE.
 #
-# The expensive 81k-artifact inventory runs WITHOUT the publishing lock.
-# Only the destructive job takes `pages-publish`, re-reads deployment state
-# under that lock, and aborts if the state changed since the inventory.
+# The expensive 81k-artifact inventory runs WITHOUT any publishing lock.
+# Only the destructive job runs, under a cleanup-specific `artifact-cleanup`
+# group (never `pages-publish`, so it cannot replace a pending deployment),
+# re-reads deployment state, and aborts if the state changed since inventory.
 #
 # Policy: current deployed snapshot kept; pending/ambiguous kept; superseded
 # snapshots kept seven days after the superseding successful deployment;
@@ -86,9 +87,10 @@ jobs:
       contents: read
       actions: write   # delete eligible artifacts only
     # The lock covers only the destructive phase: state re-read,
-    # revalidation, deletion and audit.
+    # revalidation, deletion and audit.  It is a cleanup-specific group so a
+    # cleanup run can never replace a pending publishing or recovery run.
     concurrency:
-      group: pages-publish
+      group: artifact-cleanup
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

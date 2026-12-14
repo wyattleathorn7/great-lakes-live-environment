@@ -41,6 +41,9 @@ COVERAGE_SUFFIXES = ("_basin", "_continental", "_global")
 # unless the authoritative deployment index knows the family.
 GRADIENT_NAME_RE = re.compile(r"^site-(?P<gradient>[a-z0-9][a-z0-9_\-]*)$")
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+# GitHub workflow-run statuses are queued, in_progress, completed, requested,
+# waiting, pending.  Only a completed run is provably terminal.
+TERMINAL_RUN_STATUSES = {"completed"}
 
 
 def _parse_iso(value):
@@ -356,6 +359,9 @@ def delete_eligible(records, delete_fn, revalidate_fn, audit_sink=None):
             "created": record.get("created"),
             "superseding": record.get("superseding"),
             "eligible_at": record.get("eligible_at"),
+            "owning_run_id": record.get("run_id"),
+            "run_status": fresh.get("run_status"),
+            "run_status_verified": bool(fresh.get("run_status_verified")),
         }
         if not fresh.get("eligible"):
             entry.update(deletion="skipped",
@@ -374,6 +380,48 @@ def delete_eligible(records, delete_fn, revalidate_fn, audit_sink=None):
         _emit_audit(audit_sink, entry)
         audit.append(entry)
     return audit
+
+
+def check_run_status(run_id, fetch_run):
+    """Fail closed unless the owning run is provably terminal.
+
+    Returns (ok, status, reason).  Missing, malformed, nonterminal or
+    unavailable run information is never treated as permission to delete.
+    """
+    if run_id in (None, ""):
+        return False, None, "owning run id unavailable"
+    try:
+        run = fetch_run(run_id)
+    except Exception as exc:  # noqa: BLE001 - unknown means protected
+        return False, None, f"run lookup failed: {type(exc).__name__}: {exc}"
+    if not isinstance(run, dict):
+        return False, None, "malformed run response"
+    status = run.get("status")
+    if status not in TERMINAL_RUN_STATUSES:
+        return False, status, f"owning run status {status!r} is nonterminal or unknown"
+    return True, status, ""
+
+
+def revalidate_candidate(record, *, fetch_artifact, fetch_run, load_state, now):
+    """Fresh identity + ownership + run-status + lineage check before delete."""
+    fresh = fetch_artifact(record["artifact_id"])
+    if fresh is None:
+        return {"eligible": False, "reason": "artifact no longer exists",
+                "run_status": None, "run_status_verified": False}
+    row = artifact_row(fresh)
+    if str(row.get("run_id")) != str(record.get("run_id")):
+        return {"eligible": False,
+                "reason": (f"artifact ownership changed: run {row.get('run_id')} "
+                           f"!= planned {record.get('run_id')}"),
+                "run_status": None, "run_status_verified": False}
+    ok, status, reason = check_run_status(row.get("run_id"), fetch_run)
+    if not ok:
+        return {"eligible": False, "reason": reason, "run_status": status,
+                "run_status_verified": False}
+    result = plan([row], load_state(), now)[0]
+    result["run_status"] = status
+    result["run_status_verified"] = True
+    return result
 
 
 def write_jsonl(path, records):
@@ -443,6 +491,11 @@ def fetch_page_api(api_url, repo, token, page, per_page=100, timeout=60):
 
 def fetch_artifact_api(api_url, repo, token, artifact_id, timeout=30):
     url = f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts/{artifact_id}"
+    return api_request(url, token, timeout=timeout)
+
+
+def fetch_run_api(api_url, repo, token, run_id, timeout=30):
+    url = f"{api_url.rstrip('/')}/repos/{repo}/actions/runs/{run_id}"
     return api_request(url, token, timeout=timeout)
 
 
@@ -591,12 +644,17 @@ def main(argv=None):
                                        record["artifact_id"])
         except urllib.error.HTTPError as exc:
             if exc.code == 404:
-                return {"eligible": False, "reason": "artifact no longer exists"}
-            raise
-        current_state = (json.loads(Path(args.state).read_text())
-                         if Path(args.state).is_file() else {})
-        return plan([artifact_row(fresh)], current_state,
-                    dt.datetime.now(dt.timezone.utc))[0]
+                fresh = None
+            else:
+                raise
+        return revalidate_candidate(
+            record,
+            fetch_artifact=lambda _artifact_id: fresh,
+            fetch_run=lambda run_id: fetch_run_api(
+                args.api_url, args.repo, token, run_id),
+            load_state=lambda: (json.loads(Path(args.state).read_text())
+                                if Path(args.state).is_file() else {}),
+            now=dt.datetime.now(dt.timezone.utc))
 
     audit_path = Path(args.audit)
     audit_path.parent.mkdir(parents=True, exist_ok=True)
