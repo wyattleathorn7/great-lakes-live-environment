@@ -31,6 +31,7 @@ permissions:
   contents: write   # compare-and-swap update of the deployment-state ref
   pages: write
   id-token: write
+  actions: read     # read the uploaded Pages artifact identity
 
 # Same lock as every other Pages publisher, so a recovery deploy cannot race
 # the fast lane or the full environment publisher.
@@ -105,8 +106,19 @@ jobs:
         run: bash scripts/deploy_state_begin.sh
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
+        id: pages_artifact
         with:
           path: ${{ runner.temp }}/pages-payload
+      - name: Record Pages artifact identity
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+          ARTIFACT_NAME: github-pages
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: recovery_deploy
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: bash scripts/deploy_state_artifact.sh
       - name: Verify deployment payload is unchanged
         working-directory: tooling
         env:

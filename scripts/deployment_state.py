@@ -290,6 +290,8 @@ def finish(state, *, status, run_id, page_url=None, note=None):
         "page_url": page_url,
         "note": note,
     }
+    if pending.get("transport_artifact"):
+        record["transport_artifact"] = pending["transport_artifact"]
     if status == "success":
         previous = {}
         for directory, entry in pending["products"].items():
@@ -323,6 +325,9 @@ def finish(state, *, status, run_id, page_url=None, note=None):
             "commit": pending.get("commit"),
             "deployed_utc": now_utc(),
         }
+        if pending.get("transport_artifact"):
+            new["last_payload"]["transport_artifact"] = \
+                pending["transport_artifact"]
         if pending.get("rollback"):
             record["rollback"] = dict(pending["rollback"], previous=previous)
         new["pending"] = None
@@ -342,7 +347,7 @@ def finish(state, *, status, run_id, page_url=None, note=None):
 
 def reconcile(state, *, decision, run_id, revision, commit, job, manifest_sha,
               deployment_id=None, evidence_url=None, operator, note,
-              page_url=None):
+              page_url=None, artifact_id=None, artifact_digest=None):
     """Resolve a pending intent using recorded, checkable evidence identity.
 
     ``deployed`` can only mark the exact pending candidate (revision, run,
@@ -379,6 +384,16 @@ def reconcile(state, *, decision, run_id, revision, commit, job, manifest_sha,
             raise ValueError(
                 "marking a deployment as successful requires --deployment-id "
                 "and --evidence-url")
+        transport = pending.get("transport_artifact") or {}
+        if not transport:
+            raise ValueError(
+                "pending intent has no recorded artifact identity; "
+                "refusing to mark it deployed")
+        if (str(artifact_id) != str(transport.get("artifact_id"))
+                or artifact_digest != transport.get("digest")):
+            raise ValueError(
+                "artifact evidence does not match the recorded transport "
+                "identity; refusing to mark a different artifact deployed")
         new = finish(state, status="success", run_id=run_id,
                      page_url=page_url,
                      note=f"reconciled by {operator}: {note}")
@@ -397,6 +412,50 @@ def reconcile(state, *, decision, run_id, revision, commit, job, manifest_sha,
         new["last_deployment"] = record
         return new
     raise ValueError(f"unknown decision {decision!r}")
+
+
+def attach_artifact(state, artifact, *, run_id, job):
+    """Bind the uploaded Pages artifact identity to the pending intent.
+
+    The artifact record is validated against the exact pending run, job,
+    commit and payload manifest.  A retry with the same artifact is
+    idempotent; a different artifact can never be associated with an
+    existing pending revision.
+    """
+    pending = state.get("pending")
+    if not pending:
+        raise ValueError("no pending deployment intent")
+    if str(run_id) != pending.get("run_id"):
+        raise ValueError("run id does not match the pending intent")
+    if job != pending.get("job"):
+        raise ValueError("job does not match the pending intent")
+    record = {
+        "artifact_id": int(artifact["artifact_id"]),
+        "name": artifact["name"],
+        "digest": artifact["digest"],
+        "size_in_bytes": int(artifact["size_in_bytes"]),
+        "run_id": str(artifact["run_id"]),
+        "head_sha": artifact["head_sha"],
+        "retrieved_utc": artifact.get("retrieved_utc") or now_utc(),
+        "pending_revision": pending["revision"],
+        "payload_manifest_sha256": pending["manifest_sha256"],
+    }
+    if record["run_id"] != pending.get("run_id"):
+        raise ValueError("artifact belongs to a different workflow run")
+    if record["head_sha"] != pending.get("commit"):
+        raise ValueError("artifact source commit does not match the pending intent")
+    existing = pending.get("transport_artifact")
+    if existing:
+        if (existing.get("artifact_id") == record["artifact_id"]
+                and existing.get("digest") == record["digest"]):
+            return state  # idempotent retry of the same artifact
+        raise ValueError(
+            "a different artifact is already associated with this pending intent")
+    new = copy.deepcopy(state)
+    new["revision"] = state["revision"] + 1
+    new["updated_utc"] = now_utc()
+    new["pending"]["transport_artifact"] = record
+    return new
 
 
 def verify_pending(state, site_root):
@@ -437,6 +496,11 @@ def main(argv=None):
     p_verify = sub.add_parser("verify")
     p_verify.add_argument("--site", default="site")
 
+    p_attach = sub.add_parser("attach-artifact")
+    p_attach.add_argument("--artifact-json", required=True)
+    p_attach.add_argument("--run-id", required=True)
+    p_attach.add_argument("--job", required=True)
+
     p_finish = sub.add_parser("finish")
     p_finish.add_argument("--status", required=True,
                          choices=("success", "failed", "ambiguous"))
@@ -454,6 +518,8 @@ def main(argv=None):
     p_rec.add_argument("--manifest-sha")
     p_rec.add_argument("--deployment-id")
     p_rec.add_argument("--evidence-url")
+    p_rec.add_argument("--artifact-id")
+    p_rec.add_argument("--artifact-digest")
     p_rec.add_argument("--operator", required=True)
     p_rec.add_argument("--note", required=True)
     p_rec.add_argument("--page-url")
@@ -492,6 +558,16 @@ def main(argv=None):
                 print(f"FAIL {problem}")
             print(f"payload verify: {len(problems)} problem(s)")
             return 1 if problems else 0
+        if args.command == "attach-artifact":
+            artifact = json.loads(Path(args.artifact_json).read_text())
+            new = attach_artifact(state, artifact, run_id=args.run_id,
+                                  job=args.job)
+            write_atomic(args.state, new)
+            record = new.get("pending", {}).get("transport_artifact", {})
+            print(f"artifact identity attached: id={record.get('artifact_id')} "
+                  f"digest={str(record.get('digest'))[:19]}… "
+                  f"revision {new['revision']}")
+            return 0
         if args.command == "finish":
             new = finish(state, status=args.status, run_id=args.run_id,
                          page_url=args.page_url, note=args.note)
@@ -505,6 +581,8 @@ def main(argv=None):
                             job=args.job, manifest_sha=args.manifest_sha,
                             deployment_id=args.deployment_id,
                             evidence_url=args.evidence_url,
+                            artifact_id=args.artifact_id,
+                            artifact_digest=args.artifact_digest,
                             operator=args.operator, note=args.note,
                             page_url=args.page_url)
             write_atomic(args.state, new)

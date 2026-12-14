@@ -28,6 +28,7 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
 sys.path.insert(0, str(SCRIPTS))
 
+import artifact_identity  # noqa: E402
 import deployment_state  # noqa: E402
 import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
@@ -957,7 +958,7 @@ class DeploymentStateProtocolTests(unittest.TestCase):
         self.assertTrue(problems)
 
     def test_reconcile_deployed_requires_matching_manifest(self):
-        state = self._begin(self._meta(), "1")
+        state = self._attach(self._begin(self._meta(), "1"))
         deployment_state.write_atomic(self.state, state)
         pending = state["pending"]["manifest_sha256"]
         wrong = deployment_state.manifest(self._candidate(
@@ -980,6 +981,7 @@ class DeploymentStateProtocolTests(unittest.TestCase):
             deployment_state.load(self.state), decision="deployed",
             manifest_sha=pending, deployment_id="d1",
             evidence_url="https://example/1", operator="op",
+            artifact_id=123, artifact_digest=self.ARTIFACT["digest"],
             note="deployment record 123 success", **common)
         self.assertEqual(reconciled["deployed"][self.PRODUCT]
                          ["source_version"], "v1")
@@ -1090,7 +1092,7 @@ class DeploymentStateProtocolTests(unittest.TestCase):
         self.assertTrue(any("high_water" in p for p in problems), problems)
 
     def test_reconcile_is_idempotent(self):
-        state = self._begin(self._meta(), "1")
+        state = self._attach(self._begin(self._meta(), "1"))
         deployment_state.write_atomic(self.state, state)
         pending = state["pending"]
         args = dict(decision="deployed", run_id="1",
@@ -1098,6 +1100,7 @@ class DeploymentStateProtocolTests(unittest.TestCase):
                     job=pending["job"], manifest_sha=pending["manifest_sha256"],
                     deployment_id="d1", evidence_url="https://example/1",
                     operator="op", note="verified")
+        args.update(artifact_id=123, artifact_digest=self.ARTIFACT["digest"])
         first = deployment_state.reconcile(
             deployment_state.load(self.state), **args)
         deployment_state.write_atomic(self.state, first)
@@ -1122,6 +1125,94 @@ class DeploymentStateProtocolTests(unittest.TestCase):
                 deployment_state.reconcile(
                     deployment_state.load(self.state),
                     **dict(base, **{key: value}))
+
+
+    ARTIFACT = {"artifact_id": 123, "name": "github-pages",
+                "digest": "sha256:" + "b" * 64, "size_in_bytes": 1000,
+                "run_id": "1", "head_sha": "commit-1",
+                "retrieved_utc": "2026-12-14T00:00:00Z"}
+
+    def _attach(self, state, artifact=None, run="1", job="test"):
+        return deployment_state.attach_artifact(
+            state, dict(artifact or self.ARTIFACT), run_id=run, job=job)
+
+    def test_attach_artifact_binds_pending_identity(self):
+        state = self._begin(self._meta(), "1")
+        attached = self._attach(state)
+        record = attached["pending"]["transport_artifact"]
+        self.assertEqual(record["artifact_id"], 123)
+        self.assertEqual(record["pending_revision"], state["pending"]["revision"])
+        self.assertEqual(record["payload_manifest_sha256"],
+                         state["pending"]["manifest_sha256"])
+        self.assertEqual(record["head_sha"], "commit-1")
+        self.assertEqual(attached["revision"], state["revision"] + 1)
+
+    def test_attach_rejects_wrong_run_or_job(self):
+        state = self._begin(self._meta(), "1")
+        with self.assertRaises(ValueError):
+            self._attach(state, dict(self.ARTIFACT, head_sha="other"), run="1")
+        with self.assertRaises(ValueError):
+            self._attach(state, run="1", job="other_job")
+
+    def test_attach_is_idempotent_and_rejects_different_artifact(self):
+        state = self._attach(self._begin(self._meta(), "1"))
+        same = self._attach(state)
+        self.assertEqual(same["revision"], state["revision"])
+        with self.assertRaises(ValueError):
+            self._attach(state, dict(self.ARTIFACT, digest="sha256:" + "c" * 64))
+
+    def test_finish_records_transport_identity(self):
+        state = self._attach(self._begin(self._meta(), "1"))
+        state = deployment_state.finish(state, status="success", run_id="1")
+        self.assertEqual(
+            state["last_payload"]["transport_artifact"]["artifact_id"], 123)
+        self.assertEqual(
+            state["last_deployment"]["transport_artifact"]["digest"],
+            self.ARTIFACT["digest"])
+
+    def test_reconcile_requires_matching_artifact_identity(self):
+        state = self._attach(self._begin(self._meta(), "1"))
+        deployment_state.write_atomic(self.state, state)
+        pending = state["pending"]
+        common = dict(decision="deployed", run_id="1",
+                      revision=pending["revision"], commit=pending["commit"],
+                      job=pending["job"], manifest_sha=pending["manifest_sha256"],
+                      deployment_id="d1", evidence_url="https://example/1",
+                      operator="op", note="checked")
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                deployment_state.load(self.state),
+                **dict(common, artifact_id=999,
+                       artifact_digest=self.ARTIFACT["digest"]))
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                deployment_state.load(self.state),
+                **dict(common, artifact_id=123,
+                       artifact_digest="sha256:" + "d" * 64))
+        reconciled = deployment_state.reconcile(
+            deployment_state.load(self.state),
+            **dict(common, artifact_id=123,
+                   artifact_digest=self.ARTIFACT["digest"]))
+        self.assertEqual(
+            reconciled["last_payload"]["transport_artifact"]["artifact_id"], 123)
+
+    def test_cancel_after_artifact_record_blocks_next(self):
+        deployment_state.write_atomic(
+            self.state, self._attach(self._begin(self._meta(), "1")))
+        with self.assertRaises(ValueError):
+            self._begin(self._meta(version="v2",
+                                   proc="2026-12-13 08:00 PM EST"), "2")
+
+    def test_reconcile_deployed_without_artifact_refused(self):
+        state = self._begin(self._meta(), "1")
+        pending = state["pending"]
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                state, decision="deployed", run_id="1",
+                revision=pending["revision"], commit=pending["commit"],
+                job=pending["job"], manifest_sha=pending["manifest_sha256"],
+                deployment_id="d1", evidence_url="https://example/1",
+                operator="op", note="checked")
 
 
 class DeploymentStateRefTests(unittest.TestCase):
@@ -1313,13 +1404,10 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
         state_path = self.state_dir / "deployment_state.json"
         subprocess.run(
             [sys.executable, str(REPO / "scripts" / "deployment_state.py"),
-             "--state", str(state_path), "reconcile", "--decision", "deployed",
+             "--state", str(state_path), "reconcile", "--decision", "not-deployed",
              "--run-id", "300", "--revision", str(pending["revision"]),
              "--commit", pending["commit"], "--job", pending["job"],
-             "--manifest-sha", pending["manifest_sha256"],
-             "--deployment-id", "deploy-300",
-             "--evidence-url", "https://example.invalid/deployments/300",
-             "--operator", "op", "--note", "verified deployment record"],
+             "--operator", "op", "--note", "no Pages deployment was created"],
             cwd=self.work, env=self._env(300), check=True,
             capture_output=True)
         subprocess.run(
@@ -1362,6 +1450,47 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
         self._run("deploy_state_verify.sh", run_id=700)
         (self.work / "site" / self.PRODUCT / "current.png").write_bytes(make_png())
         self._run("deploy_state_verify.sh", run_id=700, expect=1)
+
+    def test_artifact_record_cas_conflict_is_rejected(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=800)
+        ref_script = str(REPO / "scripts" / "deployment_state_ref.py")
+        second = self.root / "second"
+        second.mkdir()
+        env = self._env(800)
+        subprocess.run([sys.executable, ref_script, "fetch",
+                        "--out", str(second / "state.json"),
+                        "--sha-out", str(second / "sha")],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        competing = json.loads((second / "state.json").read_text())
+        competing["revision"] += 1
+        (second / "state.json").write_text(json.dumps(competing))
+        subprocess.run([sys.executable, ref_script, "push",
+                        "--file", str(second / "state.json"),
+                        "--expected-sha", (second / "sha").read_text(),
+                        "--message", "competing writer"],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        state_path = self.state_dir / "deployment_state.json"
+        head = subprocess.run(["git", "-C", str(self.work), "rev-parse", "HEAD"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        artifact = {"artifact_id": 1, "name": "github-pages",
+                    "digest": "sha256:" + "e" * 64, "size_in_bytes": 1,
+                    "run_id": "800", "head_sha": head}
+        artifact_path = self.root / "artifact.json"
+        artifact_path.write_text(json.dumps(artifact))
+        subprocess.run([sys.executable, str(REPO / "scripts" / "deployment_state.py"),
+                        "--state", str(state_path), "attach-artifact",
+                        "--artifact-json", str(artifact_path),
+                        "--run-id", "800", "--job", "test_publish"],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        result = subprocess.run(
+            [sys.executable, ref_script, "push", "--file", str(state_path),
+             "--expected-sha", (self.state_dir / "deployment_state.sha").read_text(),
+             "--message", "artifact identity"],
+            cwd=self.work, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        state = self._state_on_ref()
+        self.assertIsNone(state.get("pending", {}).get("transport_artifact"))
 
     def test_corrupt_state_ref_fails_closed(self):
         self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
@@ -1600,6 +1729,59 @@ class PayloadVerifyTests(unittest.TestCase):
         self.assertTrue(deployment_state.verify_pending(self.state, self.site))
 
 
+class ArtifactIdentityTests(_ServerTestCase):
+    GOOD = {"id": 123, "name": "github-pages", "size_in_bytes": 1000,
+            "expired": False, "digest": "sha256:" + "a" * 64,
+            "workflow_run": {"id": 555, "head_sha": "deadbeef"}}
+
+    def _validate(self, data=None, **overrides):
+        args = dict(artifact_id=123, name="github-pages", run_id="555",
+                    head_sha="deadbeef")
+        args.update(overrides)
+        return artifact_identity.validate_artifact(data or self.GOOD, **args)
+
+    def test_valid_artifact_metadata_is_normalized(self):
+        record = self._validate()
+        self.assertEqual(record["artifact_id"], 123)
+        self.assertEqual(record["digest"], self.GOOD["digest"])
+        self.assertEqual(record["run_id"], "555")
+        self.assertEqual(record["head_sha"], "deadbeef")
+
+    def test_wrong_identity_fields_are_rejected(self):
+        for field, value in (("id", 999), ("name", "other"),
+                             ("workflow_run", {"id": 999, "head_sha": "deadbeef"}),
+                             ("workflow_run", {"id": 555, "head_sha": "other"})):
+            with self.assertRaises(artifact_identity.InvalidArtifact):
+                self._validate(dict(self.GOOD, **{field: value}))
+
+    def test_missing_or_invalid_digest_is_rejected(self):
+        for digest in (None, "", "sha256:xyz", "md5:" + "a" * 32):
+            with self.assertRaises(artifact_identity.InvalidArtifact):
+                self._validate(dict(self.GOOD, digest=digest))
+
+    def test_expired_or_empty_artifact_is_rejected(self):
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            self._validate(dict(self.GOOD, expired=True))
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            self._validate(dict(self.GOOD, size_in_bytes=0))
+
+    def test_fetch_from_api(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = (
+            200, json.dumps(self.GOOD).encode(), "application/json")
+        data = artifact_identity.fetch_artifact(123, "o/r", "token", self.base)
+        self.assertEqual(data["id"], 123)
+
+    def test_fetch_malformed_response_is_rejected(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = (
+            200, b"<html>oops</html>", "text/html")
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            artifact_identity.fetch_artifact(123, "o/r", "token", self.base)
+
+    def test_fetch_api_unavailable_raises(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            artifact_identity.fetch_artifact(999, "o/r", "token", self.base)
+
+
 class WorkflowSafetyTests(unittest.TestCase):
     def read(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
@@ -1766,6 +1948,27 @@ class WorkflowSafetyTests(unittest.TestCase):
                 self.assertLess(upload, verify, name)
                 self.assertLess(verify, deploy, name)
                 position = verify + 1
+
+    def test_artifact_identity_recorded_before_deploy(self):
+        for name, expected in (("update_environment.yml", 1),
+                               ("update_fast_live.yml", 2),
+                               ("deploy_pages_only.yml", 1)):
+            text = self.read(name)
+            self.assertEqual(text.count("Record Pages artifact identity"),
+                             expected, name)
+            position = 0
+            for _ in range(expected):
+                record = text.index("Record Pages artifact identity", position)
+                upload = text.rindex("upload-pages-artifact", 0, record)
+                deploy = text.index("deploy-pages", record)
+                self.assertLess(upload, record, name)
+                self.assertLess(record, deploy, name)
+                position = record + 1
+
+    def test_publish_jobs_request_actions_read(self):
+        self.assertEqual(self.read("update_fast_live.yml").count("actions: read"), 3)
+        self.assertEqual(self.read("update_environment.yml").count("actions: read"), 1)
+        self.assertEqual(self.read("deploy_pages_only.yml").count("actions: read"), 1)
 
     def test_fast_lane_validates_before_upload(self):
         text = self.read("update_fast_live.yml")
