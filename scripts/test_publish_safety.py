@@ -3640,6 +3640,8 @@ class FastOutputPersistenceTests(unittest.TestCase):
         self.assertIn("contents: write", persist)
         self.assertIn("persist_fast_outputs.py", persist)
         self.assertLess(persist.index('pillow'), persist.index("persist_fast_outputs.py"))
+        self.assertIn("git config user.name", persist)
+        self.assertIn("git config user.email", persist)
         self.assertIn("--push", persist)
         self.assertIn("sync_pages_recovery.py", persist)
         self.assertIn("--update api", persist)
