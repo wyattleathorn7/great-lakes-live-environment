@@ -31,12 +31,12 @@ permissions:
 # run before its builders ever start. Pages deployments remain serialized by
 # the separate pages-publish job lock below.
 concurrency:
-  group: live-environment-${{ inputs.product || 'all' }}
+  group: live-environment-${{ github.ref }}-${{ inputs.product || 'all' }}
   cancel-in-progress: false
 
 jobs:
   wave_height:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_height' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_height') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -71,7 +71,7 @@ jobs:
           if-no-files-found: warn
 
   water_temperature:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'water_temperature' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'water_temperature') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -107,7 +107,7 @@ jobs:
           if-no-files-found: warn
 
   ice_coverage:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_coverage' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_coverage') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -141,7 +141,7 @@ jobs:
           if-no-files-found: warn
 
   ice_thickness:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_thickness' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_thickness') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -175,7 +175,7 @@ jobs:
           if-no-files-found: warn
 
   ice_type:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_type' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_type') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -209,7 +209,7 @@ jobs:
           if-no-files-found: warn
 
   leaf_color:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'weekly') || inputs.product == 'leaf_color' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'weekly') || inputs.product == 'leaf_color') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -244,7 +244,7 @@ jobs:
           if-no-files-found: warn
 
   water_clarity:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'water_clarity' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'water_clarity') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -279,7 +279,7 @@ jobs:
           if-no-files-found: warn
 
   solar_radiation:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'solar_radiation' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'solar_radiation') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -314,7 +314,7 @@ jobs:
           if-no-files-found: warn
 
   snow_coverage:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'snow_coverage' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'snow_coverage') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -349,7 +349,7 @@ jobs:
           if-no-files-found: warn
 
   uv_index:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'uv_index' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'uv_index') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -384,7 +384,7 @@ jobs:
           if-no-files-found: warn
 
   surface_pressure:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'surface_pressure' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'surface_pressure') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -418,7 +418,7 @@ jobs:
           if-no-files-found: warn
 
   wave_direction:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_direction' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_direction') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -452,7 +452,7 @@ jobs:
           if-no-files-found: warn
 
   wave_combined:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_combined' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_combined') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -486,7 +486,7 @@ jobs:
           if-no-files-found: warn
 
   surface_currents:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'surface_currents' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'surface_currents') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -520,7 +520,7 @@ jobs:
           if-no-files-found: warn
 
   aurora_global:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'aurora_global' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'aurora_global') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -554,7 +554,7 @@ jobs:
           if-no-files-found: warn
 
   bacteria:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'bacteria' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'bacteria') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -589,7 +589,7 @@ jobs:
           if-no-files-found: warn
 
   visibility:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'visibility' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'visibility') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -623,7 +623,7 @@ jobs:
           if-no-files-found: warn
 
   humidity:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'humidity' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'humidity') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -657,7 +657,7 @@ jobs:
           if-no-files-found: warn
 
   light_pollution:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'yearly') || inputs.product == 'light_pollution' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'yearly') || inputs.product == 'light_pollution') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -691,7 +691,7 @@ jobs:
           if-no-files-found: warn
 
   air_quality:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_quality' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_quality') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -725,7 +725,7 @@ jobs:
           if-no-files-found: warn
 
   condensation:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'condensation' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'condensation') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -759,7 +759,7 @@ jobs:
           if-no-files-found: warn
 
   fog:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'fog' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'fog') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -793,7 +793,7 @@ jobs:
           if-no-files-found: warn
 
   dew_point:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'dew_point' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'dew_point') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -827,7 +827,7 @@ jobs:
           if-no-files-found: warn
 
   wind_na:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'wind_na' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'wind_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -864,7 +864,7 @@ jobs:
           if-no-files-found: warn
 
   air_temperature_na:
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_temperature_na' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_temperature_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -905,7 +905,7 @@ jobs:
     # cloud cadence). Keep this builder for explicit full/environmental and
     # single-product dispatches. The main publisher synchronizes newer live
     # fast-layer files before deploying whenever this job is skipped.
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'cloud_cover_na' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'cloud_cover_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -946,7 +946,7 @@ jobs:
     # cadence). Keep this builder for explicit full/environmental and
     # single-product dispatches; publish_guard carries forward newer live
     # files during routine main-workflow deploys.
-    if: ${{ (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'precipitation_na' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'precipitation_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -986,7 +986,7 @@ jobs:
     # Nine species, one matrix leg each: independent products, independent
     # failures (same failure isolation as the twelve environment products).
     # Runs on the weekly cadence (GLSEA daily SST + date-driven seasonal/diel).
-    if: ${{ (inputs.product == 'all' || inputs.product == 'weekly') || inputs.product == 'gamefish' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'weekly') || inputs.product == 'gamefish') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -1035,7 +1035,7 @@ jobs:
     # so NOAA-Great-Lakes-Data-8-27-26 rebuilds on the same timer (its own
     # GitHub schedules are disabled). Standalone + best-effort: never in
     # publish's needs, never fails the run.
-    if: ${{ inputs.product == 'halfhourly' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'halfhourly') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -1062,7 +1062,7 @@ jobs:
     needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, condensation, fog, dew_point, wind_na, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
     # Publish whatever succeeded; a single-product failure must not block
     # the other products from reaching GitHub Pages.
-    if: always()
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (always()) }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -1244,3 +1244,32 @@ jobs:
             echo "- URL: ${{ steps.deployment.outputs.page_url }}"
             echo "- Deployed artifact was built from commit: \`$(git rev-parse HEAD)\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  forward:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: dispatch-forward-update-environment
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Forward dispatch to pages-recovery
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORWARD_VALUE: ${{ inputs.product }}
+        run: |
+          python scripts/forward_dispatch.py \
+            --repo "${{ github.repository }}" \
+            --workflow update_environment.yml \
+            --source-ref "${{ github.ref }}" \
+            --target-ref refs/heads/pages-recovery \
+            --input "product=$FORWARD_VALUE" \
+            --expected-input product
