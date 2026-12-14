@@ -62,18 +62,27 @@ def make_png(color=(20, 120, 200, 180), size=(8, 8)):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
+    def _route(self):
         path = self.path.split("?", 1)[0]
-        status, body, ctype = self.server.routes.get(
-            path, (404, b"", "text/plain"))
+        self.server.hits[path] = self.server.hits.get(path, 0) + 1
+        route = self.server.routes.get(path, (404, b"", "text/plain"))
+        if isinstance(route, list):
+            route = route.pop(0) if len(route) > 1 else route[0]
+        return route
+
+    def do_GET(self):
+        status, body, ctype = self._route()
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
+        if status == 429:
+            self.send_header("Retry-After", "2")
         self.end_headers()
         if body:
             self.wfile.write(body)
 
     def do_DELETE(self):
+        self._route()
         self.server.deleted.append(self.path)
         self.send_response(204)
         self.end_headers()
@@ -88,6 +97,7 @@ class _ServerTestCase(unittest.TestCase):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         cls.server.routes = {}
         cls.server.deleted = []
+        cls.server.hits = {}
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
@@ -99,6 +109,7 @@ class _ServerTestCase(unittest.TestCase):
 
     def setUp(self):
         self.server.routes = {}
+        self.server.hits = {}
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -2237,6 +2248,210 @@ class RetentionPolicyTests(_ServerTestCase):
         self.assertIn('default: "dry-run"', text)
         self.assertIn("confirmation == 'DELETE'", text)
         self.assertIn("--confirm-delete", text)
+
+
+class CleanupSafetyTests(_ServerTestCase):
+    HEADER = ["id", "name", "size", "created", "expires", "expired",
+              "digest", "run_id", "head_sha", "head_branch"]
+
+    def setUp(self):
+        super().setUp()
+        self.state = self.root / "state.json"
+        self.state.write_text(json.dumps(deployment_state.empty_state()))
+        self.inventory = self.root / "artifacts.tsv"
+        self.audit = self.root / "audit.jsonl"
+
+    def _row(self, artifact_id, name="site-cloud_cover_na", size=100,
+             run="10", head="h"):
+        return [str(artifact_id), name, str(size), "2026-01-01T00:00:00Z", "",
+                "False", "sha256:" + "a" * 64, run, head, "main"]
+
+    def _write_inventory(self, rows, complete=True, written=None, total=None):
+        self.inventory.write_text(
+            "\t".join(self.HEADER) + "\n"
+            + "\n".join("\t".join(r) for r in rows) + "\n")
+        meta = {"schema": 1, "complete": complete,
+                "total_count": len(rows) if total is None else total,
+                "artifacts_written": len(rows) if written is None else written,
+                "pages": 1, "error": None if complete else "API failure"}
+        gradient_retention.inventory_meta_path(self.inventory).write_text(
+            json.dumps(meta))
+
+    def _delete(self, expected="sha1", current="sha1"):
+        previous = os.environ.get("GITHUB_TOKEN")
+        os.environ["GITHUB_TOKEN"] = "token"
+        try:
+            return gradient_retention.main([
+                "delete", "--artifacts", str(self.inventory),
+                "--state", str(self.state), "--audit", str(self.audit),
+                "--confirm-delete", "--repo", "o/r",
+                "--api-url", self.base,
+                "--expected-state-sha", expected, "--state-sha", current])
+        finally:
+            if previous is None:
+                os.environ.pop("GITHUB_TOKEN", None)
+            else:
+                os.environ["GITHUB_TOKEN"] = previous
+
+    # ---- E: inventory completeness ----
+    def test_complete_inventory_is_accepted(self):
+        self._write_inventory([self._row(1)])
+        self.assertEqual(len(gradient_retention.validate_inventory(self.inventory)), 1)
+
+    def test_missing_metadata_is_refused(self):
+        self._write_inventory([self._row(1)])
+        gradient_retention.inventory_meta_path(self.inventory).unlink()
+        with self.assertRaises(ValueError):
+            gradient_retention.validate_inventory(self.inventory)
+
+    def test_incomplete_metadata_is_refused(self):
+        self._write_inventory([self._row(1)], complete=False)
+        with self.assertRaises(ValueError):
+            gradient_retention.validate_inventory(self.inventory)
+
+    def test_truncated_inventory_is_refused(self):
+        self._write_inventory([self._row(1)], written=2)
+        with self.assertRaises(ValueError):
+            gradient_retention.validate_inventory(self.inventory)
+
+    def test_malformed_row_is_refused(self):
+        self._write_inventory([self._row(1)])
+        with open(self.inventory, "a") as stream:
+            stream.write("not-a-row\n")
+        with self.assertRaises(ValueError):
+            gradient_retention.validate_inventory(self.inventory)
+
+    def test_conflicting_duplicate_is_refused(self):
+        self._write_inventory([self._row(1), self._row(1, name="site-other")])
+        with self.assertRaises(ValueError):
+            gradient_retention.validate_inventory(self.inventory)
+
+    def test_identical_duplicate_is_deduplicated(self):
+        self._write_inventory([self._row(1), self._row(1)])
+        self.assertEqual(len(gradient_retention.validate_inventory(self.inventory)), 1)
+
+    def test_partial_inventory_cannot_reach_deletion(self):
+        self._write_inventory([self._row(1)], complete=False)
+        self.assertEqual(self._delete(), 2)
+        self.assertEqual(self.server.hits, {})
+
+    def test_state_sha_mismatch_aborts_before_deletion(self):
+        self._write_inventory([self._row(1)])
+        self.assertEqual(self._delete(expected="old", current="new"), 2)
+        self.assertEqual(self.server.hits, {})
+
+    # ---- C: bounded retry/backoff ----
+    def test_retry_honors_retry_after(self):
+        self.server.routes["/retry"] = [
+            (429, b"", "text/plain"),
+            (200, b'{"ok": 1}', "application/json")]
+        delays = []
+        data = gradient_retention.api_request(
+            self.base + "/retry", "token", sleep=delays.append)
+        self.assertEqual(data, {"ok": 1})
+        self.assertEqual(delays, [2.0])
+
+    def test_retry_recovers_from_transient_5xx(self):
+        self.server.routes["/flaky"] = [
+            (500, b"", "text/plain"), (502, b"", "text/plain"),
+            (200, b'{"ok": 2}', "application/json")]
+        delays = []
+        data = gradient_retention.api_request(
+            self.base + "/flaky", "token", sleep=delays.append)
+        self.assertEqual(data, {"ok": 2})
+        self.assertEqual(delays, [1, 2])
+
+    def test_exhausted_retries_raise_and_never_look_safe(self):
+        self.server.routes["/down"] = [(503, b"", "text/plain")]
+        with self.assertRaises(urllib.error.HTTPError):
+            gradient_retention.api_request(
+                self.base + "/down", "token", max_attempts=2,
+                sleep=lambda _s: None)
+        self.assertEqual(self.server.hits["/down"], 2)
+
+    def test_permanent_error_is_not_retried(self):
+        self.server.routes["/forbidden"] = [(403, b"", "text/plain")]
+        delays = []
+        with self.assertRaises(urllib.error.HTTPError):
+            gradient_retention.api_request(
+                self.base + "/forbidden", "token", sleep=delays.append)
+        self.assertEqual(self.server.hits["/forbidden"], 1)
+        self.assertEqual(delays, [])
+
+    # ---- B: crash-resilient audit ----
+    def _eligible(self, artifact_id):
+        return {"eligible": True, "artifact_id": artifact_id,
+                "name": "site-cloud_cover_na", "size": 1,
+                "gradient": "cloud_cover_na", "created": "",
+                "superseding": None, "eligible_at": ""}
+
+    def test_audit_records_are_flushed_before_crash(self):
+        path = self.root / "audit.jsonl"
+        stream = open(path, "a")
+
+        def sink(entry):
+            stream.write(json.dumps(entry) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            if entry["deletion"] == "deleted":
+                raise SystemExit("runner killed")
+
+        with self.assertRaises(SystemExit):
+            gradient_retention.delete_eligible(
+                [self._eligible(1)], lambda _id: None, lambda r: r,
+                audit_sink=sink)
+        stream.close()
+        lines = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual([line["deletion"] for line in lines],
+                         ["attempted", "deleted"])
+
+    def test_audit_write_failure_blocks_further_deletions(self):
+        deleted = []
+
+        def sink(entry):
+            if entry["deletion"] == "deleted":
+                raise OSError("disk full")
+
+        with self.assertRaises(RuntimeError):
+            gradient_retention.delete_eligible(
+                [self._eligible(1), self._eligible(2)], deleted.append,
+                lambda r: r, audit_sink=sink)
+        self.assertEqual(deleted, [1])
+
+    # ---- D: narrowed classification ----
+    def test_unknown_site_family_is_retained(self):
+        record = gradient_retention.classify(
+            {"id": 1, "name": "site-leaf-debug", "size": 10}, {},
+            dt.datetime(2026, 12, 14, tzinfo=dt.timezone.utc))
+        self.assertEqual(record["status"], "unknown")
+        self.assertFalse(record["eligible"])
+
+    def test_malformed_gradient_names_are_not_gradient_snapshots(self):
+        for name in ("site-", "site-Cloud_Cover", "site--bad", "site-a/b"):
+            self.assertEqual(gradient_retention.artifact_kind(name), "other", name)
+
+    # ---- A: lock placement ----
+    def test_cleanup_inventory_runs_outside_publish_lock(self):
+        text = (REPO / ".github" / "workflows" /
+                "cleanup_artifacts.yml").read_text()
+        self.assertEqual(text.count("group: pages-publish"), 1)
+        self.assertGreater(text.index("group: pages-publish"),
+                           text.index("\n  delete:\n"))
+        self.assertLess(text.index("\n  inventory:\n"),
+                        text.index("\n  delete:\n"))
+
+    def test_cleanup_scheduled_runs_cannot_delete(self):
+        text = (REPO / ".github" / "workflows" /
+                "cleanup_artifacts.yml").read_text()
+        self.assertIn('default: "dry-run"', text)
+        self.assertIn("inputs.confirmation == 'DELETE'", text)
+        self.assertIn("--confirm-delete", text)
+
+    def test_cleanup_audit_uploaded_even_on_failure(self):
+        text = (REPO / ".github" / "workflows" /
+                "cleanup_artifacts.yml").read_text()
+        segment = text[text.index("Upload deletion audit"):]
+        self.assertIn("if: always()", segment)
 
 
 class WorkflowSafetyTests(unittest.TestCase):

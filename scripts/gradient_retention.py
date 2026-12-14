@@ -25,13 +25,22 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 GRACE = dt.timedelta(days=7)
 TRANSPORT_PREFIX = "github-pages"
 GRADIENT_PREFIX = "site-"
 COVERAGE_SUFFIXES = ("_basin", "_continental", "_global")
+# Strict published-gradient naming convention. A name that does not match is
+# never treated as a gradient snapshot, and a matching name is still retained
+# unless the authoritative deployment index knows the family.
+GRADIENT_NAME_RE = re.compile(r"^site-(?P<gradient>[a-z0-9][a-z0-9_\-]*)$")
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 
 def _parse_iso(value):
@@ -49,13 +58,14 @@ def _parse_iso(value):
 def artifact_kind(name):
     if name == TRANSPORT_PREFIX or name.startswith(TRANSPORT_PREFIX + "-"):
         return "transport"
-    if name.startswith(GRADIENT_PREFIX):
+    if GRADIENT_NAME_RE.match(name):
         return "gradient"
     return "other"
 
 
 def gradient_of(name):
-    return name[len(GRADIENT_PREFIX):] if name.startswith(GRADIENT_PREFIX) else None
+    match = GRADIENT_NAME_RE.match(name)
+    return match.group("gradient") if match else None
 
 
 def root_gradient(directory):
@@ -66,19 +76,69 @@ def root_gradient(directory):
 
 
 def load_artifacts(path):
-    """Load the TSV inventory produced by the Actions artifacts pagination."""
+    """Lenient loader used for reporting and planning."""
+    rows, _ = _parse_inventory(path, strict=False)
+    return rows
+
+
+def _parse_inventory(path, strict):
     rows = []
     with open(path, encoding="utf-8") as stream:
-        header = stream.readline().rstrip("\n").split("\t")
-        for line in stream:
+        header_line = stream.readline().rstrip("\n")
+        header = header_line.split("\t")
+        expected = {"id", "name", "size", "run_id"}
+        if strict and not expected.issubset(header):
+            raise ValueError(f"{path}: inventory header missing {sorted(expected - set(header))}")
+        for number, line in enumerate(stream, start=2):
             values = line.rstrip("\n").split("\t")
             if len(values) != len(header):
+                if strict:
+                    raise ValueError(f"{path}:{number}: malformed inventory row")
                 continue
             row = dict(zip(header, values))
-            row["id"] = int(row["id"]) if row.get("id") else None
-            row["size"] = int(row["size"]) if row.get("size") else 0
+            try:
+                row["id"] = int(row["id"])
+                row["size"] = int(row.get("size") or 0)
+            except (TypeError, ValueError):
+                if strict:
+                    raise ValueError(f"{path}:{number}: non-numeric artifact id/size")
+                continue
             rows.append(row)
-    return rows
+    return rows, header
+
+
+def inventory_meta_path(path):
+    return Path(str(path) + ".meta.json")
+
+
+def validate_inventory(path):
+    """Strict, fail-closed inventory loader for destructive processing.
+
+    Missing completeness metadata means zero deletion eligibility.
+    """
+    meta_path = inventory_meta_path(path)
+    if not meta_path.is_file():
+        raise ValueError(f"{meta_path}: completeness metadata missing")
+    meta = json.loads(meta_path.read_text())
+    if meta.get("complete") is not True:
+        raise ValueError(f"{meta_path}: inventory is not marked complete "
+                         f"({meta.get('error') or 'unknown reason'})")
+    rows, _ = _parse_inventory(path, strict=True)
+    if meta.get("artifacts_written") != len(rows):
+        raise ValueError(
+            f"{path}: {len(rows)} rows != recorded {meta.get('artifacts_written')}")
+    total = meta.get("total_count")
+    if not isinstance(total, int) or total < 0:
+        raise ValueError(f"{meta_path}: missing total_count")
+    if len(rows) < total:
+        raise ValueError(f"{path}: truncated inventory ({len(rows)} < {total})")
+    unique = {}
+    for row in rows:
+        key = row["id"]
+        if key in unique and unique[key] != row:
+            raise ValueError(f"{path}: conflicting duplicate artifact {key}")
+        unique[key] = row
+    return list(unique.values())
 
 
 def build_index(state):
@@ -223,23 +283,44 @@ def summarize(records):
 
 def inventory(fetch_page, page_size=100):
     """Paginate the artifacts API; a partial failure is marked incomplete."""
-    artifacts, page, error = [], 1, None
+    artifacts, page, error, total_count = [], 1, None, None
     while True:
         try:
             data = fetch_page(page)
         except Exception as exc:  # noqa: BLE001 - report, never guess
             error = f"{type(exc).__name__}: {exc}"
             break
+        if total_count is None:
+            total_count = data.get("total_count")
         items = data.get("artifacts") or []
         artifacts.extend(items)
         if len(items) < page_size:
             break
         page += 1
-    return {"artifacts": artifacts, "complete": error is None, "error": error}
+    complete = error is None and (total_count is None
+                                  or len(artifacts) >= total_count)
+    return {"artifacts": artifacts, "complete": complete, "error": error,
+            "total_count": total_count, "pages": page}
 
 
-def delete_eligible(records, delete_fn, revalidate_fn):
-    """Delete only candidates that still validate; return the audit records."""
+def _emit_audit(audit_sink, entry):
+    if audit_sink is None:
+        return
+    try:
+        audit_sink(entry)
+    except OSError as exc:
+        raise RuntimeError(
+            f"durable audit write failed; stopping destructive work: {exc}"
+        ) from exc
+
+
+def delete_eligible(records, delete_fn, revalidate_fn, audit_sink=None):
+    """Delete only candidates that still validate; return the audit records.
+
+    The audit is two-phase: an ``attempted`` record is made durable BEFORE the
+    delete call, and the outcome afterwards.  If the sink fails, destructive
+    processing stops immediately.
+    """
     audit = []
     for record in records:
         if not record.get("eligible"):
@@ -257,14 +338,18 @@ def delete_eligible(records, delete_fn, revalidate_fn):
         if not fresh.get("eligible"):
             entry.update(deletion="skipped",
                          deletion_reason=fresh.get("reason", "no longer eligible"))
+            _emit_audit(audit_sink, entry)
             audit.append(entry)
             continue
+
+        _emit_audit(audit_sink, dict(entry, deletion="attempted"))
         try:
             delete_fn(record["artifact_id"])
         except Exception as exc:  # noqa: BLE001
             entry.update(deletion="failed", deletion_reason=str(exc))
         else:
             entry.update(deletion="deleted", deletion_reason="")
+        _emit_audit(audit_sink, entry)
         audit.append(entry)
     return audit
 
@@ -292,30 +377,57 @@ def _api_headers(token):
             "User-Agent": "great-lakes-live-environment retention/1"}
 
 
+def api_request(url, token, *, method="GET", max_attempts=5, timeout=60,
+                sleep=time.sleep):
+    """Bounded retry for 429/5xx with Retry-After and exponential backoff.
+
+    Permanent errors (401/403/404/422) are raised immediately.  Exhausted
+    retries raise the last transient error; callers must treat that as
+    "unknown", never as permission to delete.
+    """
+    request = urllib.request.Request(
+        url, method=method, headers=_api_headers(token))
+    last_error = None
+    for attempt in range(max_attempts):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                body = response.read()
+                return json.loads(body) if body else None
+        except urllib.error.HTTPError as exc:
+            if exc.code not in RETRYABLE_STATUS:
+                raise
+            last_error = exc
+            if attempt == max_attempts - 1:
+                break
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                delay = float(retry_after) if retry_after else 2 ** attempt
+            except (TypeError, ValueError):
+                delay = 2 ** attempt
+            sleep(max(1.0, min(30.0, delay)))
+        except (urllib.error.URLError, TimeoutError) as exc:
+            last_error = exc
+            if attempt == max_attempts - 1:
+                break
+            sleep(min(30.0, 2 ** attempt))
+    raise last_error
+
+
 def fetch_page_api(api_url, repo, token, page, per_page=100, timeout=60):
-    import urllib.request
     url = (f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts"
            f"?per_page={per_page}&page={page}")
-    request = urllib.request.Request(url, headers=_api_headers(token))
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode())
+    return api_request(url, token, timeout=timeout)
 
 
 def fetch_artifact_api(api_url, repo, token, artifact_id, timeout=30):
-    import urllib.request
     url = f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts/{artifact_id}"
-    request = urllib.request.Request(url, headers=_api_headers(token))
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode())
+    return api_request(url, token, timeout=timeout)
 
 
 def delete_artifact_api(api_url, repo, token, artifact_id, timeout=30):
-    import urllib.request
     url = f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts/{artifact_id}"
-    request = urllib.request.Request(url, method="DELETE",
-                                     headers=_api_headers(token))
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.status
+    api_request(url, token, method="DELETE", timeout=timeout)
+    return 204
 
 
 def artifact_row(data):
@@ -326,7 +438,7 @@ def artifact_row(data):
             "run_id": run.get("id"), "head_sha": run.get("head_sha")}
 
 
-def write_inventory(path, artifacts):
+def write_inventory(path, artifacts, meta=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     columns = ["id", "name", "size", "created", "expires", "expired",
@@ -351,6 +463,17 @@ def write_inventory(path, artifacts):
             tmp.unlink()
         except FileNotFoundError:
             pass
+    if meta is not None:
+        meta_path = inventory_meta_path(path)
+        tmp_meta = meta_path.with_name(meta_path.name + ".tmp-part")
+        try:
+            tmp_meta.write_text(json.dumps(meta, indent=1, sort_keys=True) + "\n")
+            tmp_meta.replace(meta_path)
+        finally:
+            try:
+                tmp_meta.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def main(argv=None):
@@ -378,6 +501,10 @@ def main(argv=None):
     p_delete.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", ""))
     p_delete.add_argument("--token-env", default="GITHUB_TOKEN")
     p_delete.add_argument("--confirm-delete", action="store_true")
+    p_delete.add_argument("--expected-state-sha", required=True,
+                          help="deployment-state ref SHA captured during inventory")
+    p_delete.add_argument("--state-sha", required=True,
+                          help="deployment-state ref SHA re-read under the lock")
     args = parser.parse_args(argv)
 
     if args.command == "inventory":
@@ -387,7 +514,14 @@ def main(argv=None):
             return 2
         result = inventory(
             lambda page: fetch_page_api(args.api_url, args.repo, token, page))
-        write_inventory(args.out, result["artifacts"])
+        meta = {"schema": 1, "complete": bool(result["complete"]),
+                "total_count": result["total_count"],
+                "artifacts_written": len(result["artifacts"]),
+                "pages": result["pages"], "error": result["error"],
+                "generated_utc": dt.datetime.now(dt.timezone.utc).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"),
+                "api_url": args.api_url, "repo": args.repo}
+        write_inventory(args.out, result["artifacts"], meta)
         if not result["complete"]:
             print(f"FAIL: incomplete inventory: {result['error']}",
                   file=sys.stderr)
@@ -417,9 +551,19 @@ def main(argv=None):
     if not args.repo or not token:
         print("FAIL: repo and token are required", file=sys.stderr)
         return 2
+    if not args.expected_state_sha or args.expected_state_sha != args.state_sha:
+        print("FAIL: deployment state changed since inventory "
+              f"({args.expected_state_sha!r} != {args.state_sha!r}); "
+              "nothing deleted", file=sys.stderr)
+        return 2
+    try:
+        strict_rows = validate_inventory(args.artifacts)
+    except ValueError as exc:
+        print(f"FAIL: refusing destructive mode: {exc}", file=sys.stderr)
+        return 2
+    records = plan(strict_rows, state, now)
 
     def revalidate(record):
-        import urllib.error
         try:
             fresh = fetch_artifact_api(args.api_url, args.repo, token,
                                        record["artifact_id"])
@@ -432,12 +576,23 @@ def main(argv=None):
         return plan([artifact_row(fresh)], current_state,
                     dt.datetime.now(dt.timezone.utc))[0]
 
-    audit = delete_eligible(
-        records,
-        lambda artifact_id: delete_artifact_api(
-            args.api_url, args.repo, token, artifact_id),
-        revalidate)
-    write_jsonl(args.audit, audit)
+    audit_path = Path(args.audit)
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    stream = open(audit_path, "a", encoding="utf-8")
+
+    def audit_sink(entry):
+        stream.write(json.dumps(entry, sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+    try:
+        audit = delete_eligible(
+            records,
+            lambda artifact_id: delete_artifact_api(
+                args.api_url, args.repo, token, artifact_id),
+            revalidate, audit_sink=audit_sink)
+    finally:
+        stream.close()
     deleted = sum(1 for entry in audit if entry.get("deletion") == "deleted")
     print(f"cleanup: {len(audit)} candidate(s), {deleted} deleted, "
           f"audit -> {args.audit}")
