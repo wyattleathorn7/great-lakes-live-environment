@@ -5,14 +5,18 @@ Unlike ``validate_outputs.py`` (which checks the root product contract), this
 gate walks *every* file under ``site/`` -- including the ``_basin``,
 ``_continental`` and ``_global`` coverage variants -- and verifies:
 
+* no symlinks are present (the project has never needed them, and the Pages
+  artifact would contain the link, not the bytes we validated);
+* every path stays inside the deployment root;
 * every Git-tracked site asset exists on disk (when run inside the repo);
 * every data asset is non-empty (explicit placeholders excepted);
-* every PNG fully decodes;
-* every KML parses as XML;
-* every JSON parses, and every ``metadata.json`` satisfies the product
-  metadata contract;
+* every PNG fully decodes; every KML parses; every JSON parses and every
+  ``metadata.json`` satisfies the product metadata contract;
+* the required-asset contract holds for every product/variant directory
+  (see ``site_asset_contract.py``);
 * every KML href / legend image that points back at this Pages site resolves
-  to an existing local asset.
+  to an existing local asset, with query strings and fragments stripped,
+  percent-decoding applied, and traversal outside the root rejected.
 
 It never writes anything.  Failures are reported as ``FAIL <path>: <reason>``
 and the exit code is 1 if anything fails.
@@ -34,14 +38,20 @@ from pathlib import Path
 from remote_content import (InvalidRemoteContent, validate_json_bytes,
                             validate_kml_bytes, validate_metadata_json_bytes,
                             validate_png_bytes)
+from site_asset_contract import check_contract
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ALLOWED_EMPTY = {".nojekyll", ".gitkeep"}
 IMG_SRC_RE = re.compile(r'<img[^>]+src="([^"]+)"', re.IGNORECASE)
+MALFORMED_ESCAPE_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+
+
+class ReferenceError(ValueError):
+    """A KML reference that cannot safely resolve inside the site root."""
 
 
 def _relative(path, root):
-    return str(Path(path).relative_to(root))
+    return Path(path).relative_to(root).as_posix()
 
 
 def _tracked_site_paths(repo_root, site_root):
@@ -57,11 +67,32 @@ def _tracked_site_paths(repo_root, site_root):
     return [p for p in result.stdout.decode("utf-8", "surrogateescape").split("\0") if p]
 
 
-def _walk(root):
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames.sort()
-        for name in sorted(filenames):
-            yield Path(dirpath) / name
+def _scan(root):
+    """Return (regular_files, symlink_paths); never follows links."""
+    root = Path(root)
+    files, links = [], []
+    if root.is_symlink():
+        return [], [root]
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        base = Path(dirpath)
+        for name in list(dirnames):
+            path = base / name
+            if path.is_symlink():
+                links.append(path)
+                dirnames.remove(name)
+        for name in filenames:
+            path = base / name
+            if path.is_symlink():
+                links.append(path)
+            else:
+                files.append(path)
+    return files, links
+
+
+def _contained(target, root):
+    target = Path(os.path.normpath(str(target))).resolve()
+    root = Path(root).resolve()
+    return target if target == root or root in target.parents else None
 
 
 def _kml_references(raw, tree):
@@ -74,49 +105,80 @@ def _kml_references(raw, tree):
     return hrefs
 
 
+def _decode_path(path):
+    if MALFORMED_ESCAPE_RE.search(path):
+        raise ReferenceError(f"malformed percent escape in {path!r}")
+    return urllib.parse.unquote(path)
+
+
 def _resolve_reference(href, kml_path, site_root, base_url):
+    """Map a KML reference to a local path, or None for external URLs.
+
+    Raises ReferenceError for malformed URLs or paths escaping the site root.
+    """
     href = href.strip()
     if not href:
         return None
-    if base_url:
-        prefix = base_url.rstrip("/") + "/"
-        if href.startswith(prefix):
-            rest = href[len(prefix):].split("?", 1)[0].split("#", 1)[0]
-            return site_root / rest if rest else None
-    parts = urllib.parse.urlsplit(href)
+    try:
+        parts = urllib.parse.urlsplit(href)
+    except ValueError as exc:
+        raise ReferenceError(f"malformed URL {href!r}: {exc}") from exc
+
     if parts.scheme or parts.netloc:
-        return None  # external reference: not ours to resolve
-    if not parts.path:
-        return None
-    return (kml_path.parent / urllib.parse.unquote(parts.path)).resolve()
+        if not base_url:
+            return None
+        base = urllib.parse.urlsplit(base_url)
+        if parts.scheme != base.scheme or parts.netloc != base.netloc:
+            return None  # a different site on the same host, or external
+        base_path = base.path.rstrip("/")
+        if not (parts.path == base_path or parts.path.startswith(base_path + "/")):
+            return None
+        rest = parts.path[len(base_path):].lstrip("/")
+        if not rest:
+            return None
+        target = Path(site_root) / _decode_path(rest)
+    else:
+        target = Path(kml_path).parent / _decode_path(parts.path)
+
+    resolved = _contained(target, site_root)
+    if resolved is None:
+        raise ReferenceError(f"reference escapes deployment root: {href}")
+    return resolved
 
 
-def _validate_file(path, site_root, base_url, failures):
+def _validate_file(path, site_root, base_url, failures, state):
     rel = _relative(path, site_root)
+    if not path.is_file():
+        failures.append((rel, "not a regular file"))
+        return
     try:
         raw = path.read_bytes()
     except OSError as exc:
         failures.append((rel, f"unreadable: {exc}"))
         return
+    state["seen"].add(rel)
     if not raw and path.name not in ALLOWED_EMPTY:
         failures.append((rel, "zero-byte file"))
         return
     suffix = path.suffix.lower()
     try:
         if suffix == ".png":
-            validate_png_bytes(raw, what=rel)
+            state["png"][rel] = validate_png_bytes(raw, what=rel)
         elif suffix == ".kml":
             tree = validate_kml_bytes(raw, what=rel)
             for href in _kml_references(raw, tree):
-                target = _resolve_reference(href, path, site_root, base_url)
-                if target is None:
+                try:
+                    target = _resolve_reference(
+                        href, path, site_root, base_url)
+                except ReferenceError as exc:
+                    failures.append((rel, f"KML reference rejected: {href}: {exc}"))
                     continue
-                if not target.is_file():
-                    failures.append(
-                        (rel, f"KML reference does not resolve: {href}"))
+                if target is not None and not target.is_file():
+                    failures.append((rel, f"KML reference does not resolve: {href}"))
         elif suffix == ".json":
             if path.name == "metadata.json":
-                validate_metadata_json_bytes(raw, what=rel)
+                meta = validate_metadata_json_bytes(raw, what=rel)
+                state["meta"][Path(rel).parent.as_posix()] = meta
             else:
                 validate_json_bytes(raw, what=rel)
     except InvalidRemoteContent as exc:
@@ -126,11 +188,23 @@ def _validate_file(path, site_root, base_url, failures):
 def check_site(site_root, base_url=None, repo_root=REPO_ROOT):
     """Return a list of (relative_path, reason) failures."""
     site_root = Path(site_root)
-    failures = []
     if not site_root.is_dir():
         return [(str(site_root), "site directory does not exist")]
-    for path in _walk(site_root):
-        _validate_file(path, site_root, base_url, failures)
+    failures = []
+    state = {"seen": set(), "png": {}, "meta": {}}
+    files, links = _scan(site_root)
+    for link in links:
+        failures.append((_relative(link, site_root),
+                         "symlink not allowed in deployment tree"))
+    for path in files:
+        if _contained(path, site_root) is None:
+            failures.append((_relative(path, site_root),
+                             "path escapes deployment root"))
+            continue
+        _validate_file(path, site_root, base_url, failures, state)
+
+    failures.extend(check_contract(
+        site_root, state["seen"], state["png"], state["meta"]))
 
     tracked = _tracked_site_paths(repo_root, site_root)
     if tracked is not None:
@@ -152,7 +226,7 @@ def main(argv=None):
     failures = check_site(args.site, args.base_url, Path(args.repo_root))
     for rel, reason in failures:
         print(f"FAIL {rel}: {reason}")
-    checked = sum(1 for _ in _walk(Path(args.site))) if Path(args.site).is_dir() else 0
+    checked = len(_scan(Path(args.site))[0]) if Path(args.site).is_dir() else 0
     print(f"site integrity: {checked} files checked, {len(failures)} failure(s)")
     return 1 if failures else 0
 

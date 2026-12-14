@@ -1077,7 +1077,8 @@ jobs:
         run: |
           python scripts/publish_guard.py \
             --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
-            --site site
+            --site site \
+            --all-products
       - name: Validate outputs
         run: python scripts/validate_outputs.py
       - name: Verify complete site integrity
@@ -1085,8 +1086,19 @@ jobs:
           python scripts/verify_site_integrity.py \
             --site site \
             --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Check and update publish ledger
+        run: |
+          python scripts/publish_ledger.py \
+            --site site \
+            --ledger output/state/publish_ledger.json
       - name: Offline self-tests
         run: python scripts/selftest.py
+      # Git commit + push are durable before deployment. GitHub Pages
+      # deployment is NOT atomic with Git: if deploy-pages fails after this
+      # push, main is ahead of the live site. The deployment record below
+      # plus the run summary keep both states independently identifiable,
+      # and the ledger prevents a later fast-lane artifact from deploying
+      # over the newer accepted repository state.
       - name: Commit updated layers locally
         run: |
           git config user.name "github-actions[bot]"
@@ -1105,9 +1117,24 @@ jobs:
           git status --porcelain=v1 --untracked-files=no -- site kml output/state | head -10 || true
           git push origin HEAD:main || echo "PUSH RACED - deploy continues; next full cycle will reconcile"
         shell: bash
+      - name: Record accepted repository revision
+        run: |
+          {
+            echo "### Accepted repository state"
+            echo "- Commit: \`$(git rev-parse HEAD)\`"
+            echo "- Site files: $(find site -type f | wc -l | tr -d ' ')"
+            echo "- Ledger: \`output/state/publish_ledger.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
         uses: actions/deploy-pages@v5
+      - name: Record Pages deployment result
+        run: |
+          {
+            echo "### Pages deployment"
+            echo "- URL: ${{ steps.deployment.outputs.page_url }}"
+            echo "- Deployed artifact was built from commit: \`$(git rev-parse HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"

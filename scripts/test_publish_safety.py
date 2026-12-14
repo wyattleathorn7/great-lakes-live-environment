@@ -29,6 +29,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
+import publish_ledger  # noqa: E402
 import remote_content  # noqa: E402
 import verify_site_integrity  # noqa: E402
 from remote_content import InvalidRemoteContent  # noqa: E402
@@ -223,12 +224,13 @@ class SiteIntegrityTests(unittest.TestCase):
 
     def _write_valid_site(self):
         png = make_png()
+        raster = make_png(size=(1800, 1175))
         (self.site / ".nojekyll").write_bytes(b"")
         (self.site / "index.html").write_text("<html>ok</html>")
         for directory in ("a", "a_basin"):
             (self.site / directory).mkdir()
             (self.site / directory / "metadata.json").write_bytes(self._metadata())
-            (self.site / directory / "current.png").write_bytes(png)
+            (self.site / directory / "current.png").write_bytes(raster)
             (self.site / directory / "legend.png").write_bytes(png)
         (self.site / "kml").mkdir()
         (self.site / "kml" / "x.kml").write_text(
@@ -306,6 +308,356 @@ class SiteIntegrityTests(unittest.TestCase):
             self.skipTest(f"git unavailable: {exc}")
 
 
+class Stage4CorrectionTests(_ServerTestCase):
+    """The four integrity-gate defects found in Stage 4."""
+
+    def _site(self, legend_size=None):
+        site = self.root / "site"
+        (site / "a").mkdir(parents=True)
+        (site / ".nojekyll").write_bytes(b"")
+        meta = dict(META)
+        if legend_size is not None:
+            meta["legend_size"] = list(legend_size)
+        (site / "a" / "metadata.json").write_text(json.dumps(meta))
+        (site / "a" / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (site / "a" / "legend.png").write_bytes(make_png())
+        (site / "kml").mkdir()
+        (site / "kml" / "x.kml").write_text(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            f'<GroundOverlay><Icon><href>{BASE}/a/current.png</href></Icon>'
+            '</GroundOverlay></Document></kml>')
+        return site
+
+    def test_symlinked_file_outside_is_rejected(self):
+        site = self._site()
+        outside = self.root / "outside.png"
+        outside.write_bytes(make_png())
+        os.symlink(outside, site / "a" / "linked.png")
+        failures = verify_site_integrity.check_site(site, BASE, self.root)
+        self.assertTrue(any(rel == "a/linked.png" and "symlink" in why
+                            for rel, why in failures), failures)
+
+    def test_symlinked_directory_outside_is_rejected(self):
+        site = self._site()
+        outside_dir = self.root / "outside-dir"
+        outside_dir.mkdir()
+        (outside_dir / "secret.png").write_bytes(make_png())
+        os.symlink(outside_dir, site / "external")
+        failures = verify_site_integrity.check_site(site, BASE, self.root)
+        self.assertTrue(any(rel == "external" and "symlink" in why
+                            for rel, why in failures), failures)
+
+    def test_symlink_loop_terminates_and_is_rejected(self):
+        site = self._site()
+        os.symlink("loop-b", site / "loop-a")
+        os.symlink("loop-a", site / "loop-b")
+        failures = verify_site_integrity.check_site(site, BASE, self.root)
+        reported = {rel for rel, _ in failures}
+        self.assertIn("loop-a", reported)
+        self.assertIn("loop-b", reported)
+
+    def test_symlink_inside_site_is_rejected_by_policy(self):
+        site = self._site()
+        os.symlink(site / "a" / "current.png", site / "a" / "alias.png")
+        failures = verify_site_integrity.check_site(site, BASE, self.root)
+        self.assertTrue(any(rel == "a/alias.png" and "symlink" in why
+                            for rel, why in failures), failures)
+
+    def test_reference_traversal_cannot_use_outside_file(self):
+        site = self._site()
+        outside = self.root / "outside.png"
+        outside.write_bytes(make_png())
+        (site / "kml" / "x.kml").write_text(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            f'<GroundOverlay><Icon><href>{BASE}/../outside.png</href></Icon>'
+            '</GroundOverlay></Document></kml>')
+        failures = verify_site_integrity.check_site(site, BASE, self.root)
+        self.assertTrue(any("escapes deployment root" in why
+                            for _, why in failures), failures)
+
+    def test_encoded_space_query_and_fragment_resolve(self):
+        site = self._site()
+        spaced = site / "a dir"
+        spaced.mkdir()
+        target = spaced / "current.png"
+        target.write_bytes(make_png())
+        resolved = verify_site_integrity._resolve_reference(
+            f"{BASE}/a%20dir/current.png?v=1#frag", site / "kml" / "x.kml",
+            site, BASE)
+        self.assertEqual(resolved, target.resolve())
+
+    def test_encoded_separator_resolves(self):
+        site = self._site()
+        resolved = verify_site_integrity._resolve_reference(
+            f"{BASE}/a%2Fcurrent.png", site / "kml" / "x.kml", site, BASE)
+        self.assertEqual(resolved, (site / "a" / "current.png").resolve())
+
+    def test_encoded_traversal_is_rejected(self):
+        site = self._site()
+        with self.assertRaises(verify_site_integrity.ReferenceError):
+            verify_site_integrity._resolve_reference(
+                f"{BASE}/%2e%2e/outside.png", site / "kml" / "x.kml", site, BASE)
+
+    def test_malformed_escape_is_rejected(self):
+        site = self._site()
+        with self.assertRaises(verify_site_integrity.ReferenceError):
+            verify_site_integrity._resolve_reference(
+                f"{BASE}/a/%zz.png", site / "kml" / "x.kml", site, BASE)
+
+    def test_external_domain_is_not_resolved(self):
+        site = self._site()
+        self.assertIsNone(verify_site_integrity._resolve_reference(
+            "https://example.com/x.png", site / "kml" / "x.kml", site, BASE))
+        self.assertIsNone(verify_site_integrity._resolve_reference(
+            "https://example.github.io/other-repo/x.png",
+            site / "kml" / "x.kml", site, BASE))
+
+    def test_relative_reference_resolves(self):
+        site = self._site()
+        self.assertEqual(
+            verify_site_integrity._resolve_reference(
+                "../a/current.png", site / "kml" / "x.kml", site, BASE),
+            (site / "a" / "current.png").resolve())
+
+
+class RequiredAssetContractTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.site = self.root / "site"
+
+    def _dir(self, name="a", current=True, legend=True, meta=True,
+             legend_size=(8, 8), legend_px=None, raster=(1800, 1175)):
+        directory = self.site / name
+        directory.mkdir(parents=True)
+        metadata = dict(META)
+        if legend_size is not None:
+            metadata["legend_size"] = list(legend_size)
+        if meta:
+            (directory / "metadata.json").write_text(json.dumps(metadata))
+        if current:
+            (directory / "current.png").write_bytes(make_png(size=raster))
+        if legend:
+            (directory / "legend.png").write_bytes(make_png(size=legend_px or legend_size or (8, 8)))
+
+    def test_missing_current_fails(self):
+        self._dir(current=False)
+        failures = verify_site_integrity.check_site(self.site, None, self.root)
+        self.assertTrue(any(rel == "a/current.png" and "missing" in why
+                            for rel, why in failures), failures)
+
+    def test_missing_metadata_fails(self):
+        self._dir(meta=False)
+        failures = verify_site_integrity.check_site(self.site, None, self.root)
+        self.assertTrue(any(rel == "a/metadata.json" and "missing" in why
+                            for rel, why in failures), failures)
+
+    def test_missing_declared_legend_fails(self):
+        self._dir(legend=False)
+        failures = verify_site_integrity.check_site(self.site, None, self.root)
+        self.assertTrue(any(rel == "a/legend.png" and "legend required" in why
+                            for rel, why in failures), failures)
+
+    def test_legend_size_mismatch_fails(self):
+        self._dir(legend=True, legend_size=(8, 8), legend_px=(99, 99))
+        failures = verify_site_integrity.check_site(self.site, None, self.root)
+        self.assertTrue(any("legend size" in why for _, why in failures), failures)
+
+    def test_tiny_valid_png_fails_minimum(self):
+        self._dir(raster=(1, 1))
+        failures = verify_site_integrity.check_site(self.site, None, self.root)
+        self.assertTrue(any("smaller than minimum" in why for _, why in failures),
+                        failures)
+
+    def test_variant_only_current_fails(self):
+        variant = self.site / "a_basin"
+        variant.mkdir(parents=True)
+        (variant / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        failures = verify_site_integrity.check_site(self.site, None, self.root)
+        self.assertTrue(any(rel == "a_basin/metadata.json"
+                            for rel, _ in failures), failures)
+
+    def test_valid_fixture_with_optional_provenance_passes(self):
+        self._dir()
+        (self.site / "a" / "provenance.png").write_bytes(make_png())
+        self.assertEqual(
+            verify_site_integrity.check_site(self.site, None, self.root), [])
+
+    def test_legend_optional_without_legend_size(self):
+        self._dir(legend=False, legend_size=None)
+        self.assertEqual(
+            verify_site_integrity.check_site(self.site, None, self.root), [])
+
+    def test_real_site_tree_passes(self):
+        base = "https://wyattleathorn7.github.io/great-lakes-live-environment"
+        self.assertEqual(
+            verify_site_integrity.check_site(REPO / "site", base, REPO), [])
+
+
+class PublishLedgerTests(_ServerTestCase):
+    PRODUCT = "cloud_cover_na"
+
+    def setUp(self):
+        super().setUp()
+        self.site = self.root / "site"
+        self.ledger = self.root / "ledger.json"
+
+    def _product(self, version="v1", proc="2026-12-13 07:00 PM EST"):
+        directory = self.site / self.PRODUCT
+        directory.mkdir(parents=True, exist_ok=True)
+        meta = dict(META, product=self.PRODUCT, source_version=version,
+                    processing_time_utc=proc)
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+        return directory
+
+    def _seed_ledger(self):
+        candidate = publish_ledger.capture(self.site)
+        publish_ledger.write_atomic(
+            self.ledger, publish_ledger.merge(
+                {"schema": 1, "updated_utc": None, "products": {}}, candidate))
+
+    def _guard(self, extra=()):
+        old = sys.argv
+        sys.argv = ["publish_guard.py", "--base", self.base, "--site",
+                    str(self.site), "--product", self.PRODUCT,
+                    "--ledger", str(self.ledger), *extra]
+        try:
+            return publish_guard.main()
+        finally:
+            sys.argv = old
+
+    def _serve(self, body, status=200):
+        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
+            status, body, "application/json")
+
+    def test_healthy_live_passes(self):
+        self._product(); self._seed_ledger()
+        self._serve(json.dumps(dict(META, source_version="v1")).encode())
+        self.assertEqual(self._guard(), 0)
+
+    def test_empty_live_does_not_deadlock(self):
+        self._product(); self._seed_ledger()
+        self._serve(b"")
+        self.assertEqual(self._guard(), 0)
+
+    def test_malformed_live_does_not_deadlock(self):
+        self._product(); self._seed_ledger()
+        self._serve(b'{"product":')
+        self.assertEqual(self._guard(), 0)
+
+    def test_503_does_not_deadlock(self):
+        self._product(); self._seed_ledger()
+        self._serve(b"", status=503)
+        original = publish_guard.time.sleep
+        publish_guard.time.sleep = lambda _s: None
+        try:
+            self.assertEqual(self._guard(), 0)
+        finally:
+            publish_guard.time.sleep = original
+
+    def test_stale_but_valid_live_passes(self):
+        self._product(); self._seed_ledger()
+        self._serve(json.dumps(dict(
+            META, source_version="v0",
+            observation_time_utc="2026-12-13 00:00 UTC")).encode())
+        self.assertEqual(self._guard(), 0)
+
+    def test_newer_valid_live_blocks(self):
+        self._product(); self._seed_ledger()
+        self._serve(json.dumps(dict(
+            META, source_version="v9",
+            observation_time_utc="2026-12-20 00:00 UTC")).encode())
+        self.assertEqual(self._guard(), 1)
+
+    def test_candidate_older_than_ledger_blocks_even_with_empty_live(self):
+        self._product(version="v2", proc="2026-12-13 09:00 PM EST")
+        self._seed_ledger()
+        self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        self._serve(b"")
+        self.assertEqual(self._guard(), 1)
+
+    def test_candidate_newer_than_ledger_passes(self):
+        self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        self._seed_ledger()
+        self._product(version="v2", proc="2026-12-13 09:00 PM EST")
+        self._serve(b"")
+        self.assertEqual(self._guard(), 0)
+
+    def test_missing_candidate_metadata_blocks(self):
+        self._product(); self._seed_ledger()
+        (self.site / self.PRODUCT / "metadata.json").unlink()
+        self._serve(b"")
+        self.assertEqual(self._guard(), 1)
+
+    def test_recovery_then_normal_publish(self):
+        self._product(); self._seed_ledger()
+        before = self.ledger.read_bytes()
+        # repository-only recovery deploys the site; the ledger is unchanged
+        self.assertEqual(
+            verify_site_integrity.check_site(self.site, None, self.root), [])
+        self._serve(json.dumps(dict(META, source_version="v1")).encode())
+        self.assertEqual(self._guard(), 0)
+        self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_repeated_ledger_updates_are_stable(self):
+        self._product()
+        self.assertEqual(publish_ledger.main(
+            ["--site", str(self.site), "--ledger", str(self.ledger)]), 0)
+        first = publish_ledger.load(self.ledger)
+        self.assertEqual(publish_ledger.main(
+            ["--site", str(self.site), "--ledger", str(self.ledger)]), 0)
+        self.assertEqual(first["products"], publish_ledger.load(self.ledger)["products"])
+
+    def test_interrupted_ledger_write_preserves_old_file(self):
+        self._product(); self._seed_ledger()
+        before = self.ledger.read_bytes()
+        original = publish_ledger.os.replace
+        publish_ledger.os.replace = lambda *a, **k: (_ for _ in ()).throw(OSError("boom"))
+        try:
+            with self.assertRaises(OSError):
+                publish_ledger.write_atomic(self.ledger, {"schema": 1, "products": {}})
+        finally:
+            publish_ledger.os.replace = original
+        self.assertEqual(self.ledger.read_bytes(), before)
+        self.assertEqual(list(self.root.glob("*.tmp-part")), [])
+
+    def test_ledger_cli_blocks_regression_and_does_not_write(self):
+        self._product(version="v2", proc="2026-12-13 09:00 PM EST")
+        self._seed_ledger()
+        before = self.ledger.read_bytes()
+        self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        self.assertEqual(publish_ledger.main(
+            ["--site", str(self.site), "--ledger", str(self.ledger)]), 1)
+        self.assertEqual(self.ledger.read_bytes(), before)
+
+    def test_all_products_mode_checks_non_fast_entry(self):
+        self._product()
+        other = self.site / "water_temperature"
+        other.mkdir()
+        meta = dict(META, product="water_temperature",
+                    source_version="v2",
+                    processing_time_utc="2026-12-13 09:00 PM EST")
+        (other / "metadata.json").write_text(json.dumps(meta))
+        (other / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (other / "legend.png").write_bytes(make_png())
+        self._seed_ledger()
+        meta["source_version"] = "v1"
+        meta["processing_time_utc"] = "2026-12-13 07:00 PM EST"
+        (other / "metadata.json").write_text(json.dumps(meta))
+        self._serve(b"")
+        old = sys.argv
+        sys.argv = ["publish_guard.py", "--base", self.base, "--site",
+                    str(self.site), "--ledger", str(self.ledger),
+                    "--all-products"]
+        try:
+            self.assertEqual(publish_guard.main(), 1)
+        finally:
+            sys.argv = old
+
+
 class WorkflowSafetyTests(unittest.TestCase):
     def read(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
@@ -337,6 +689,22 @@ class WorkflowSafetyTests(unittest.TestCase):
         gate = text.index("Verify complete site integrity")
         self.assertLess(gate, text.index("git add site"))
         self.assertLess(gate, text.index("git push origin"))
+
+    def test_ledger_update_follows_integrity_gate_and_precedes_commit(self):
+        text = self.read("update_environment.yml")
+        gate = text.index("Verify complete site integrity")
+        ledger = text.index("Check and update publish ledger")
+        self.assertLess(gate, ledger)
+        self.assertLess(ledger, text.index("git add site"))
+        self.assertLess(ledger, text.index("git push origin"))
+
+    def test_deployment_identity_is_recorded(self):
+        text = self.read("update_environment.yml")
+        self.assertLess(text.index("git push origin"),
+                        text.index("Record accepted repository revision"))
+        self.assertLess(text.index("Record accepted repository revision"),
+                        text.index("Record Pages deployment result"))
+        self.assertIn("steps.deployment.outputs.page_url", text)
 
     def test_every_publishing_workflow_uses_shared_lock(self):
         for name in ("update_environment.yml", "update_fast_live.yml",
