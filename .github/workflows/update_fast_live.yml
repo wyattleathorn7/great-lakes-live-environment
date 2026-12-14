@@ -223,10 +223,60 @@ jobs:
           echo "AIS dispatch HTTP $code"
           [ "$code" = "204" ] || echo "::warning::AIS chain dispatch returned $code (expected 204)"
 
+  persist:
+    # Single serialization point: validated builder outputs are committed to
+    # main before any Pages deployment can be recorded as successful.
+    needs: [precipitation_na, cloud_cover_na, full_refresh_gate]
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && needs.full_refresh_gate.outputs.active != 'true' && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Download precipitation artifact
+        if: needs.precipitation_na.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site-precipitation_na
+          path: artifacts/site-precipitation_na
+      - name: Download cloud artifact
+        if: needs.cloud_cover_na.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site-cloud_cover_na
+          path: artifacts/site-cloud_cover_na
+      - name: Persist generated outputs to main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          args=()
+          [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
+          [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
+          python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
+            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}"
+      - name: Synchronize pages-recovery to persisted main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/sync_pages_recovery.py \
+            --remote origin --target-ref refs/heads/main \
+            --sync-ref refs/heads/pages-recovery \
+            --ancestry api --update api \
+            --repo "${{ github.repository }}"
+
   precipitation_publish:
     # Publish precipitation as soon as its own builder finishes, unless a
     # full-site refresh needs the shared Pages lock.
-    needs: [precipitation_na, full_refresh_gate]
+    needs: [persist, precipitation_na, full_refresh_gate]
     if: ${{ github.ref == 'refs/heads/pages-recovery' && (needs.full_refresh_gate.outputs.active != 'true') }}
     concurrency:
       group: pages-publish
@@ -349,7 +399,7 @@ jobs:
     # Cloud publication is independent of precipitation and runs only when
     # the cloud cadence job actually launched a cloud build, unless a full-site
     # refresh needs the shared Pages lock.
-    needs: [cloud_cover_na, full_refresh_gate]
+    needs: [persist, cloud_cover_na, full_refresh_gate]
     if: ${{ github.ref == 'refs/heads/pages-recovery' && (needs.full_refresh_gate.outputs.active != 'true') }}
     concurrency:
       group: pages-publish
