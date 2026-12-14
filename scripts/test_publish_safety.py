@@ -3639,6 +3639,7 @@ class FastOutputPersistenceTests(unittest.TestCase):
         self.assertIn("group: pages-publish", persist)
         self.assertIn("contents: write", persist)
         self.assertIn("persist_fast_outputs.py", persist)
+        self.assertLess(persist.index('pillow'), persist.index("persist_fast_outputs.py"))
         self.assertIn("--push", persist)
         self.assertIn("sync_pages_recovery.py", persist)
         self.assertIn("--update api", persist)
