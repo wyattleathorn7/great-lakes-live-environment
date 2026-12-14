@@ -46,6 +46,7 @@ jobs:
   # waiting full-site publish. Keep fast builds running, but defer only their
   # Pages uploads whenever a full environment workflow is queued or running.
   full_refresh_gate:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -80,6 +81,7 @@ jobs:
           fi
 
   precipitation_na:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
     # Independent product queue: the sub-5-minute precipitation builder
     # must not wait behind the slower global cloud mosaic.
     concurrency:
@@ -127,6 +129,7 @@ jobs:
           if-no-files-found: warn
 
   cloud_cadence:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
     # Evaluate the 20-minute cadence in a tiny independent job. The result is
     # consumed by cloud_cover_na's job-level if, before cloud concurrency is
     # acquired. Precipitation has no dependency on this check.
@@ -154,7 +157,7 @@ jobs:
     # 5-minute dispatches must skip immediately so they never queue behind
     # a slow mosaic or delay the independent precipitation publisher.
     needs: [cloud_cadence]
-    if: ${{ inputs.force_cloud || needs.cloud_cadence.outputs.run == 'true' }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.force_cloud || needs.cloud_cadence.outputs.run == 'true') }}
     concurrency:
       group: fast-cloud-cover-na
       cancel-in-progress: false
@@ -197,6 +200,7 @@ jobs:
           if-no-files-found: warn
 
   notify-ais:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
     # Chain the AIS repo into the 5-minute cadence: cron-job.org fires this
     # workflow every 5 min; this forwards a repository_dispatch so
     # great-lakes-live-tracking-8-31-26 rebuilds on the same timer (its own
@@ -223,7 +227,7 @@ jobs:
     # Publish precipitation as soon as its own builder finishes, unless a
     # full-site refresh needs the shared Pages lock.
     needs: [precipitation_na, full_refresh_gate]
-    if: needs.full_refresh_gate.outputs.active != 'true'
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (needs.full_refresh_gate.outputs.active != 'true') }}
     concurrency:
       group: pages-publish
       cancel-in-progress: false
@@ -346,7 +350,7 @@ jobs:
     # the cloud cadence job actually launched a cloud build, unless a full-site
     # refresh needs the shared Pages lock.
     needs: [cloud_cover_na, full_refresh_gate]
-    if: needs.full_refresh_gate.outputs.active != 'true'
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (needs.full_refresh_gate.outputs.active != 'true') }}
     concurrency:
       group: pages-publish
       cancel-in-progress: false
@@ -463,3 +467,32 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
         run: bash scripts/deploy_state_finish.sh failed
+
+  forward:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: dispatch-forward-update-fast-live
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Forward dispatch to pages-recovery
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORWARD_VALUE: ${{ inputs.force_cloud }}
+        run: |
+          python scripts/forward_dispatch.py \
+            --repo "${{ github.repository }}" \
+            --workflow update_fast_live.yml \
+            --source-ref "${{ github.ref }}" \
+            --target-ref refs/heads/pages-recovery \
+            --input "force_cloud=$FORWARD_VALUE" \
+            --expected-input force_cloud

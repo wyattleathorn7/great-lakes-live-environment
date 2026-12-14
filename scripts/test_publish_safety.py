@@ -35,6 +35,7 @@ import gradient_retention  # noqa: E402
 import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
+import forward_dispatch  # noqa: E402
 import publish_ledger  # noqa: E402
 import sync_pages_recovery  # noqa: E402
 import remote_content  # noqa: E402
@@ -104,6 +105,17 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        self.server.post_bodies.append(self.rfile.read(length).decode())
+        status, body, ctype = self._route()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
     def do_PATCH(self):
         length = int(self.headers.get("Content-Length", 0))
         self.server.patch_bodies.append(self.rfile.read(length).decode())
@@ -130,6 +142,7 @@ class _ServerTestCase(unittest.TestCase):
         cls.server.hits = {}
         cls.server.ranges = {}
         cls.server.patch_bodies = []
+        cls.server.post_bodies = []
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
@@ -144,6 +157,7 @@ class _ServerTestCase(unittest.TestCase):
         self.server.hits = {}
         self.server.ranges = {}
         self.server.patch_bodies = []
+        self.server.post_bodies = []
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -3244,6 +3258,151 @@ class PublisherSourceRefTests(unittest.TestCase):
             "cleanup_artifacts.yml", "deploy_pages_only.yml",
             "update_environment.yml", "update_fast_live.yml",
             "validate_pipeline.yml", "sync-pages-recovery.yml"})
+
+
+class DispatchForwardingTests(_ServerTestCase):
+    def setUp(self):
+        super().setUp()
+        self.logs = []
+        self.server.routes["/repos/o/r/git/ref/heads/main"] = (
+            200, json.dumps({"object": {"sha": "aaa"}}).encode(), "application/json")
+        self.server.routes["/repos/o/r/git/ref/heads/pages-recovery"] = (
+            200, json.dumps({"object": {"sha": "aaa"}}).encode(), "application/json")
+        for workflow in ("update_environment.yml", "update_fast_live.yml"):
+            self.server.routes[
+                f"/repos/o/r/actions/workflows/{workflow}/dispatches"] = (
+                204, b"", "application/json")
+
+    def _forward(self, *, source="refs/heads/main",
+                 workflow="update_environment.yml", inputs=None,
+                 target="refs/heads/pages-recovery"):
+        return forward_dispatch.forward(
+            api_url=self.base, repo="o/r", workflow=workflow,
+            source_ref=source, target_ref=target,
+            inputs=inputs if inputs is not None else {"product": "halfhourly"},
+            token="secret-token", log=self.logs.append, sleep=lambda _s: None)
+
+    def test_main_dispatch_forwards_to_pages_recovery(self):
+        self.assertEqual(self._forward(), 204)
+        self.assertEqual(json.loads(self.server.post_bodies[-1]),
+                         {"ref": "pages-recovery",
+                          "inputs": {"product": "halfhourly"}})
+
+    def test_pages_recovery_does_not_forward_recursively(self):
+        with self.assertRaises(forward_dispatch.ForwardError):
+            self._forward(source="refs/heads/pages-recovery")
+        self.assertEqual(self.server.post_bodies, [])
+
+    def test_unexpected_ref_is_refused(self):
+        with self.assertRaises(forward_dispatch.ForwardError):
+            self._forward(source="refs/heads/feature")
+        self.assertEqual(self.server.post_bodies, [])
+
+    def test_sha_mismatch_refuses_forwarding(self):
+        self.server.routes["/repos/o/r/git/ref/heads/pages-recovery"] = (
+            200, json.dumps({"object": {"sha": "bbb"}}).encode(), "application/json")
+        with self.assertRaises(forward_dispatch.ForwardError):
+            self._forward()
+        self.assertEqual(self.server.post_bodies, [])
+
+    def test_inputs_are_preserved_exactly(self):
+        self._forward(workflow="update_fast_live.yml",
+                      inputs={"force_cloud": "false"})
+        self.assertEqual(
+            json.loads(self.server.post_bodies[-1])["inputs"],
+            {"force_cloud": "false"})
+        self._forward(inputs={"product": "wave_height"})
+        self.assertEqual(
+            json.loads(self.server.post_bodies[-1])["inputs"],
+            {"product": "wave_height"})
+
+    def test_api_rejection_fails_closed(self):
+        self.server.routes[
+            "/repos/o/r/actions/workflows/update_environment.yml/dispatches"] = (
+            422, b'{"message": "bad"}', "application/json")
+        with self.assertRaises(forward_dispatch.ForwardError):
+            self._forward()
+
+    def test_malformed_and_unexpected_inputs_are_rejected(self):
+        for pairs, expected in ((["novalue"], set()),
+                                (["other=1"], {"product"}),
+                                (["product=a", "product=b"], {"product"})):
+            with self.assertRaises(forward_dispatch.ForwardError):
+                forward_dispatch.parse_inputs(pairs, expected)
+
+    def test_token_is_never_logged(self):
+        self._forward()
+        text = "\n".join(self.logs)
+        self.assertNotIn("secret-token", text)
+        self.assertIn("product", text)
+        self.assertIn("forwarded", text)
+
+    def test_missing_token_fails_cli(self):
+        self.assertEqual(forward_dispatch.main([
+            "--repo", "o/r", "--workflow", "update_environment.yml",
+            "--source-ref", "refs/heads/main",
+            "--token-env", "ABSENT_TOKEN_XYZ"]), 1)
+
+
+class DispatchForwardingWorkflowTests(unittest.TestCase):
+    WORKFLOWS = {"update_environment.yml": "product",
+                 "update_fast_live.yml": "force_cloud"}
+
+    @staticmethod
+    def jobs(text):
+        lines = text.splitlines()
+        start = next(i for i, line in enumerate(lines) if line == "jobs:")
+        blocks, current = {}, None
+        for line in lines[start + 1:]:
+            match = re.match(r"^  ([A-Za-z0-9_-]+):$", line)
+            if match:
+                current = match.group(1)
+                blocks[current] = []
+            elif current:
+                blocks[current].append(line)
+        return {name: "\n".join(body) for name, body in blocks.items()}
+
+    def _text(self, name):
+        return (REPO / ".github" / "workflows" / name).read_text()
+
+    def test_forward_job_is_main_only_and_narrow(self):
+        for name, input_name in self.WORKFLOWS.items():
+            forward = self.jobs(self._text(name))["forward"]
+            self.assertIn("if: ${{ github.ref == 'refs/heads/main' }}", forward)
+            self.assertIn("actions: write", forward)
+            self.assertIn(f"--workflow {name}", forward)
+            self.assertIn(f'--input "{input_name}=$FORWARD_VALUE"', forward)
+            self.assertIn(f"--expected-input {input_name}", forward)
+            self.assertIn("GITHUB_TOKEN: ${{ github.token }}", forward)
+
+    def test_every_real_job_is_guarded_to_pages_recovery(self):
+        for name in self.WORKFLOWS:
+            jobs = self.jobs(self._text(name))
+            self.assertIn("forward", jobs)
+            for job, block in jobs.items():
+                if job == "forward":
+                    continue
+                self.assertIn("github.ref == 'refs/heads/pages-recovery'",
+                              block, f"{name}:{job}")
+
+    def test_forwarding_concurrency_is_isolated(self):
+        for name in self.WORKFLOWS:
+            forward = self.jobs(self._text(name))["forward"]
+            self.assertIn("group: dispatch-forward-", forward)
+            self.assertNotIn("pages-publish", forward)
+            self.assertIn("cancel-in-progress: false", forward)
+
+    def test_real_publisher_concurrency_unchanged(self):
+        main = self.jobs(self._text("update_environment.yml"))
+        fast = self.jobs(self._text("update_fast_live.yml"))
+        self.assertEqual(main["publish"].count("pages-publish"), 1)
+        self.assertEqual(fast["precipitation_publish"].count("pages-publish"), 1)
+        self.assertEqual(fast["cloud_publish"].count("pages-publish"), 1)
+
+    def test_workflow_level_group_is_ref_aware(self):
+        self.assertIn(
+            "group: live-environment-${{ github.ref }}-${{ inputs.product || 'all' }}",
+            self._text("update_environment.yml"))
 
 
 class WorkflowSafetyTests(unittest.TestCase):
