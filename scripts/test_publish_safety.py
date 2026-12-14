@@ -1236,6 +1236,27 @@ class DeploymentStateProtocolTests(unittest.TestCase):
                 operator="op", note="checked")
 
 
+    def test_reconcile_idempotency_respects_the_decision(self):
+        failed = deployment_state.finish(
+            self._begin(self._meta(), "1"), status="failed", run_id="1")
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                failed, decision="deployed", run_id="1",
+                revision=failed["last_deployment"]["revision"],
+                commit="commit-1", job="test",
+                manifest_sha=failed["last_deployment"]["manifest_sha256"],
+                deployment_id="d1", evidence_url="https://example/1",
+                operator="op", note="x")
+        succeeded = deployment_state.finish(
+            self._begin(self._meta(), "2"), status="success", run_id="2")
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                succeeded, decision="not-deployed", run_id="2",
+                revision=succeeded["last_deployment"]["revision"],
+                commit="commit-2", job="test", manifest_sha=None,
+                operator="op", note="x")
+
+
 class DeploymentStateRefTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -2240,6 +2261,26 @@ class RetentionPolicyTests(_ServerTestCase):
         self.assertEqual(status, 204)
         self.assertEqual(self.server.deleted,
                          ["/repos/o/r/actions/artifacts/123"])
+
+    def test_high_water_artifact_retained_after_rollback(self):
+        state = self._state()
+        state["deployed"]["cloud_cover_na"] = self._entry(
+            "v1", 100, 100, "2026-11-01T00:00:00Z")
+        state["high_water"] = {"cloud_cover_na": self._entry(
+            "v2", 200, 200, "2026-12-10T00:00:00Z")}
+        record = self._classify(
+            self._artifact(22, run=200, head="h200"), state,
+            now=dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc))
+        self.assertEqual(record["status"], "high_water")
+        self.assertFalse(record["eligible"])
+
+    def test_gamefish_hyphen_name_resolves_to_underscore_family(self):
+        state = {"deployed": {"gamefish_walleye": self._entry(
+            "v", 10, 10, "2026-12-01T00:00:00Z")}, "history": []}
+        record = self._classify(
+            {"id": 1, "name": "site-gamefish-walleye", "size": 1,
+             "created": "", "run_id": 10, "head_sha": "h"}, state)
+        self.assertEqual(record["status"], "current")
 
     def test_cleanup_workflow_is_locked_and_dry_run_by_default(self):
         text = (REPO / ".github" / "workflows" /

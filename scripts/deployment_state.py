@@ -358,10 +358,13 @@ def reconcile(state, *, decision, run_id, revision, commit, job, manifest_sha,
     pending = state.get("pending")
     if not pending:
         last = state.get("last_deployment") or {}
-        if (decision in ("deployed", "not-deployed")
+        if (decision == "deployed" and last.get("status") == "success"
                 and str(run_id) == str(last.get("run_id"))
                 and manifest_sha == last.get("manifest_sha256")):
-            return state  # idempotent retry of an already recorded decision
+            return state  # idempotent retry of an already recorded success
+        if (decision == "not-deployed" and last.get("status") == "failed"
+                and str(run_id) == str(last.get("run_id"))):
+            return state  # idempotent retry of an already recorded failure
         raise ValueError("no pending deployment to reconcile")
     if str(run_id) != pending.get("run_id"):
         raise ValueError("run id does not match the pending intent")

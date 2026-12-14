@@ -147,11 +147,16 @@ def build_index(state):
 
     def bucket(gradient):
         return index.setdefault(gradient, {
-            "current_runs": set(), "pending_runs": set(), "success": []})
+            "current_runs": set(), "high_water_runs": set(),
+            "pending_runs": set(), "success": []})
 
     for directory, entry in (state.get("deployed") or {}).items():
         if entry.get("run_id"):
             bucket(root_gradient(directory))["current_runs"].add(str(entry["run_id"]))
+    for directory, entry in (state.get("high_water") or {}).items():
+        if entry.get("run_id"):
+            bucket(root_gradient(directory))["high_water_runs"].add(
+                str(entry["run_id"]))
     pending = state.get("pending")
     if pending:
         for directory in (pending.get("products") or {}):
@@ -191,6 +196,19 @@ def build_index(state):
     return index
 
 
+def _index_key(gradient, index):
+    """Resolve a published family name to the authoritative index key.
+
+    Exact match wins.  Hyphenated artifact names (site-gamefish-walleye) may
+    map to underscore product directories (gamefish_walleye) only when the
+    alias exists exactly once; anything else stays unknown and retained.
+    """
+    if gradient in index:
+        return gradient
+    alias = gradient.replace("-", "_")
+    return alias if alias in index else None
+
+
 def classify(artifact, index, now):
     name = str(artifact.get("name") or "")
     kind = artifact_kind(name)
@@ -211,7 +229,7 @@ def classify(artifact, index, now):
         return result
     gradient = gradient_of(name)
     result["gradient"] = gradient
-    info = index.get(gradient)
+    info = index.get(_index_key(gradient, index)) if gradient else None
     run = str(artifact.get("run_id") or "")
     if not info:
         result.update(status="unknown",
@@ -219,6 +237,10 @@ def classify(artifact, index, now):
         return result
     if run and run in info["current_runs"]:
         result.update(status="current", reason="current deployed snapshot")
+        return result
+    if run and run in info["high_water_runs"]:
+        result.update(status="high_water",
+                      reason="historical high-water snapshot retained")
         return result
     if run and run in info["pending_runs"]:
         result.update(status="pending", reason="pending/ambiguous deployment")
