@@ -3608,7 +3608,7 @@ class FastOutputPersistenceTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(other), "add", "."], check=True)
         subprocess.run(["git", "-C", str(other), "commit", "-qm", "concurrent"],
                        check=True)
-        subprocess.run(["git", "-C", str(other), "push", "-q", "origin", "main"],
+        subprocess.run(["git", "-C", str(other), "push", "-q", "origin", "HEAD:main"],
                        check=True)
         planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
         with self.assertRaises(persist_fast_outputs.PersistError):
