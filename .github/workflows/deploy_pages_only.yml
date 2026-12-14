@@ -1,0 +1,64 @@
+name: Deploy verified repository site (Pages only)
+
+# Repository-only recovery path. It checks out an explicitly selected
+# commit or branch, verifies the complete site tree from that checkout and
+# deploys it to Pages. It never downloads content from the live Pages site,
+# never runs the data-generation pipeline and never commits or pushes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Known-good commit SHA or branch to deploy"
+        required: true
+        default: "main"
+        type: string
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Same lock as every other Pages publisher, so a recovery deploy cannot race
+# the fast lane or the full environment publisher.
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install validation dependencies
+        run: pip install "pillow>=10.1"
+      - name: Record selected revision
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          test -n "$TARGET_REF"
+          echo "requested: $TARGET_REF"
+          git rev-parse --verify HEAD
+          git log -1 --format='%H %cI %s'
+      - name: Verify complete site integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site site \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v5

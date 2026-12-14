@@ -1077,10 +1077,14 @@ jobs:
         run: |
           python scripts/publish_guard.py \
             --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
-            --site site \
-            --sync-live-fast
+            --site site
       - name: Validate outputs
         run: python scripts/validate_outputs.py
+      - name: Verify complete site integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site site \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Offline self-tests
         run: python scripts/selftest.py
       - name: Commit updated layers locally

@@ -32,6 +32,8 @@ import time
 import urllib.error
 import urllib.request
 
+from remote_content import validate_json_bytes
+
 UA = {"User-Agent": "great-lakes-live-environment publish-guard/1"}
 
 # Dir families the fast-refresh lane owns (cloud + precipitation, all
@@ -134,8 +136,11 @@ def _request_bytes(url, timeout):
 
 
 def _fetch_json(url, timeout=30):
+    """Fetch JSON without ever trusting an empty or non-JSON 200 response."""
     body = _request_bytes(url, timeout)
-    return None if body is None else json.loads(body.decode("utf-8"))
+    if body is None:
+        return None
+    return validate_json_bytes(body, what=url, require_object=True)
 
 
 def _fetch_bytes(url, timeout=60):
@@ -153,92 +158,10 @@ def main():
     p.add_argument("--product", action="append", default=None,
                    help="product directory under site/ (repeatable; "
                         "defaults to the fast-refresh families)")
-    p.add_argument("--sync-live-fast", action="store_true",
-                   help="preserve newer live cloud/precipitation assets before publishing")
     a = p.parse_args()
     products = a.product or FAST_FAMILIES
 
     base = a.base.rstrip("/") + "/"
-    if a.sync_live_fast:
-        import os
-        # Restore complete newer fast-lane families before the full-site
-        # publisher commits and deploys its candidate.
-        families = {
-            "cloud_cover_na": ("cloud_cover_na_basin", "cloud_cover_na_continental",
-                               "cloud_cover_na_global", "North_America_Live_Cloud_Cover.kml"),
-            "precipitation_na": ("precipitation_na_basin", "precipitation_na_continental",
-                                 "precipitation_na_global", "North_America_Live_Precipitation.kml"),
-        }
-        for root, members in families.items():
-            candidate_path = os.path.join(a.site, root, "metadata.json")
-            try:
-                with open(candidate_path) as f:
-                    candidate = json.load(f)
-            except (OSError, ValueError):
-                candidate = {}
-            live = _fetch_json(f"{base}{root}/metadata.json")
-            if not live:
-                continue
-            live_ts, candidate_ts = _ts(live), _ts(candidate)
-            same = (live.get("source_version") and
-                    live.get("source_version") == candidate.get("source_version"))
-            if same or (live_ts is not None and candidate_ts is not None
-                        and live_ts <= candidate_ts):
-                continue
-            if live_ts is None:
-                raise RuntimeError(f"[{root}] cannot determine live timestamp; refusing unsafe publish")
-            directories = (root,) + members[:3]
-            for directory in directories:
-                local = os.path.join(a.site, directory)
-                os.makedirs(local, exist_ok=True)
-                for filename in _sync_files_for_directory(root, directory):
-                    try:
-                        data = _fetch_bytes(f"{base}{directory}/{filename}")
-                    except Exception as e:
-                        if filename != "provenance.png":
-                            raise
-                        # This diagnostic is not used by the raster, legend,
-                        # KML, or freshness checks. Its source attribution is
-                        # retained in metadata.json; never let an unavailable
-                        # optional PNG strand the environmental publication.
-                        print(f"[{directory}] optional provenance diagnostic "
-                              f"unavailable ({type(e).__name__}: {e}); "
-                              "structured provenance remains in metadata.",
-                              flush=True)
-                        data = None
-                    target = os.path.join(local, filename)
-                    if data is None:
-                        if filename in ("metadata.json", "current.png"):
-                            raise RuntimeError(f"[{directory}] missing required live file {filename}")
-                        if os.path.exists(target):
-                            # Do not publish an old diagnostic beside a newer
-                            # raster when the matching live image is unavailable.
-                            os.remove(target)
-                    else:
-                        tmp = target + ".sync-part"
-                        with open(tmp, "wb") as f:
-                            f.write(data)
-                        os.replace(tmp, target)
-                print(f"[{directory}] restored newest live fast-lane files.")
-            kml_name = members[3]
-            for subdir in ("kml", "kml/live"):
-                data = _fetch_bytes(f"{base}{subdir}/{kml_name}")
-                if data is None:
-                    raise RuntimeError(f"[{root}] missing live KML {subdir}/{kml_name}")
-                target = os.path.join(a.site, subdir, kml_name)
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                tmp = target + ".sync-part"
-                with open(tmp, "wb") as f:
-                    f.write(data)
-                os.replace(tmp, target)
-            entry = _fetch_bytes(f"{base}kml/{kml_name}")
-            if entry is None:
-                raise RuntimeError(f"[{root}] missing canonical live KML {kml_name}")
-            os.makedirs("kml", exist_ok=True)
-            with open(os.path.join("kml", kml_name), "wb") as f:
-                f.write(entry)
-            print(f"[{root}] newer Pages version ({live_ts:%Y-%m-%d %H:%M} UTC) preserved.")
-
     stale = []
     unverifiable = []
     for product in products:
