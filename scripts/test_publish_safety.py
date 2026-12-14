@@ -36,6 +36,7 @@ import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
 import forward_dispatch  # noqa: E402
+import persist_fast_outputs  # noqa: E402
 import publish_ledger  # noqa: E402
 import sync_pages_recovery  # noqa: E402
 import remote_content  # noqa: E402
@@ -2955,7 +2956,10 @@ class WorkflowArtifactIdentityEnvTests(unittest.TestCase):
 
     def test_checker_detects_missing_token(self):
         text = (REPO / ".github" / "workflows" / "update_fast_live.yml").read_text()
-        self.assertTrue(self.violations(text.replace(self.TOKEN, "", 1)))
+        identity = next(block for block in self.blocks(text)
+                        if "deploy_state_artifact.sh" in block)
+        self.assertTrue(self.violations(
+            text.replace(identity, identity.replace(self.TOKEN, "", 1), 1)))
 
     def test_checker_detects_missing_repository(self):
         text = (REPO / ".github" / "workflows" / "update_environment.yml").read_text()
@@ -3342,7 +3346,7 @@ class PublisherSourceRefTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", main, re.M)), 1)
         self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", fast, re.M)), 2)
         self.assertEqual(main.count("group: pages-publish"), 1)
-        self.assertEqual(fast.count("group: pages-publish"), 2)
+        self.assertEqual(fast.count("group: pages-publish"), 3)  # persist + 2 publish
         self.assertEqual(main.count("deploy-pages@"), 1)
         self.assertEqual(fast.count("deploy-pages@"), 2)
 
@@ -3504,6 +3508,148 @@ class DispatchForwardingWorkflowTests(unittest.TestCase):
             self._text("update_environment.yml"))
 
 
+class FastOutputPersistenceTests(unittest.TestCase):
+    PRODUCT = "precipitation_na"
+    KML = "North_America_Live_Precipitation.kml"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self._count = 0
+
+    def _artifact(self, product=PRODUCT, omit=None, extra=None):
+        self._count += 1
+        root = self.root / f"artifact{self._count}" / product
+        files = {}
+        png = make_png(size=(1800, 1175))
+        meta = json.dumps(dict(META, product=product, legend_size=[8, 8])).encode()
+        for suffix in ("", "_basin", "_continental", "_global"):
+            files[f"site/{product}{suffix}/current.png"] = png
+            files[f"site/{product}{suffix}/metadata.json"] = meta
+            if suffix != "_global":  # matches the real artifact: no global legend
+                files[f"site/{product}{suffix}/legend.png"] = make_png()
+        for base in ("site/kml", "site/kml/live", "kml"):
+            files[f"{base}/{self.KML}"] = VALID_KML
+        files[f"output/state/{product}.json"] = b'{"ok": 1}'
+        if omit:
+            files.pop(omit)
+        files.update(extra or {})
+        for rel, data in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return root
+
+    def _repo(self):
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+        work = self.root / "work"
+        subprocess.run(["git", "init", "-q", str(work)], check=True)
+        for key, value in (("user.name", "t"), ("user.email", "t@t")):
+            subprocess.run(["git", "-C", str(work), "config", key, value], check=True)
+        (work / "README.md").write_text("x")
+        subprocess.run(["git", "-C", str(work), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(work), "commit", "-qm", "seed"], check=True)
+        subprocess.run(["git", "-C", str(work), "branch", "-M", "main"], check=True)
+        subprocess.run(["git", "-C", str(work), "remote", "add", "origin",
+                        str(origin)], check=True)
+        subprocess.run(["git", "-C", str(work), "push", "-qu", "origin", "main"],
+                       check=True)
+        return origin, work
+
+    def test_exact_generated_paths_planned(self):
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        self.assertEqual(len(planned), 15)
+        self.assertIn(f"site/{self.PRODUCT}_global/metadata.json", planned)
+        self.assertIn(f"output/state/{self.PRODUCT}.json", planned)
+        self.assertIn(f"kml/{self.KML}", planned)
+
+    def test_all_eight_precipitation_records_covered(self):
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        for suffix in ("", "_basin", "_continental", "_global"):
+            for name in ("current.png", "metadata.json"):
+                self.assertIn(f"site/{self.PRODUCT}{suffix}/{name}", planned)
+
+    def test_unexpected_path_is_rejected(self):
+        artifact = self._artifact(extra={"site/evil.sh": b"#!/bin/sh"})
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.plan({self.PRODUCT: artifact})
+
+    def test_missing_output_prevents_persistence(self):
+        artifact = self._artifact(omit=f"site/{self.PRODUCT}_global/current.png")
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.plan({self.PRODUCT: artifact})
+
+    def test_invalid_content_prevents_persistence(self):
+        artifact = self._artifact()
+        (artifact / f"site/{self.PRODUCT}/metadata.json").write_bytes(b'{"broken"')
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.plan({self.PRODUCT: artifact})
+
+    def test_only_successful_builder_outputs_are_planned(self):
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        self.assertFalse(any(path.startswith("site/cloud_cover_na") for path in planned))
+
+    def test_unrelated_dirty_file_refuses(self):
+        _, work = self._repo()
+        (work / "README.md").write_text("dirty")
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.apply_plan(work, planned, "msg", push=False)
+
+    def test_concurrent_main_advance_fails_closed(self):
+        origin, work = self._repo()
+        other = self.root / "other"
+        subprocess.run(["git", "clone", "-q", str(origin), str(other)], check=True)
+        for key, value in (("user.name", "o"), ("user.email", "o@o")):
+            subprocess.run(["git", "-C", str(other), "config", key, value], check=True)
+        (other / "CONFLICT.txt").write_text("concurrent")
+        subprocess.run(["git", "-C", str(other), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(other), "commit", "-qm", "concurrent"],
+                       check=True)
+        subprocess.run(["git", "-C", str(other), "push", "-q", "origin", "main"],
+                       check=True)
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.apply_plan(work, planned, "msg", push=True)
+
+    def test_persistence_commit_contains_only_generated_paths(self):
+        _, work = self._repo()
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        commit = persist_fast_outputs.apply_plan(work, planned, "msg", push=False)
+        changed = subprocess.run(
+            ["git", "-C", str(work), "show", "--name-only", "--pretty=format:", commit],
+            capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(set(changed), set(planned))
+
+    def test_no_force_path_exists(self):
+        text = (REPO / "scripts" / "persist_fast_outputs.py").read_text()
+        for forbidden in ("--force", "push --delete", "reset --hard", "update-ref"):
+            self.assertNotIn(forbidden, text)
+        self.assertIn('"HEAD:main"', text)
+
+    def test_workflow_persists_before_publishing(self):
+        text = (REPO / ".github" / "workflows" /
+                "update_fast_live.yml").read_text()
+        self.assertEqual(text.count("\n  persist:\n"), 1)
+        persist = text[text.index("\n  persist:\n"):text.index("\n  precipitation_publish:\n")]
+        self.assertIn("group: pages-publish", persist)
+        self.assertIn("contents: write", persist)
+        self.assertIn("persist_fast_outputs.py", persist)
+        self.assertIn("--push", persist)
+        self.assertIn("sync_pages_recovery.py", persist)
+        self.assertIn("--update api", persist)
+        self.assertIn("github.ref == 'refs/heads/pages-recovery'", persist)
+        for job in ("precipitation_publish", "cloud_publish"):
+            start = text.index(f"\n  {job}:")
+            self.assertIn("needs: [persist,", text[start:start + 600])
+
+    def test_sync_uses_force_false(self):
+        text = (REPO / "scripts" / "sync_pages_recovery.py").read_text()
+        self.assertIn('"force": False', text)
+
+
 class WorkflowSafetyTests(unittest.TestCase):
     def read(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
@@ -3588,8 +3734,9 @@ class WorkflowSafetyTests(unittest.TestCase):
 
     def test_only_publish_jobs_get_write_permission(self):
         text = self.read("update_fast_live.yml")
-        self.assertEqual(text.count("contents: write"), 2)
-        self.assertIn("contents: read", text)  # builders stay read-only
+        # persist + the two publish jobs; builders stay read-only.
+        self.assertEqual(text.count("contents: write"), 3)
+        self.assertIn("contents: read", text)
 
     def test_state_ref_push_is_compare_and_swap(self):
         text = (REPO / "scripts" / "deployment_state_ref.py").read_text()
@@ -3688,7 +3835,7 @@ class WorkflowSafetyTests(unittest.TestCase):
                 position = record + 1
 
     def test_publish_jobs_request_actions_read(self):
-        self.assertEqual(self.read("update_fast_live.yml").count("actions: read"), 3)
+        self.assertEqual(self.read("update_fast_live.yml").count("actions: read"), 4)
         self.assertEqual(self.read("update_environment.yml").count("actions: read"), 1)
         self.assertEqual(self.read("deploy_pages_only.yml").count("actions: read"), 1)
 
