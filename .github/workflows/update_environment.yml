@@ -1149,6 +1149,7 @@ jobs:
         env:
           STATE_DIR: ${{ runner.temp }}/deployment-state
           RUN_ID: ${{ github.run_id }}
+          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
         run: bash scripts/deploy_state_finish.sh failed
       - name: Record Pages deployment result
         if: success()

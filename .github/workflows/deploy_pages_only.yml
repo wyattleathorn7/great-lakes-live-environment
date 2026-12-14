@@ -65,11 +65,13 @@ jobs:
         run: pip install "pillow>=10.1"
       - name: Record selected revision
         id: target
+        env:
+          TARGET_REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           commit="$(git -C target rev-parse --verify HEAD)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "requested: ${{ inputs.ref }}"
+          echo "requested: $TARGET_REF"
           git -C target log -1 --format='%H %cI %s'
       - name: Verify complete site integrity
         run: |
@@ -110,4 +112,5 @@ jobs:
         env:
           STATE_DIR: ${{ runner.temp }}/deployment-state
           RUN_ID: ${{ github.run_id }}
+          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
         run: bash scripts/deploy_state_finish.sh failed

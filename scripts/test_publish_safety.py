@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import json
 import os
 import subprocess
@@ -954,23 +955,37 @@ class DeploymentStateProtocolTests(unittest.TestCase):
         pending = state["pending"]["manifest_sha256"]
         wrong = deployment_state.manifest(self._candidate(
             self._meta(version="v2", proc="2026-12-13 08:00 PM EST")))
+        pending_rec = state["pending"]
+        common = dict(run_id="1", revision=pending_rec["revision"],
+                      commit=pending_rec["commit"], job=pending_rec["job"])
         with self.assertRaises(ValueError):
             deployment_state.reconcile(
                 deployment_state.load(self.state), decision="deployed",
-                run_id="1", manifest_sha=wrong, operator="op", note="checked")
+                manifest_sha=wrong, deployment_id="d1",
+                evidence_url="https://example/1", operator="op",
+                note="checked", **common)
+        with self.assertRaises(ValueError):
+            deployment_state.reconcile(
+                deployment_state.load(self.state), decision="deployed",
+                manifest_sha=pending, operator="op", note="no evidence",
+                **common)
         reconciled = deployment_state.reconcile(
             deployment_state.load(self.state), decision="deployed",
-            run_id="1", manifest_sha=pending, operator="op",
-            note="deployment record 123 success")
+            manifest_sha=pending, deployment_id="d1",
+            evidence_url="https://example/1", operator="op",
+            note="deployment record 123 success", **common)
         self.assertEqual(reconciled["deployed"][self.PRODUCT]
                          ["source_version"], "v1")
         self.assertIsNone(reconciled["pending"])
 
     def test_reconcile_not_deployed_clears_without_advancing(self):
         deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
+        pending = deployment_state.load(self.state)["pending"]
         state = deployment_state.reconcile(
             deployment_state.load(self.state), decision="not-deployed",
-            run_id="1", manifest_sha=None, operator="op", note="deploy failed")
+            run_id="1", revision=pending["revision"],
+            commit=pending["commit"], job=pending["job"],
+            manifest_sha=None, operator="op", note="deploy failed")
         self.assertEqual(state["deployed"], {})
         self.assertIsNone(state["pending"])
 
@@ -1046,6 +1061,62 @@ class DeploymentStateProtocolTests(unittest.TestCase):
                       publish_ledger.check_entry(old, new))
 
 
+    def test_pending_manifest_matches_candidate_bytes(self):
+        state = self._begin(self._meta(), "1")
+        self.assertEqual(
+            state["pending"]["manifest_sha256"],
+            deployment_state.manifest(publish_ledger.capture(self.site)))
+
+    def test_rollback_preserves_high_water_and_blocks_unrelated_C(self):
+        self._deploy(self._meta(version="vB",
+                                proc="2026-12-13 08:00 PM EST",
+                                obs="2026-12-14 01:00 UTC"), "1")
+        state = self._begin(self._meta(), "2", allow_rollback=True,
+                            reason="recover known-good", operator="op")
+        state = deployment_state.finish(state, status="success", run_id="2")
+        self.assertEqual(state["deployed"][self.PRODUCT]["source_version"], "v1")
+        self.assertEqual(state["high_water"][self.PRODUCT]["source_version"], "vB")
+        c_meta = self._meta(version="vC",
+                            proc="2026-12-13 07:30 PM EST",
+                            obs="2026-12-14 00:30 UTC")
+        problems = deployment_state.check(state, self._candidate(c_meta))
+        self.assertTrue(any("high_water" in p for p in problems), problems)
+
+    def test_reconcile_is_idempotent(self):
+        state = self._begin(self._meta(), "1")
+        deployment_state.write_atomic(self.state, state)
+        pending = state["pending"]
+        args = dict(decision="deployed", run_id="1",
+                    revision=pending["revision"], commit=pending["commit"],
+                    job=pending["job"], manifest_sha=pending["manifest_sha256"],
+                    deployment_id="d1", evidence_url="https://example/1",
+                    operator="op", note="verified")
+        first = deployment_state.reconcile(
+            deployment_state.load(self.state), **args)
+        deployment_state.write_atomic(self.state, first)
+        second = deployment_state.reconcile(
+            deployment_state.load(self.state), **args)
+        self.assertEqual(first["deployed"], second["deployed"])
+        self.assertEqual(first["revision"], second["revision"])
+
+    def test_reconcile_requires_exact_identity(self):
+        state = self._begin(self._meta(), "1")
+        deployment_state.write_atomic(self.state, state)
+        pending = state["pending"]
+        base = dict(decision="deployed", run_id="1",
+                    revision=pending["revision"], commit=pending["commit"],
+                    job=pending["job"], manifest_sha=pending["manifest_sha256"],
+                    deployment_id="d1", evidence_url="https://example/1",
+                    operator="op", note="verified")
+        for key, value in (("revision", pending["revision"] + 1),
+                           ("commit", "other"), ("job", "other_job"),
+                           ("run_id", "999")):
+            with self.assertRaises(ValueError):
+                deployment_state.reconcile(
+                    deployment_state.load(self.state),
+                    **dict(base, **{key: value}))
+
+
 class DeploymentStateRefTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -1073,6 +1144,15 @@ class DeploymentStateRefTests(unittest.TestCase):
         self.cwd = os.getcwd()
         os.chdir(self.work)
         self.addCleanup(os.chdir, self.cwd)
+
+    def test_ref_guard_rejects_non_state_refs(self):
+        with self.assertRaises(SystemExit):
+            deployment_state_ref._checked_ref("main")
+        with self.assertRaises(SystemExit):
+            deployment_state_ref._checked_ref("refs/heads/main")
+        self.assertEqual(
+            deployment_state_ref._checked_ref("deployment-state"),
+            "deployment-state")
 
     def test_fetch_roundtrip(self):
         out, sha = self.root / "out.json", self.root / "sha"
@@ -1167,7 +1247,7 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
                  "--site", str(self.work / "site"), "--ledger", str(self.ledger)],
                 check=True, capture_output=True)
 
-    def _env(self, run_id):
+    def _env(self, run_id, extra=None):
         env = dict(os.environ)
         env.update({
             "PATH": f"{self.bin}:{env['PATH']}",
@@ -1175,12 +1255,13 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
             "RUN_ID": str(run_id),
             "JOB_NAME": "test_publish",
         })
+        env.update(extra or {})
         return env
 
-    def _run(self, script, *args, run_id, expect=0):
+    def _run(self, script, *args, run_id, expect=0, extra=None):
         result = subprocess.run(
             ["bash", f"scripts/{script}", *args], cwd=self.work,
-            env=self._env(run_id), capture_output=True, text=True)
+            env=self._env(run_id, extra), capture_output=True, text=True)
         if expect is not None:
             self.assertEqual(result.returncode, expect,
                              result.stdout + result.stderr)
@@ -1226,9 +1307,12 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
         subprocess.run(
             [sys.executable, str(REPO / "scripts" / "deployment_state.py"),
              "--state", str(state_path), "reconcile", "--decision", "deployed",
-             "--run-id", "300", "--manifest-sha",
-             pending["manifest_sha256"], "--operator", "op",
-             "--note", "verified deployment record"],
+             "--run-id", "300", "--revision", str(pending["revision"]),
+             "--commit", pending["commit"], "--job", pending["job"],
+             "--manifest-sha", pending["manifest_sha256"],
+             "--deployment-id", "deploy-300",
+             "--evidence-url", "https://example.invalid/deployments/300",
+             "--operator", "op", "--note", "verified deployment record"],
             cwd=self.work, env=self._env(300), check=True,
             capture_output=True)
         subprocess.run(
@@ -1240,15 +1324,79 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
             capture_output=True)
         self._run("deploy_state_begin.sh", run_id=302)
 
+    def test_ref_helper_refuses_to_push_corrupt_state(self):
+        bad = self.root / "bad.json"
+        bad.write_text("{corrupt")
+        result = subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "deployment_state_ref.py"),
+             "push", "--file", str(bad), "--message", "corrupt"],
+            cwd=self.work, env=self._env(0), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
     def test_corrupt_state_ref_fails_closed(self):
         self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
         bad = self.root / "bad.json"
         bad.write_text("{corrupt")
-        subprocess.run(
-            [sys.executable, str(REPO / "scripts" / "deployment_state_ref.py"),
-             "push", "--file", str(bad), "--message", "corrupt"],
-            cwd=self.work, env=self._env(0), check=True, capture_output=True)
+        blob = subprocess.run(["git", "hash-object", "-w", str(bad)],
+                              cwd=self.work, capture_output=True, text=True,
+                              check=True).stdout.strip()
+        tree = subprocess.run(["git", "mktree"],
+                              input=f"100644 blob {blob}\tdeployment_state.json\n",
+                              cwd=self.work, capture_output=True, text=True,
+                              check=True).stdout.strip()
+        env = dict(os.environ, GIT_AUTHOR_NAME="x", GIT_AUTHOR_EMAIL="x@x",
+                   GIT_COMMITTER_NAME="x", GIT_COMMITTER_EMAIL="x@x")
+        commit = subprocess.run(["git", "commit-tree", tree, "-m", "corrupt"],
+                                cwd=self.work, capture_output=True, text=True,
+                                check=True, env=env).stdout.strip()
+        subprocess.run(["git", "push", "origin",
+                        f"{commit}:refs/heads/deployment-state"],
+                       cwd=self.work, check=True, capture_output=True)
         self._run("deploy_state_begin.sh", run_id=400, expect=1)
+
+
+    def test_failed_deploy_step_keeps_pending_ambiguous(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=500)
+        self._run("deploy_state_finish.sh", "failed", run_id=500,
+                  extra={"DEPLOY_STEP_OUTCOME": "failure"})
+        state = self._state_on_ref()
+        self.assertEqual(state["pending"]["state"], "ambiguous")
+        self._write_site("vB", "2026-12-13 08:00 PM EST", "2026-12-14 01:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=501, expect=1)
+
+    def test_skipped_deploy_step_clears_pending(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=502)
+        self._run("deploy_state_finish.sh", "failed", run_id=502,
+                  extra={"DEPLOY_STEP_OUTCOME": "skipped"})
+        state = self._state_on_ref()
+        self.assertIsNone(state["pending"])
+        self.assertEqual(state["deployed"], {})
+
+    def test_success_cas_conflict_after_deploy_is_detected(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=600)
+        second = self.root / "second"
+        second.mkdir()
+        env = self._env(600)
+        ref_script = str(REPO / "scripts" / "deployment_state_ref.py")
+        subprocess.run([sys.executable, ref_script, "fetch",
+                        "--out", str(second / "state.json"),
+                        "--sha-out", str(second / "sha")],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        competing = json.loads((second / "state.json").read_text())
+        competing["revision"] += 1
+        (second / "state.json").write_text(json.dumps(competing))
+        subprocess.run([sys.executable, ref_script, "push",
+                        "--file", str(second / "state.json"),
+                        "--expected-sha", (second / "sha").read_text(),
+                        "--message", "competing writer"],
+                       cwd=self.work, env=env, check=True, capture_output=True)
+        self._run("deploy_state_finish.sh", "success", run_id=600, expect=1)
+        state = self._state_on_ref()
+        self.assertEqual(state["revision"], competing["revision"])
+        self.assertIsNone(state["last_deployment"])
 
 
 class WorkflowSafetyTests(unittest.TestCase):
@@ -1349,6 +1497,52 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertIn("ref: ${{ github.sha }}", text)
         self.assertIn("--site target/site", text)
         self.assertIn("--repo-root target", text)
+
+    @staticmethod
+    def _run_blocks(text):
+        blocks = []
+        lines = text.splitlines()
+        index = 0
+        while index < len(lines):
+            match = re.match(r"^(\s*)run:\s*\|", lines[index])
+            if not match:
+                index += 1
+                continue
+            indent = len(match.group(1))
+            index += 1
+            block = []
+            while index < len(lines):
+                line = lines[index]
+                if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                    break
+                block.append(line)
+                index += 1
+            blocks.append("\n".join(block))
+        return blocks
+
+    def test_no_workflow_input_is_interpolated_into_shell(self):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
+            for block in self._run_blocks(self.read(name)):
+                self.assertNotIn("${{ inputs.", block, name)
+
+    def test_recovery_target_is_content_only(self):
+        text = self.read("deploy_pages_only.yml")
+        self.assertIn("persist-credentials: false", text)
+        self.assertIn("ref: ${{ github.sha }}", text)
+        self.assertNotIn("target/scripts", text)
+        self.assertNotIn("working-directory: target", text)
+
+    def test_no_site_mutation_between_intent_and_upload(self):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
+            text = self.read(name)
+            start = text.index("Record deployment intent")
+            end = text.index("upload-pages-artifact", start)
+            segment = text[start:end]
+            for forbidden in ("download-artifact", "cp -r", "rm -",
+                              "mv ", "actions/checkout", "git checkout"):
+                self.assertNotIn(forbidden, segment, name)
 
     def test_fast_lane_validates_before_upload(self):
         text = self.read("update_fast_live.yml")

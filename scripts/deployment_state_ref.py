@@ -16,6 +16,7 @@ Exit 0 = ok, 1 = stale/conflicting state (fail closed), 2 = usage error.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -48,7 +49,15 @@ def _atomic_text(path, text):
             pass
 
 
+def _checked_ref(ref):
+    if ref.split("/")[-1] != DEFAULT_REF:
+        raise SystemExit(
+            f"refusing to operate on non-{DEFAULT_REF} ref: {ref!r}")
+    return ref
+
+
 def fetch(ref, out, sha_out):
+    ref = _checked_ref(ref)
     try:
         git("fetch", "--quiet", "origin", f"refs/heads/{ref}")
         sha = git("rev-parse", "FETCH_HEAD").strip()
@@ -68,6 +77,18 @@ def fetch(ref, out, sha_out):
 
 
 def push(ref, file, expected_sha, message, sha_out):
+    ref = _checked_ref(ref)
+    try:
+        state = json.loads(Path(file).read_text())
+    except (OSError, ValueError) as exc:
+        print(f"FAIL: refusing to push unreadable deployment state: {exc}",
+              file=sys.stderr)
+        return 1
+    if (not isinstance(state, dict) or state.get("schema") != 1
+            or not isinstance(state.get("revision"), int)
+            or not isinstance(state.get("deployed"), dict)):
+        print("FAIL: refusing to push invalid deployment state", file=sys.stderr)
+        return 1
     blob = git("hash-object", "-w", str(file)).strip()
     tree = git("mktree",
                input_text=f"100644 blob {blob}\t{FILENAME}\n").strip()

@@ -14,6 +14,19 @@ STATE="$STATE_DIR/deployment_state.json"
 SHA_FILE="$STATE_DIR/deployment_state.sha"
 MARKER="$STATE_DIR/deployment_state.intent_pushed"
 
+# A failed deploy step is NOT proof that Pages did not accept the artifact.
+# Only "the deploy step never ran" allows clearing the intent as failed.
+if [ "$MODE" = "failed" ]; then
+  case "${DEPLOY_STEP_OUTCOME:-}" in
+    ""|skipped)
+      : ;;
+    *)
+      MODE="ambiguous"
+      NOTE="${NOTE:-deploy step outcome '${DEPLOY_STEP_OUTCOME}' cannot prove the Pages result; operator reconciliation required}"
+      ;;
+  esac
+fi
+
 if [ ! -f "$MARKER" ]; then
   if [ "$MODE" = "failed" ]; then
     echo "no persisted deployment intent; nothing to record"

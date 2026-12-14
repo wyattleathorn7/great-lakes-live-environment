@@ -51,6 +51,7 @@ def empty_state():
         "revision": 0,
         "updated_utc": None,
         "deployed": {},
+        "high_water": {},
         "pending": None,
         "last_deployment": None,
         "history": [],
@@ -68,6 +69,10 @@ def load(path):
         raise ValueError(f"{path}: missing deployed mapping")
     if not isinstance(data.get("revision"), int) or data["revision"] < 0:
         raise ValueError(f"{path}: invalid revision")
+    # Older state files predate high_water; the current deployed set is the
+    # best available lower bound and must never be lowered afterwards.
+    if not isinstance(data.get("high_water"), dict):
+        data["high_water"] = dict(data["deployed"])
     return data
 
 
@@ -111,7 +116,12 @@ def _capture(site):
 
 
 def compare(state, candidate, ledger=None, allow_rollback=False):
-    """Return {'pending', 'missing', 'regressions', 'ledger'} problem lists."""
+    """Return {'pending', 'missing', 'regressions', 'ledger'} problem lists.
+
+    Regressions are checked against BOTH the current deployed state and the
+    historical high-water mark, so an intentional rollback never disables
+    protection against an unrelated stale candidate.
+    """
     result = {"pending": [], "missing": [], "regressions": [], "ledger": []}
     pending = state.get("pending")
     if pending:
@@ -120,15 +130,17 @@ def compare(state, candidate, ledger=None, allow_rollback=False):
             result["pending"].append(
                 f"pending deployment from run {pending.get('run_id')} "
                 f"({pending.get('state')}) must be reconciled first")
-    deployed = state.get("deployed", {})
+    floors = {}
+    for label in ("deployed", "high_water"):
+        for directory, entry in state.get(label, {}).items():
+            floors.setdefault(directory, []).append((label, entry))
     for directory, entry in sorted(candidate.items()):
-        old = deployed.get(directory)
-        if old is None:
-            continue
-        reason = publish_ledger.check_entry(old, entry)
-        if reason:
-            result["regressions"].append(f"{directory}: {reason}")
-    for directory in sorted(deployed):
+        for label, old in floors.get(directory, []):
+            reason = publish_ledger.check_entry(old, entry)
+            if reason:
+                result["regressions"].append(
+                    f"{directory}: {reason} ({label})")
+    for directory in sorted(floors):
         if directory not in candidate:
             result["missing"].append(f"{directory}: missing from candidate")
     if ledger is not None:
@@ -164,6 +176,7 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
             "reason": reason,
             "operator": operator,
             "previous_manifest_sha256": manifest(state.get("deployed", {})),
+            "high_water_manifest_sha256": manifest(state.get("high_water", {})),
             "recorded_utc": now_utc(),
         }
     else:
@@ -211,10 +224,17 @@ def finish(state, *, status, run_id, page_url=None, note=None):
         for directory, entry in pending["products"].items():
             if directory in new["deployed"]:
                 previous[directory] = new["deployed"][directory]
-            new["deployed"][directory] = dict(
+            recorded = dict(
                 entry, manifest_sha256=product_manifest(entry),
                 run_id=str(run_id), commit=pending.get("commit"),
                 deployed_utc=now_utc())
+            new["deployed"][directory] = recorded
+            high = new["high_water"].get(directory)
+            # High-water only ever moves forward: a rollback keeps the
+            # historical maximum so an unrelated stale candidate cannot
+            # ride on the rollback authorization.
+            if high is None or publish_ledger.check_entry(high, recorded) is None:
+                new["high_water"][directory] = recorded
         if pending.get("rollback"):
             record["rollback"] = dict(pending["rollback"], previous=previous)
         new["pending"] = None
@@ -232,13 +252,32 @@ def finish(state, *, status, run_id, page_url=None, note=None):
     return new
 
 
-def reconcile(state, *, decision, run_id, manifest_sha, operator, note,
+def reconcile(state, *, decision, run_id, revision, commit, job, manifest_sha,
+              deployment_id=None, evidence_url=None, operator, note,
               page_url=None):
+    """Resolve a pending intent using recorded, checkable evidence identity.
+
+    ``deployed`` can only mark the exact pending candidate (revision, run,
+    commit, job and manifest must all match) and requires a deployment id and
+    evidence URL.  It cannot turn an arbitrary deployment record into proof
+    of a different artifact, and it never discards the high-water mark.
+    """
     pending = state.get("pending")
     if not pending:
+        last = state.get("last_deployment") or {}
+        if (decision in ("deployed", "not-deployed")
+                and str(run_id) == str(last.get("run_id"))
+                and manifest_sha == last.get("manifest_sha256")):
+            return state  # idempotent retry of an already recorded decision
         raise ValueError("no pending deployment to reconcile")
     if str(run_id) != pending.get("run_id"):
         raise ValueError("run id does not match the pending intent")
+    if revision is None or int(revision) != pending.get("revision"):
+        raise ValueError("revision does not match the pending intent")
+    if commit != pending.get("commit"):
+        raise ValueError("commit does not match the pending intent")
+    if job != pending.get("job"):
+        raise ValueError("job does not match the pending intent")
     if not operator or not note:
         raise ValueError("reconciliation requires --operator and --note")
     if decision == "keep":
@@ -248,12 +287,27 @@ def reconcile(state, *, decision, run_id, manifest_sha, operator, note,
             raise ValueError(
                 "evidence manifest does not match the pending candidate; "
                 "refusing to mark a different candidate as deployed")
-        return finish(state, status="success", run_id=run_id,
-                      page_url=page_url,
-                      note=f"reconciled by {operator}: {note}")
+        if not deployment_id or not evidence_url:
+            raise ValueError(
+                "marking a deployment as successful requires --deployment-id "
+                "and --evidence-url")
+        new = finish(state, status="success", run_id=run_id,
+                     page_url=page_url,
+                     note=f"reconciled by {operator}: {note}")
+        record = new["history"][-1]
+        record.update({"operator": operator, "decision": decision,
+                       "deployment_id": deployment_id,
+                       "evidence_url": evidence_url})
+        new["last_deployment"] = record
+        return new
     if decision == "not-deployed":
-        return finish(state, status="failed", run_id=run_id,
-                      note=f"reconciled by {operator}: {note}")
+        new = finish(state, status="failed", run_id=run_id,
+                     note=f"reconciled by {operator}: {note}")
+        record = new["history"][-1]
+        record.update({"operator": operator, "decision": decision,
+                       "evidence_url": evidence_url})
+        new["last_deployment"] = record
+        return new
     raise ValueError(f"unknown decision {decision!r}")
 
 
@@ -288,7 +342,12 @@ def main(argv=None):
     p_rec.add_argument("--decision", required=True,
                        choices=("deployed", "not-deployed", "keep"))
     p_rec.add_argument("--run-id", required=True)
+    p_rec.add_argument("--revision", type=int)
+    p_rec.add_argument("--commit")
+    p_rec.add_argument("--job")
     p_rec.add_argument("--manifest-sha")
+    p_rec.add_argument("--deployment-id")
+    p_rec.add_argument("--evidence-url")
     p_rec.add_argument("--operator", required=True)
     p_rec.add_argument("--note", required=True)
     p_rec.add_argument("--page-url")
@@ -326,7 +385,10 @@ def main(argv=None):
             return 0
         if args.command == "reconcile":
             new = reconcile(state, decision=args.decision, run_id=args.run_id,
-                            manifest_sha=args.manifest_sha,
+                            revision=args.revision, commit=args.commit,
+                            job=args.job, manifest_sha=args.manifest_sha,
+                            deployment_id=args.deployment_id,
+                            evidence_url=args.evidence_url,
                             operator=args.operator, note=args.note,
                             page_url=args.page_url)
             write_atomic(args.state, new)
