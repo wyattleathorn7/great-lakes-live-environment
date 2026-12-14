@@ -36,6 +36,7 @@ import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
 import forward_dispatch  # noqa: E402
+from geospatial_utils import product_freshness_problem  # noqa: E402
 import persist_fast_outputs  # noqa: E402
 import publish_ledger  # noqa: E402
 import sync_pages_recovery  # noqa: E402
@@ -3650,9 +3651,147 @@ class FastOutputPersistenceTests(unittest.TestCase):
             start = text.index(f"\n  {job}:")
             self.assertIn("needs: [persist,", text[start:start + 600])
 
+    def _state_file(self, version, version_epoch, processing_epoch):
+        entry = {"source_version": version, "version_epoch": version_epoch,
+                 "processing_epoch": processing_epoch}
+        path = self.root / "deploy_state.json"
+        path.write_text(json.dumps({
+            "schema": 1, "revision": 10,
+            "deployed": {"precipitation_na": entry},
+            "high_water": {"precipitation_na": entry},
+            "pending": None, "last_deployment": None, "history": []}))
+        return path
+
+    def test_persistence_gate_rejects_stale_candidate(self):
+        _, work = self._repo()
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        state = self._state_file("na-precip-20261214-2155-r13",
+                                 1797285300, 1797285600)
+        before = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
+                                capture_output=True, text=True,
+                                check=True).stdout.strip()
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.apply_plan(work, planned, "msg", push=False,
+                                            state_path=state)
+        after = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
+                               capture_output=True, text=True,
+                               check=True).stdout.strip()
+        self.assertEqual(before, after)
+        self.assertEqual(subprocess.run(
+            ["git", "-C", str(work), "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout.strip(), "")
+
+    def test_persistence_gate_accepts_equal_version(self):
+        _, work = self._repo()
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        state = self._state_file("v1", None, 1797206520)
+        commit = persist_fast_outputs.apply_plan(
+            work, planned, "msg", push=False, state_path=state)
+        self.assertTrue(commit)
+
+    def test_all_eight_variant_comparisons_are_checked(self):
+        dirs = [f"precipitation_na{s}" for s in ("", "_basin", "_continental", "_global")]
+        stale = {d: {"source_version": "na-precip-20261214-0000-r13",
+                     "version_epoch": 1797206400, "processing_epoch": 1797206520}
+                 for d in dirs}
+        fresh = {d: {"source_version": "na-precip-20261214-2155-r13",
+                     "version_epoch": 1797285300, "processing_epoch": 1797285600}
+                 for d in dirs}
+        problems = persist_fast_outputs.high_water_problems(
+            stale, {"deployed": fresh, "high_water": fresh})
+        self.assertEqual(len(problems), 8)
+        self.assertEqual(persist_fast_outputs.high_water_problems(
+            fresh, {"deployed": fresh, "high_water": fresh}), [])
+
+    def test_one_stale_product_rejects_the_whole_gate(self):
+        dirs = ["precipitation_na", "cloud_cover_na"]
+        candidate = {d: {"source_version": "v2", "version_epoch": None,
+                         "processing_epoch": 200} for d in dirs}
+        state = {"deployed": {"precipitation_na": {"source_version": "v1",
+                                                   "version_epoch": None,
+                                                   "processing_epoch": 300}},
+                 "high_water": {}}
+        problems = persist_fast_outputs.high_water_problems(candidate, state)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("precipitation_na", problems[0])
+
+    def test_incomparable_metadata_is_rejected(self):
+        candidate = {"precipitation_na": {"source_version": "v2",
+                                          "version_epoch": None,
+                                          "processing_epoch": None}}
+        state = {"deployed": {"precipitation_na": {"source_version": "v1",
+                                                   "version_epoch": None,
+                                                   "processing_epoch": 100}},
+                 "high_water": {}}
+        self.assertTrue(persist_fast_outputs.high_water_problems(candidate, state))
+
+    def test_state_advance_before_commit_fails_closed(self):
+        _, work = self._repo()
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        state = self._state_file("v1", None, 1797206520)
+        calls = {"n": 0}
+        original_load = persist_fast_outputs._load_state
+        original_digest = persist_fast_outputs._state_digest
+        stale = {"deployed": {"precipitation_na": {
+                     "source_version": "na-precip-20261214-2155-r13",
+                     "version_epoch": 1797285300, "processing_epoch": 1797285600}},
+                 "high_water": {}}
+        def fake_load(path):
+            calls["n"] += 1
+            return original_load(path) if calls["n"] == 1 else stale
+        digests = iter(["a", "b"])
+        persist_fast_outputs._load_state = fake_load
+        persist_fast_outputs._state_digest = lambda path: next(digests)
+        try:
+            with self.assertRaises(persist_fast_outputs.PersistError):
+                persist_fast_outputs.apply_plan(work, planned, "msg", push=False,
+                                                state_path=state)
+        finally:
+            persist_fast_outputs._load_state = original_load
+            persist_fast_outputs._state_digest = original_digest
+
     def test_sync_uses_force_false(self):
         text = (REPO / "scripts" / "sync_pages_recovery.py").read_text()
         self.assertIn('"force": False', text)
+
+
+class SourceFreshnessTests(unittest.TestCase):
+    NOW = dt.datetime(2026, 12, 14, 22, 45, tzinfo=dt.timezone.utc)
+
+    def _check(self, source_id, now=None, max_age=20):
+        return product_freshness_problem(source_id, now or self.NOW, max_age)
+
+    def test_current_source_passes(self):
+        self.assertIsNone(self._check("na-precip-20261214-2245-r13"))
+        self.assertIsNone(self._check("na-precip-20261214-2230-r13"))
+
+    def test_stale_source_is_rejected(self):
+        self.assertIn("min old", self._check("na-precip-20261214-0000-r13"))
+
+    def test_missing_or_malformed_source_is_rejected(self):
+        for value in (None, "", "unknown", "na-precip-r13", "na-precip-2026xx14-0000"):
+            self.assertIsNotNone(self._check(value), value)
+
+    def test_future_source_is_rejected(self):
+        self.assertIn("future", self._check("na-precip-20261214-2355-r13"))
+
+    def test_date_rollover_is_utc(self):
+        now = dt.datetime(2026, 12, 15, 0, 5, tzinfo=dt.timezone.utc)
+        self.assertIsNone(self._check("na-precip-20261214-2355-r13", now=now))
+
+    def test_naive_now_is_treated_as_utc(self):
+        naive = dt.datetime(2026, 12, 14, 22, 45)
+        self.assertIsNone(self._check("na-precip-20261214-2230-r13", now=naive))
+
+    def test_download_time_cannot_mask_valid_time(self):
+        # A version carrying the download time instead of the valid time is
+        # judged on the embedded time only; a 22:45 build labelled 00:00 is
+        # rejected exactly like the failed run.
+        self.assertIsNotNone(self._check("na-precip-20261214-0000-r13"))
+
+    def test_policy_is_explicit(self):
+        self.assertIsNone(self._check("na-precip-20261214-2230-r13", max_age=20))
+        self.assertIsNotNone(self._check("na-precip-20261214-2230-r13", max_age=10))
 
 
 class WorkflowSafetyTests(unittest.TestCase):

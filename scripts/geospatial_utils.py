@@ -791,6 +791,37 @@ def source_token(raw):
         or "unknown"
 
 
+def product_freshness_problem(source_id, now, max_age_min=20):
+    """Return a rejection reason when a product version is stale/unverifiable.
+
+    The product version embeds the source valid time (YYYYMMDD-HHMM). It is
+    parsed explicitly in UTC and compared with the current UTC time; missing,
+    malformed, future or too-old stamps are rejected.  This validates the
+    final metadata, so an inherited or overridden stale version is caught
+    regardless of which code path produced it.
+    """
+    import datetime as _dt
+    import re as _re
+    match = _re.search(r"(\d{8})-(\d{4})", str(source_id or ""))
+    if not match:
+        return f"source version {source_id!r} has no parseable timestamp"
+    try:
+        stamp = _dt.datetime.strptime(
+            match.group(1) + match.group(2), "%Y%m%d%H%M").replace(
+                tzinfo=_dt.timezone.utc)
+    except ValueError as exc:
+        return f"source version {source_id!r} has an invalid timestamp: {exc}"
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=_dt.timezone.utc)
+    age_min = (now.astimezone(_dt.timezone.utc) - stamp).total_seconds() / 60.0
+    if age_min > max_age_min:
+        return (f"source version {source_id!r} is {age_min:.0f} min old "
+                f"(> {max_age_min} min policy)")
+    if age_min < -5.0:
+        return f"source version {source_id!r} is {-age_min:.0f} min in the future"
+    return None
+
+
 # ------------------------------------------------------------------ state
 def state_path(product):
     return os.path.join(REPO_ROOT, "output", "state", f"{product}.json")

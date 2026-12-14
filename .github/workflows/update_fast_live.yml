@@ -260,6 +260,14 @@ jobs:
         with:
           name: site-cloud_cover_na
           path: artifacts/site-cloud_cover_na
+      - name: Fetch authoritative deployment state
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/deployment-state"
+          python scripts/deployment_state_ref.py fetch \
+            --out "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --sha-out "$RUNNER_TEMP/deployment-state/deployment_state.sha"
       - name: Persist generated outputs to main
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -268,6 +276,7 @@ jobs:
           [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
           [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
           python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
             --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}"
       - name: Synchronize pages-recovery to persisted main
         env:
