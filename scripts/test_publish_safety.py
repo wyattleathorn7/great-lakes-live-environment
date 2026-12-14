@@ -2714,6 +2714,62 @@ class LiveSiteVerifierTests(_ServerTestCase):
         self.assertTrue(report["identity_failures"])
 
 
+class WorkflowArtifactIdentityEnvTests(unittest.TestCase):
+    """Every workflow invocation of the identity step must receive the token
+    and repository from the workflow environment, not from the runner."""
+
+    TOKEN = "GITHUB_TOKEN: ${{ github.token }}"
+    REPO_EXPR = "GITHUB_REPOSITORY: ${{ github.repository }}"
+
+    @staticmethod
+    def blocks(text):
+        blocks, current = [], []
+        for line in text.splitlines():
+            if re.match(r"^      - ", line) and current:
+                blocks.append("\n".join(current))
+                current = [line]
+            else:
+                current.append(line)
+        if current:
+            blocks.append("\n".join(current))
+        return blocks
+
+    @classmethod
+    def violations(cls, text):
+        bad = []
+        for block in cls.blocks(text):
+            if "deploy_state_artifact.sh" not in block:
+                continue
+            match = re.search(r"- name: (.+)", block)
+            name = match.group(1) if match else "(unnamed)"
+            if cls.TOKEN not in block:
+                bad.append((name, "GITHUB_TOKEN"))
+            if cls.REPO_EXPR not in block:
+                bad.append((name, "GITHUB_REPOSITORY"))
+        return bad
+
+    def test_every_publishing_identity_step_receives_token_and_repo(self):
+        total = 0
+        for path in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+            text = path.read_text()
+            self.assertEqual(self.violations(text), [], path.name)
+            total += sum(1 for block in self.blocks(text)
+                         if "deploy_state_artifact.sh" in block)
+        self.assertEqual(total, 4)
+
+    def test_checker_detects_missing_token(self):
+        text = (REPO / ".github" / "workflows" / "update_fast_live.yml").read_text()
+        self.assertTrue(self.violations(text.replace(self.TOKEN, "", 1)))
+
+    def test_checker_detects_missing_repository(self):
+        text = (REPO / ".github" / "workflows" / "update_environment.yml").read_text()
+        self.assertTrue(self.violations(text.replace(self.REPO_EXPR, "", 1)))
+
+    def test_cleanup_workflow_still_passes_token(self):
+        text = (REPO / ".github" / "workflows" / "cleanup_artifacts.yml").read_text()
+        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", text)
+
+
 class WorkflowSafetyTests(unittest.TestCase):
     def read(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()

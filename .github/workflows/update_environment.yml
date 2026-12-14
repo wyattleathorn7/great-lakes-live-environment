@@ -1156,6 +1156,8 @@ jobs:
           JOB_NAME: publish
           RUN_HEAD_SHA: ${{ github.sha }}
           REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: bash scripts/deploy_state_artifact.sh
       - name: Verify deployment payload is unchanged
         env:
