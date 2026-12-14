@@ -39,6 +39,10 @@ from remote_content import (InvalidRemoteContent, validate_json_bytes,
 
 RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 ALLOWED_EMPTY = {".nojekyll", ".gitkeep"}
+# GitHub Pages control files: present in the deployed artifact but never
+# served as HTTP resources. Only these exact names are exempt, and only from
+# HTTP-serving classification -- their artifact entry is still checked.
+PAGES_CONTROL_FILES = {".nojekyll"}
 CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+|\*)$")
 UNSATISFIED_RANGE_RE = re.compile(r"^bytes \*/(\d+)$")
 UA = "great-lakes-live-environment live-verify/1"
@@ -101,6 +105,11 @@ def verify_asset(base_url, expected, *, fetch=fetch, timeout=60,
               "expected_sha256": expected["sha256"],
               "actual_bytes": None, "actual_sha256": None,
               "http_status": None, "status": "unknown", "reason": ""}
+    control = Path(path).name in PAGES_CONTROL_FILES
+    if control and expected["bytes"] != 0:
+        record.update(status="malformed",
+                      reason="Pages control file must be zero bytes")
+        return record
     try:
         status, headers, body = fetch(url, timeout=timeout,
                                      max_attempts=max_attempts, sleep=sleep)
@@ -109,6 +118,19 @@ def verify_asset(base_url, expected, *, fetch=fetch, timeout=60,
                       reason=f"request failed: {type(exc).__name__}: {exc}")
         return record
     record["http_status"] = status
+    if control:
+        if status == 404:
+            record.update(status="not_applicable",
+                          reason="GitHub Pages control file is not served over HTTP")
+        elif status >= 400:
+            record.update(status="http_error", reason=f"HTTP {status}")
+        elif body:
+            record.update(status="malformed",
+                          reason="Pages control file must be empty")
+        else:
+            record.update(status="not_applicable", actual_bytes=0,
+                          reason="control file present; excluded from served assets")
+        return record
     if status == 404:
         record.update(status="missing", reason="HTTP 404")
         return record
@@ -214,7 +236,8 @@ def verify(base_url, site_root, state_path, *, source_commit=None,
     for asset in assets:
         summary[asset["status"]] = summary.get(asset["status"], 0) + 1
     ok = (not identity_failures and not extras
-          and all(asset["status"] == "ok" for asset in assets))
+          and all(asset["status"] in ("ok", "not_applicable")
+                  for asset in assets))
     return {
         "schema": 1,
         "base_url": base_url,
@@ -225,10 +248,22 @@ def verify(base_url, site_root, state_path, *, source_commit=None,
             "%Y-%m-%dT%H:%M:%SZ"),
         "identity_failures": identity_failures,
         "summary": summary,
+        "served_asset_count": sum(1 for asset in assets
+                                  if asset["status"] != "not_applicable"),
+        "not_applicable_count": sum(1 for asset in assets
+                                    if asset["status"] == "not_applicable"),
         "extras": extras,
         "assets": assets,
         "ok": ok,
     }
+
+
+def asset_line(asset):
+    """Human-readable line: control files are notes, real problems are FAIL."""
+    if asset.get("status") == "not_applicable":
+        return f"NOTE {asset['path']}: {asset.get('reason', '')}"
+    return (f"FAIL {asset['path']}: {asset.get('status')} "
+            f"({asset.get('reason', '')})")
 
 
 def _write_report(path, report):
@@ -274,7 +309,7 @@ def main(argv=None):
         print(f"{status}: {count}")
     for asset in report["assets"]:
         if asset["status"] != "ok":
-            print(f"FAIL {asset['path']}: {asset['status']} ({asset['reason']})")
+            print(asset_line(asset))
     for extra in report["extras"]:
         print(f"FAIL extra served asset: {extra}")
     print("live site verification:", "PASS" if report["ok"] else "FAIL")
