@@ -3195,6 +3195,57 @@ class PagesRecoverySyncTests(_ServerTestCase):
         self.assertIn('"force": False', text)
 
 
+class PublisherSourceRefTests(unittest.TestCase):
+    WORKFLOWS = ("update_environment.yml", "update_fast_live.yml")
+
+    @staticmethod
+    def checkout_blocks(text):
+        lines = text.splitlines()
+        blocks = []
+        for i, line in enumerate(lines):
+            if "actions/checkout@" not in line:
+                continue
+            block = []
+            for j in range(i + 1, len(lines)):
+                if lines[j].lstrip().startswith("- "):
+                    break
+                block.append(lines[j])
+            blocks.append("\n".join(block))
+        return blocks
+
+    def _text(self, name):
+        return (REPO / ".github" / "workflows" / name).read_text()
+
+    def test_every_publisher_checkout_uses_main(self):
+        for name in self.WORKFLOWS:
+            blocks = self.checkout_blocks(self._text(name))
+            self.assertTrue(blocks)
+            for block in blocks:
+                self.assertIn("ref: main", block, name)
+
+    def test_publish_jobs_keep_authorization_and_environment(self):
+        main = self._text("update_environment.yml")
+        fast = self._text("update_fast_live.yml")
+        self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", main, re.M)), 1)
+        self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", fast, re.M)), 2)
+        self.assertEqual(main.count("group: pages-publish"), 1)
+        self.assertEqual(fast.count("group: pages-publish"), 2)
+        self.assertEqual(main.count("deploy-pages@"), 1)
+        self.assertEqual(fast.count("deploy-pages@"), 2)
+
+    def test_publisher_inputs_unchanged(self):
+        self.assertIn("product:", self._text("update_environment.yml"))
+        self.assertIn("force_cloud:", self._text("update_fast_live.yml"))
+
+    def test_no_unintended_publishing_workflow_added(self):
+        names = {path.name for path in
+                 (REPO / ".github" / "workflows").glob("*.yml")}
+        self.assertEqual(names, {
+            "cleanup_artifacts.yml", "deploy_pages_only.yml",
+            "update_environment.yml", "update_fast_live.yml",
+            "validate_pipeline.yml", "sync-pages-recovery.yml"})
+
+
 class WorkflowSafetyTests(unittest.TestCase):
     def read(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
