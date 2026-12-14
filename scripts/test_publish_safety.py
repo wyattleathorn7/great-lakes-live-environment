@@ -658,6 +658,165 @@ class PublishLedgerTests(_ServerTestCase):
             sys.argv = old
 
 
+class DeploymentLineageTests(_ServerTestCase):
+    """A -> B -> C deployment lineage.
+
+    A is the accepted repository ledger entry, B is a newer fast artifact
+    that deployed successfully *without* updating the ledger, and C is an
+    artifact newer than A but older than B (e.g. queued behind B).
+
+    Expected-failure tests assert the desired invariant (C must not replace
+    B); they document the known lineage gap rather than weakening the suite.
+    """
+
+    PRODUCT = "cloud_cover_na"
+
+    def setUp(self):
+        super().setUp()
+        self.site = self.root / "site"
+        self.ledger = self.root / "ledger.json"
+
+    def _meta(self, version, proc, obs):
+        return dict(META, product=self.PRODUCT, source_version=version,
+                    processing_time_utc=proc, observation_time_utc=obs)
+
+    def _write_candidate(self, meta):
+        directory = self.site / self.PRODUCT
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+
+    def _seed_ledger(self):
+        candidate = publish_ledger.capture(self.site)
+        publish_ledger.write_atomic(
+            self.ledger, publish_ledger.merge(
+                {"schema": 1, "updated_utc": None, "products": {}}, candidate))
+
+    def _guard(self):
+        old = sys.argv
+        sys.argv = ["publish_guard.py", "--base", self.base, "--site",
+                    str(self.site), "--product", self.PRODUCT,
+                    "--ledger", str(self.ledger)]
+        try:
+            return publish_guard.main()
+        finally:
+            sys.argv = old
+
+    def _serve(self, meta):
+        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
+            200, json.dumps(meta).encode(), "application/json")
+
+    def _serve_empty(self):
+        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
+            200, b"", "application/json")
+
+    # version A: accepted/repository state
+    A = {"version": "vA", "proc": "2026-12-13 07:00 PM EST",
+         "obs": "2026-12-14 00:00 UTC"}
+    # version B: newer fast artifact, deployed but never committed
+    B = {"version": "vB", "proc": "2026-12-13 08:00 PM EST",
+         "obs": "2026-12-14 01:00 UTC"}
+    # version C: newer than A, older than B
+    C = {"version": "vC", "proc": "2026-12-13 07:30 PM EST",
+         "obs": "2026-12-14 00:30 UTC"}
+
+    def _scenario(self, live):
+        self._write_candidate(self._meta(**self.A))
+        self._seed_ledger()
+        self._write_candidate(self._meta(**self.C))
+        if live is None:
+            self._serve_empty()
+        else:
+            self._serve(self._meta(**live))
+        return self._guard()
+
+    def test_ledger_does_not_advance_after_successful_fast_deployment(self):
+        self._write_candidate(self._meta(**self.A))
+        self._seed_ledger()
+        before = self.ledger.read_bytes()
+        self._serve(self._meta(**self.B))   # B deployed; no workflow records it
+        self.assertEqual(self.ledger.read_bytes(), before)
+        self.assertEqual(publish_ledger.load(self.ledger)["products"][self.PRODUCT]
+                         ["source_version"], "vA")
+        # Only the live readback knows about B: the A candidate is blocked,
+        # demonstrating that the durable repository state never saw B.
+        self.assertEqual(self._guard(), 1)
+
+    @unittest.expectedFailure
+    def test_C_cannot_replace_B_when_live_unreadable(self):
+        self.assertEqual(self._scenario(live=None), 1)
+
+    @unittest.expectedFailure
+    def test_C_cannot_replace_B_when_live_returns_503(self):
+        self._write_candidate(self._meta(**self.A)); self._seed_ledger()
+        self._write_candidate(self._meta(**self.C))
+        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (503, b"", "text/plain")
+        original = publish_guard.time.sleep
+        publish_guard.time.sleep = lambda _s: None
+        try:
+            self.assertEqual(self._guard(), 1)
+        finally:
+            publish_guard.time.sleep = original
+
+    @unittest.expectedFailure
+    def test_C_cannot_replace_B_when_live_malformed(self):
+        self._write_candidate(self._meta(**self.A)); self._seed_ledger()
+        self._write_candidate(self._meta(**self.C))
+        self.server.routes[f"/{self.PRODUCT}/metadata.json"] = (
+            200, b'{"product":', "application/json")
+        self.assertEqual(self._guard(), 1)
+
+    @unittest.expectedFailure
+    def test_C_cannot_replace_B_when_live_only_slightly_newer(self):
+        slightly_newer = dict(self.B, obs="2026-12-14 00:35 UTC")
+        self.assertEqual(self._scenario(live=slightly_newer), 1)
+
+    def test_C_is_blocked_when_live_substantially_newer(self):
+        # The 20-minute advisory threshold is the only thing that catches C.
+        self.assertEqual(self._scenario(live=self.B), 1)
+
+    def test_recovery_deployment_reconciles_live_and_allows_publish(self):
+        self._write_candidate(self._meta(**self.A))
+        self._seed_ledger()
+        self._serve(self._meta(**self.A))   # repository-only recovery deployed A
+        self.assertEqual(self._guard(), 0)
+
+    def test_failed_deployment_leaves_live_unchanged(self):
+        self._write_candidate(self._meta(**self.A))
+        self._seed_ledger()
+        self._serve(self._meta(**self.A))   # deploy of B failed: live is still A
+        self._write_candidate(self._meta(**self.B))
+        self.assertEqual(self._guard(), 0)
+
+    def test_retry_is_deterministic(self):
+        self._write_candidate(self._meta(**self.A)); self._seed_ledger()
+        self._write_candidate(self._meta(**self.C)); self._serve_empty()
+        first = self._guard()
+        second = self._guard()
+        self.assertEqual(first, second)
+
+    def test_removed_product_directory_is_detected(self):
+        self._write_candidate(self._meta(**self.A))
+        self._seed_ledger()
+        (self.site / self.PRODUCT / "metadata.json").unlink()
+        self._serve_empty()
+        self.assertEqual(self._guard(), 1)
+
+    def test_new_product_directory_is_allowed(self):
+        self._write_candidate(self._meta(**self.A))
+        self._seed_ledger()
+        meta = self._meta(**self.B)
+        meta["product"] = "brand_new_layer"
+        new_dir = self.site / "brand_new_layer"
+        new_dir.mkdir()
+        (new_dir / "metadata.json").write_text(json.dumps(meta))
+        (new_dir / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (new_dir / "legend.png").write_bytes(make_png())
+        self._serve_empty()
+        self.assertEqual(self._guard(), 0)
+
+
 class WorkflowSafetyTests(unittest.TestCase):
     def read(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
@@ -710,6 +869,15 @@ class WorkflowSafetyTests(unittest.TestCase):
         for name in ("update_environment.yml", "update_fast_live.yml",
                      "deploy_pages_only.yml"):
             self.assertIn("group: pages-publish", self.read(name), name)
+
+    def test_fast_lane_never_updates_authoritative_ledger(self):
+        self.assertNotIn("publish_ledger.py", self.read("update_fast_live.yml"))
+        self.assertNotIn("publish_ledger.py", self.read("deploy_pages_only.yml"))
+
+    def test_ledger_never_uses_live_pages(self):
+        text = (REPO / "scripts" / "publish_ledger.py").read_text()
+        for forbidden in ("urlopen", "urllib", "http://", "https://"):
+            self.assertNotIn(forbidden, text, forbidden)
 
     def test_fast_lane_validates_before_upload(self):
         text = self.read("update_fast_live.yml")
