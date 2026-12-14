@@ -3435,9 +3435,22 @@
   "revision": 8,
   "rollback": null,
   "run_id": "49403069746",
-  "state": "intent"
+  "state": "intent",
+  "transport_artifact": {
+   "artifact_id": 16815770681,
+   "digest": "sha256:5fce4bcb148d93d9691dbb7af4d5834c2da50278298b4f7d980c3ecd666c3044",
+   "name": "github-pages-precipitation",
+   "payload_manifest_sha256": "1beb36065bcad41335af5701c6bf9fbf67fbe157772301cf95b557a33f043909",
+   "pending_revision": 8,
+   "repository_id": "1380139473",
+   "retrieved_utc": "2026-12-14T22:01:07Z",
+   "run_head_sha": "37b6009da272a891a2c38c14ba8d932d4d609303",
+   "run_id": "49403069746",
+   "size_in_bytes": 103004912,
+   "source_commit_sha": "37b6009da272a891a2c38c14ba8d932d4d609303"
+  }
  },
- "revision": 8,
+ "revision": 9,
  "schema": 1,
- "updated_utc": "2026-12-14T22:00:59Z"
+ "updated_utc": "2026-12-14T22:01:07Z"
 }
