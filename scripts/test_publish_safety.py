@@ -720,11 +720,13 @@ class DeploymentLineageTests(_ServerTestCase):
     def _deploy(self, meta, run_id):
         """Model one successful deployment: intent -> Pages -> success state."""
         self._write_candidate(meta)
+        payload, payload_sha = deployment_state.payload_manifest(self.site)
         state = deployment_state.begin(
             deployment_state.load(self.state),
             publish_ledger.capture(self.site), run_id=run_id,
             commit=f"commit-{run_id}", job="test",
-            ledger=publish_ledger.load(self.ledger))
+            ledger=publish_ledger.load(self.ledger),
+            payload=payload, payload_sha=payload_sha)
         deployment_state.write_atomic(self.state, state)
         state = deployment_state.finish(
             deployment_state.load(self.state), status="success", run_id=run_id)
@@ -813,11 +815,13 @@ class DeploymentLineageTests(_ServerTestCase):
         self._seed_ledger()
         self._deploy(self._meta(**self.A), "400")
         self._write_candidate(self._meta(**self.B))
+        payload, payload_sha = deployment_state.payload_manifest(self.site)
         state = deployment_state.begin(
             deployment_state.load(self.state),
             publish_ledger.capture(self.site), run_id="401",
             commit="commit-401", job="test",
-            ledger=publish_ledger.load(self.ledger))
+            ledger=publish_ledger.load(self.ledger),
+            payload=payload, payload_sha=payload_sha)
         deployment_state.write_atomic(self.state, state)
         state = deployment_state.finish(
             deployment_state.load(self.state), status="failed", run_id="401")
@@ -889,11 +893,14 @@ class DeploymentStateProtocolTests(unittest.TestCase):
 
     def _begin(self, meta, run="1", allow_rollback=False, reason=None,
                operator=None):
+        candidate = self._candidate(meta)
+        payload, payload_sha = deployment_state.payload_manifest(self.site)
         return deployment_state.begin(
-            deployment_state.load(self.state), self._candidate(meta),
+            deployment_state.load(self.state), candidate,
             run_id=run, commit=f"commit-{run}", job="test",
             ledger=self._ledger(), allow_rollback=allow_rollback,
-            reason=reason, operator=operator)
+            reason=reason, operator=operator,
+            payload=payload, payload_sha=payload_sha)
 
     def _deploy(self, meta, run="1"):
         deployment_state.write_atomic(self.state, self._begin(meta, run))
@@ -1065,7 +1072,7 @@ class DeploymentStateProtocolTests(unittest.TestCase):
         state = self._begin(self._meta(), "1")
         self.assertEqual(
             state["pending"]["manifest_sha256"],
-            deployment_state.manifest(publish_ledger.capture(self.site)))
+            deployment_state.payload_manifest(self.site)[1])
 
     def test_rollback_preserves_high_water_and_blocks_unrelated_C(self):
         self._deploy(self._meta(version="vB",
@@ -1333,6 +1340,29 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
             cwd=self.work, env=self._env(0), capture_output=True, text=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
+    def test_stage_freezes_exact_payload_and_refuses_repo_path(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        stage = self.root / "payload"
+        subprocess.run(
+            ["bash", "scripts/deploy_state_stage.sh"], cwd=self.work,
+            env=self._env(0, {"STAGE_DIR": str(stage)}), check=True,
+            capture_output=True)
+        self.assertEqual(
+            deployment_state.payload_manifest(stage)[1],
+            deployment_state.payload_manifest(self.work / "site")[1])
+        inside = subprocess.run(
+            ["bash", "scripts/deploy_state_stage.sh"], cwd=self.work,
+            env=self._env(0, {"STAGE_DIR": str(self.work / "stage")}),
+            capture_output=True, text=True)
+        self.assertNotEqual(inside.returncode, 0)
+
+    def test_payload_verify_detects_post_upload_change(self):
+        self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
+        self._run("deploy_state_begin.sh", run_id=700)
+        self._run("deploy_state_verify.sh", run_id=700)
+        (self.work / "site" / self.PRODUCT / "current.png").write_bytes(make_png())
+        self._run("deploy_state_verify.sh", run_id=700, expect=1)
+
     def test_corrupt_state_ref_fails_closed(self):
         self._write_site("vA", "2026-12-13 07:00 PM EST", "2026-12-14 00:00 UTC")
         bad = self.root / "bad.json"
@@ -1397,6 +1427,177 @@ class DeploymentStateWorkflowTests(unittest.TestCase):
         state = self._state_on_ref()
         self.assertEqual(state["revision"], competing["revision"])
         self.assertIsNone(state["last_deployment"])
+
+
+class PayloadManifestTests(unittest.TestCase):
+    """The manifest must identify every file in the published site tree."""
+
+    BASE_FILES = {
+        "index.html": b"<html>hello</html>",
+        "a/metadata.json": json.dumps(META).encode(),
+        "a/current.png": make_png(),
+        "a/legend.png": make_png(),
+        "kml/x.kml": b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>',
+        "nested/deep/notes.json": b'{"a": 1}',
+    }
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self._counter = 0
+
+    def _tree(self, files, reverse=False):
+        self._counter += 1
+        root = self.root / f"tree{self._counter}"
+        items = list(files.items())
+        if reverse:
+            items.reverse()
+        for rel, data in items:
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return root
+
+    def _manifest(self, files=None, reverse=False):
+        return deployment_state.payload_manifest(
+            self._tree(files or self.BASE_FILES, reverse))
+
+    def test_manifest_lists_every_file_with_size_and_hash(self):
+        manifest, digest = self._manifest()
+        listed = {entry["path"]: entry for entry in manifest["files"]}
+        self.assertEqual(set(listed), set(self.BASE_FILES))
+        for rel, data in self.BASE_FILES.items():
+            self.assertEqual(listed[rel]["bytes"], len(data))
+            self.assertEqual(listed[rel]["sha256"],
+                             hashlib.sha256(data).hexdigest())
+        self.assertEqual(len(digest), 64)
+
+    def test_identical_payloads_and_creation_order_are_stable(self):
+        _, first = self._manifest()
+        _, second = self._manifest(reverse=True)
+        self.assertEqual(first, second)
+
+    def test_kml_change_changes_hash(self):
+        _, first = self._manifest()
+        changed = dict(self.BASE_FILES, **{
+            "kml/x.kml": b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>x</name></Document></kml>'})
+        _, second = self._manifest(changed)
+        self.assertNotEqual(first, second)
+
+    def test_html_and_json_changes_change_hash(self):
+        _, first = self._manifest()
+        for rel, data in (("index.html", b"<html>other</html>"),
+                          ("a/metadata.json", json.dumps(dict(META, title="other")).encode()),
+                          ("nested/deep/notes.json", b'{"a": 2}')):
+            _, second = self._manifest(dict(self.BASE_FILES, **{rel: data}))
+            self.assertNotEqual(first, second, rel)
+
+    def test_added_and_removed_files_change_hash(self):
+        _, first = self._manifest()
+        _, added = self._manifest(dict(self.BASE_FILES, **{"extra.png": make_png()}))
+        removed = dict(self.BASE_FILES)
+        removed.pop("nested/deep/notes.json")
+        _, removed_hash = self._manifest(removed)
+        self.assertNotEqual(first, added)
+        self.assertNotEqual(first, removed_hash)
+
+    def test_nested_file_change_changes_hash(self):
+        _, first = self._manifest()
+        _, second = self._manifest(dict(self.BASE_FILES, **{
+            "nested/deep/notes.json": b'{"a": 2}'}))
+        self.assertNotEqual(first, second)
+
+    def test_symlink_is_rejected(self):
+        root = self._tree({"real.png": make_png()})
+        os.symlink(root / "real.png", root / "link.png")
+        with self.assertRaises(ValueError):
+            deployment_state.payload_manifest(root)
+
+    def test_duplicate_normalized_path_is_rejected(self):
+        with self.assertRaises(ValueError):
+            deployment_state.canonical_payload([
+                ("a/b.png", 1, "0" * 64), ("a/b.png", 1, "0" * 64)])
+
+    def test_traversal_and_absolute_paths_are_rejected(self):
+        for path in ("../escape.png", "a/../../escape.png", "/abs.png",
+                     "a\\b.png", ""):
+            with self.assertRaises(ValueError):
+                deployment_state.canonical_payload([(path, 1, "0" * 64)])
+
+    def test_partial_fast_artifact_cannot_be_recorded_as_complete(self):
+        site = self.root / "site"
+        for name in ("cloud_cover_na", "precipitation_na"):
+            directory = site / name
+            directory.mkdir(parents=True)
+            (directory / "metadata.json").write_text(json.dumps(
+                dict(META, product=name)))
+            (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+            (directory / "legend.png").write_bytes(make_png())
+        payload, payload_sha = deployment_state.payload_manifest(site)
+        state = deployment_state.begin(
+            deployment_state.empty_state(),
+            publish_ledger.capture(site), run_id="1", commit="c1", job="j",
+            payload=payload, payload_sha=payload_sha)
+        state = deployment_state.finish(state, status="success", run_id="1")
+        self.assertEqual(state["last_payload"]["manifest_sha256"], payload_sha)
+        self.assertEqual(state["last_payload"]["file_count"],
+                         len(payload["files"]))
+        # removing a previously deployed product must block the next candidate
+        (site / "precipitation_na" / "metadata.json").unlink()
+        payload2, payload_sha2 = deployment_state.payload_manifest(site)
+        problems = deployment_state.check(state, publish_ledger.capture(site),
+                                          payload_sha=payload_sha2)
+        self.assertTrue(any("missing from candidate" in p for p in problems),
+                        problems)
+
+
+class PayloadVerifyTests(unittest.TestCase):
+    """The post-upload check detects any change between intent and deployment."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.site = self.root / "site"
+        directory = self.site / "cloud_cover_na"
+        directory.mkdir(parents=True)
+        (directory / "metadata.json").write_text(json.dumps(
+            dict(META, product="cloud_cover_na")))
+        (directory / "current.png").write_bytes(make_png(size=(1800, 1175)))
+        (directory / "legend.png").write_bytes(make_png())
+        (self.site / "index.html").write_text("<html>ok</html>")
+        payload, payload_sha = deployment_state.payload_manifest(self.site)
+        self.state = deployment_state.begin(
+            deployment_state.empty_state(),
+            publish_ledger.capture(self.site), run_id="1", commit="c1",
+            job="j", payload=payload, payload_sha=payload_sha)
+
+    def test_unchanged_payload_verifies(self):
+        self.assertEqual(deployment_state.verify_pending(self.state, self.site), [])
+
+    def test_kml_change_is_detected(self):
+        (self.site / "kml").mkdir()
+        (self.site / "kml" / "x.kml").write_text(
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>')
+        self.assertTrue(deployment_state.verify_pending(self.state, self.site))
+
+    def test_html_change_is_detected(self):
+        (self.site / "index.html").write_text("<html>changed</html>")
+        self.assertTrue(deployment_state.verify_pending(self.state, self.site))
+
+    def test_added_and_removed_files_are_detected(self):
+        (self.site / "extra.txt").write_text("x")
+        self.assertTrue(deployment_state.verify_pending(self.state, self.site))
+        (self.site / "extra.txt").unlink()
+        (self.site / "index.html").unlink()
+        self.assertTrue(deployment_state.verify_pending(self.state, self.site))
+
+    def test_nested_file_change_is_detected(self):
+        nested = self.site / "nested" / "deep"
+        nested.mkdir(parents=True)
+        (nested / "data.json").write_text("{}")
+        self.assertTrue(deployment_state.verify_pending(self.state, self.site))
 
 
 class WorkflowSafetyTests(unittest.TestCase):
@@ -1543,6 +1744,24 @@ class WorkflowSafetyTests(unittest.TestCase):
             for forbidden in ("download-artifact", "cp -r", "rm -",
                               "mv ", "actions/checkout", "git checkout"):
                 self.assertNotIn(forbidden, segment, name)
+
+    def test_payload_verification_between_upload_and_deploy(self):
+        for name, expected in (("update_environment.yml", 1),
+                               ("update_fast_live.yml", 2),
+                               ("deploy_pages_only.yml", 1)):
+            text = self.read(name)
+            self.assertEqual(
+                text.count("Verify deployment payload is unchanged"),
+                expected, name)
+            position = 0
+            for _ in range(expected):
+                verify = text.index(
+                    "Verify deployment payload is unchanged", position)
+                upload = text.rindex("upload-pages-artifact", 0, verify)
+                deploy = text.index("deploy-pages", verify)
+                self.assertLess(upload, verify, name)
+                self.assertLess(verify, deploy, name)
+                position = verify + 1
 
     def test_fast_lane_validates_before_upload(self):
         text = self.read("update_fast_live.yml")

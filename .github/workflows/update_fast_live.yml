@@ -278,17 +278,32 @@ jobs:
           python scripts/verify_site_integrity.py \
             --site site \
             --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Stage immutable deployment payload
+        env:
+          STAGE_DIR: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_stage.sh
+      - name: Verify staged payload integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site "${{ runner.temp }}/pages-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Record deployment intent
         env:
           STATE_DIR: ${{ runner.temp }}/deployment-state
           RUN_ID: ${{ github.run_id }}
           JOB_NAME: precipitation_publish
+          SITE: ${{ runner.temp }}/pages-payload
         run: bash scripts/deploy_state_begin.sh
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           name: github-pages-precipitation
-          path: site
+          path: ${{ runner.temp }}/pages-payload
+      - name: Verify deployment payload is unchanged
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_verify.sh
       - id: deployment
         uses: actions/deploy-pages@v5
         with:
@@ -372,17 +387,32 @@ jobs:
           python scripts/verify_site_integrity.py \
             --site site \
             --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Stage immutable deployment payload
+        env:
+          STAGE_DIR: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_stage.sh
+      - name: Verify staged payload integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site "${{ runner.temp }}/pages-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Record deployment intent
         env:
           STATE_DIR: ${{ runner.temp }}/deployment-state
           RUN_ID: ${{ github.run_id }}
           JOB_NAME: cloud_publish
+          SITE: ${{ runner.temp }}/pages-payload
         run: bash scripts/deploy_state_begin.sh
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
           name: github-pages-cloud
-          path: site
+          path: ${{ runner.temp }}/pages-payload
+      - name: Verify deployment payload is unchanged
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_verify.sh
       - id: deployment
         uses: actions/deploy-pages@v5
         with:

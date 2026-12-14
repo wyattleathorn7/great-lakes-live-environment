@@ -79,13 +79,24 @@ jobs:
             --site target/site \
             --repo-root target \
             --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Stage immutable deployment payload
+        working-directory: tooling
+        env:
+          STAGE_DIR: ${{ runner.temp }}/pages-payload
+          SITE: ../target/site
+        run: bash scripts/deploy_state_stage.sh
+      - name: Verify staged payload integrity
+        run: |
+          python tooling/scripts/verify_site_integrity.py \
+            --site "${{ runner.temp }}/pages-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Record deployment intent
         working-directory: tooling
         env:
           STATE_DIR: ${{ runner.temp }}/deployment-state
           RUN_ID: ${{ github.run_id }}
           JOB_NAME: recovery_deploy
-          SITE: ../target/site
+          SITE: ${{ runner.temp }}/pages-payload
           LEDGER: ../target/output/state/publish_ledger.json
           COMMIT: ${{ steps.target.outputs.commit }}
           ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
@@ -95,7 +106,13 @@ jobs:
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: target/site
+          path: ${{ runner.temp }}/pages-payload
+      - name: Verify deployment payload is unchanged
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_verify.sh
       - id: deployment
         uses: actions/deploy-pages@v5
       - name: Record deployment success

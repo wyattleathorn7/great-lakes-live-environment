@@ -32,6 +32,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import posixpath
 import sys
 from pathlib import Path
 
@@ -54,6 +55,7 @@ def empty_state():
         "high_water": {},
         "pending": None,
         "last_deployment": None,
+        "last_payload": None,
         "history": [],
     }
 
@@ -111,11 +113,70 @@ def manifest(products):
     ).hexdigest()
 
 
+def _file_digest(path):
+    digest = hashlib.sha256()
+    size = 0
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return size, digest.hexdigest()
+
+
+def canonical_payload(entries):
+    """Validate, sort and hash [(path, size, sha256)] into a payload manifest."""
+    seen = set()
+    clean = []
+    for path, size, digest in entries:
+        if not path or "\\" in path or path.startswith("/"):
+            raise ValueError(f"unsafe payload path: {path!r}")
+        normalized = posixpath.normpath(path)
+        if (normalized != path or normalized == ".."
+                or normalized.startswith("../")):
+            raise ValueError(f"non-normalized payload path: {path!r}")
+        if normalized in seen:
+            raise ValueError(f"duplicate normalized payload path: {path!r}")
+        seen.add(normalized)
+        clean.append({"path": normalized, "bytes": int(size),
+                      "sha256": digest})
+    clean.sort(key=lambda entry: entry["path"])
+    manifest_obj = {"schema": 1, "files": clean}
+    canonical = json.dumps(manifest_obj, sort_keys=True,
+                           separators=(",", ":")).encode()
+    return manifest_obj, hashlib.sha256(canonical).hexdigest()
+
+
+def payload_manifest(site_root):
+    """Cryptographically identify every regular file under site_root."""
+    site_root = Path(site_root)
+    if not site_root.is_dir():
+        raise ValueError(f"{site_root}: site directory does not exist")
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(site_root, followlinks=False):
+        base = Path(dirpath)
+        for name in list(dirnames):
+            if (base / name).is_symlink():
+                raise ValueError(
+                    "symlink not allowed in payload: "
+                    f"{(base / name).relative_to(site_root).as_posix()}")
+        for name in filenames:
+            path = base / name
+            rel = path.relative_to(site_root).as_posix()
+            if path.is_symlink():
+                raise ValueError(f"symlink not allowed in payload: {rel}")
+            if not path.is_file():
+                raise ValueError(f"not a regular file in payload: {rel}")
+            size, digest = _file_digest(path)
+            entries.append((rel, size, digest))
+    return canonical_payload(entries)
+
+
 def _capture(site):
     return publish_ledger.capture(site)
 
 
-def compare(state, candidate, ledger=None, allow_rollback=False):
+def compare(state, candidate, ledger=None, allow_rollback=False,
+            payload_sha=None):
     """Return {'pending', 'missing', 'regressions', 'ledger'} problem lists.
 
     Regressions are checked against BOTH the current deployed state and the
@@ -125,7 +186,11 @@ def compare(state, candidate, ledger=None, allow_rollback=False):
     result = {"pending": [], "missing": [], "regressions": [], "ledger": []}
     pending = state.get("pending")
     if pending:
-        same = pending.get("manifest_sha256") == manifest(candidate)
+        if payload_sha is not None:
+            same = pending.get("manifest_sha256") == payload_sha
+        else:
+            same = (pending.get("products_manifest_sha256")
+                    == manifest(candidate))
         if not same:
             result["pending"].append(
                 f"pending deployment from run {pending.get('run_id')} "
@@ -156,15 +221,19 @@ def compare(state, candidate, ledger=None, allow_rollback=False):
     return result
 
 
-def check(state, candidate, ledger=None, allow_rollback=False):
-    result = compare(state, candidate, ledger, allow_rollback)
+def check(state, candidate, ledger=None, allow_rollback=False,
+          payload_sha=None):
+    result = compare(state, candidate, ledger, allow_rollback, payload_sha)
     return [p for key in ("pending", "missing", "regressions", "ledger")
             for p in result[key]]
 
 
 def begin(state, candidate, *, run_id, commit, job, ledger=None,
-          allow_rollback=False, reason=None, operator=None):
-    problems = check(state, candidate, ledger, allow_rollback)
+          allow_rollback=False, reason=None, operator=None,
+          payload=None, payload_sha=None):
+    if payload is None or payload_sha is None:
+        raise ValueError("complete payload manifest is required")
+    problems = check(state, candidate, ledger, allow_rollback, payload_sha)
     if problems:
         raise ValueError("; ".join(problems))
     if allow_rollback and (compare(state, candidate)["regressions"]
@@ -191,7 +260,9 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
         "commit": commit,
         "job": job,
         "created_utc": now_utc(),
-        "manifest_sha256": manifest(candidate),
+        "manifest_sha256": payload_sha,
+        "payload": payload,
+        "products_manifest_sha256": manifest(candidate),
         "products": candidate,
         "rollback": rollback,
     }
@@ -222,19 +293,36 @@ def finish(state, *, status, run_id, page_url=None, note=None):
     if status == "success":
         previous = {}
         for directory, entry in pending["products"].items():
-            if directory in new["deployed"]:
-                previous[directory] = new["deployed"][directory]
             recorded = dict(
                 entry, manifest_sha256=product_manifest(entry),
                 run_id=str(run_id), commit=pending.get("commit"),
                 deployed_utc=now_utc())
-            new["deployed"][directory] = recorded
+            existing = new["deployed"].get(directory)
+            if (existing is not None
+                    and existing.get("manifest_sha256")
+                    == recorded["manifest_sha256"]):
+                # This run published the site but did not change the product:
+                # keep the identity of the run that actually changed it.
+                recorded = existing
+            else:
+                if existing is not None:
+                    previous[directory] = existing
+                new["deployed"][directory] = recorded
             high = new["high_water"].get(directory)
             # High-water only ever moves forward: a rollback keeps the
             # historical maximum so an unrelated stale candidate cannot
             # ride on the rollback authorization.
             if high is None or publish_ledger.check_entry(high, recorded) is None:
                 new["high_water"][directory] = recorded
+        files = pending.get("payload", {}).get("files", [])
+        new["last_payload"] = {
+            "manifest_sha256": pending.get("manifest_sha256"),
+            "file_count": len(files),
+            "total_bytes": sum(int(f.get("bytes", 0)) for f in files),
+            "run_id": str(run_id),
+            "commit": pending.get("commit"),
+            "deployed_utc": now_utc(),
+        }
         if pending.get("rollback"):
             record["rollback"] = dict(pending["rollback"], previous=previous)
         new["pending"] = None
@@ -311,6 +399,21 @@ def reconcile(state, *, decision, run_id, revision, commit, job, manifest_sha,
     raise ValueError(f"unknown decision {decision!r}")
 
 
+def verify_pending(state, site_root):
+    """Return [] when the on-disk payload still matches the pending intent."""
+    pending = state.get("pending")
+    if not pending:
+        return ["no pending deployment intent"]
+    try:
+        _, digest = payload_manifest(site_root)
+    except (OSError, ValueError) as exc:
+        return [f"payload unreadable: {exc}"]
+    if digest != pending.get("manifest_sha256"):
+        return [f"deployment payload changed since intent "
+                f"({digest[:16]} != {str(pending.get('manifest_sha256'))[:16]})"]
+    return []
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--state", default=DEFAULT_STATE)
@@ -330,6 +433,9 @@ def main(argv=None):
     p_begin.add_argument("--allow-rollback", action="store_true")
     p_begin.add_argument("--reason")
     p_begin.add_argument("--operator")
+
+    p_verify = sub.add_parser("verify")
+    p_verify.add_argument("--site", default="site")
 
     p_finish = sub.add_parser("finish")
     p_finish.add_argument("--status", required=True,
@@ -359,8 +465,9 @@ def main(argv=None):
         state = load(args.state)
         if args.command == "check":
             ledger = publish_ledger.load(args.ledger)
+            _, payload_sha = payload_manifest(args.site)
             problems = check(state, _capture(args.site), ledger,
-                             args.allow_rollback)
+                             args.allow_rollback, payload_sha)
             for problem in problems:
                 print(f"FAIL {problem}")
             print(f"deployment state: {len(problems)} problem(s), "
@@ -368,14 +475,23 @@ def main(argv=None):
             return 1 if problems else 0
         if args.command == "begin":
             ledger = publish_ledger.load(args.ledger)
+            payload, payload_sha = payload_manifest(args.site)
             new = begin(state, _capture(args.site), run_id=args.run_id,
                         commit=args.commit, job=args.job, ledger=ledger,
                         allow_rollback=args.allow_rollback,
-                        reason=args.reason, operator=args.operator)
+                        reason=args.reason, operator=args.operator,
+                        payload=payload, payload_sha=payload_sha)
             write_atomic(args.state, new)
             print(f"deployment intent recorded: revision {new['revision']}, "
-                  f"manifest {new['pending']['manifest_sha256'][:16]}")
+                  f"payload {new['pending']['manifest_sha256'][:16]} "
+                  f"({len(payload['files'])} files)")
             return 0
+        if args.command == "verify":
+            problems = verify_pending(state, args.site)
+            for problem in problems:
+                print(f"FAIL {problem}")
+            print(f"payload verify: {len(problems)} problem(s)")
+            return 1 if problems else 0
         if args.command == "finish":
             new = finish(state, status=args.status, run_id=args.run_id,
                          page_url=args.page_url, note=args.note)
