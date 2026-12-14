@@ -3544,6 +3544,8 @@ class FastOutputPersistenceTests(unittest.TestCase):
     def _repo(self):
         origin = self.root / "origin.git"
         subprocess.run(["git", "init", "--bare", "-q", str(origin)], check=True)
+        subprocess.run(["git", "-C", str(origin), "symbolic-ref", "HEAD",
+                        "refs/heads/main"], check=True)
         work = self.root / "work"
         subprocess.run(["git", "init", "-q", str(work)], check=True)
         for key, value in (("user.name", "t"), ("user.email", "t@t")):
