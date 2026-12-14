@@ -36,6 +36,7 @@ import deployment_state_ref  # noqa: E402
 import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
 import publish_ledger  # noqa: E402
+import sync_pages_recovery  # noqa: E402
 import remote_content  # noqa: E402
 import verify_live_site  # noqa: E402
 import verify_site_integrity  # noqa: E402
@@ -2950,6 +2951,155 @@ class CleanupRunGuardTests(unittest.TestCase):
                      "update_fast_live.yml"):
             text = (REPO / ".github" / "workflows" / name).read_text()
             self.assertIn("group: pages-publish", text, name)
+
+
+class PagesRecoverySyncTests(_ServerTestCase):
+    def setUp(self):
+        super().setUp()
+        self.origin = self.root / "origin.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(self.origin)], check=True)
+        self.work = self.root / "work"
+        subprocess.run(["git", "init", "-q", str(self.work)], check=True)
+        for key, value in (("user.name", "t"), ("user.email", "t@t")):
+            subprocess.run(["git", "-C", str(self.work), "config", key, value], check=True)
+        (self.work / "f.txt").write_text("1")
+        subprocess.run(["git", "-C", str(self.work), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qm", "c1"], check=True)
+        self.c1 = self._git("rev-parse", "HEAD")
+        (self.work / "f.txt").write_text("2")
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qam", "c2"], check=True)
+        self.c2 = self._git("rev-parse", "HEAD")
+        subprocess.run(["git", "-C", str(self.work), "remote", "add", "origin",
+                        str(self.origin)], check=True)
+        # git init may default to master on the runner; the tests use main.
+        subprocess.run(["git", "-C", str(self.work), "branch", "-M", "main"],
+                       check=True)
+        subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin",
+                        "main"], check=True)
+        subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin",
+                        f"{self.c1}:refs/heads/pages-recovery"], check=True)
+
+    def _git(self, *args):
+        return subprocess.run(["git", "-C", str(self.work), *args],
+                              capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def _remote(self, ref):
+        return subprocess.run(["git", "-C", str(self.origin), "rev-parse", ref],
+                              capture_output=True, text=True,
+                              check=True).stdout.strip()
+
+    def _cli(self, *extra):
+        return subprocess.run(
+            [sys.executable, str(REPO / "scripts" / "sync_pages_recovery.py"),
+             "--remote", "origin", "--target-ref", "refs/heads/main",
+             "--sync-ref", "refs/heads/pages-recovery",
+             "--ancestry", "local", *extra],
+            cwd=self.work, capture_output=True, text=True)
+
+    def test_decide(self):
+        self.assertEqual(sync_pages_recovery.decide(
+            "b", "a", "ahead")[0], "fast-forward")
+        self.assertEqual(sync_pages_recovery.decide("a", "a", None)[0], "already")
+        self.assertEqual(sync_pages_recovery.decide("b", "a", "diverged")[0], "refuse")
+        self.assertEqual(sync_pages_recovery.decide(None, "a", None)[0], "invalid")
+
+    def test_real_fast_forward(self):
+        result = self._cli()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self._remote("refs/heads/pages-recovery"),
+                         self._remote("refs/heads/main"))
+
+    def test_already_synchronized(self):
+        self._cli()
+        result = self._cli()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_non_fast_forward_divergence_refused(self):
+        subprocess.run(["git", "-C", str(self.work), "checkout", "-q", self.c1],
+                       check=True)
+        (self.work / "f.txt").write_text("diverged")
+        subprocess.run(["git", "-C", str(self.work), "commit", "-qam", "d1"],
+                       check=True)
+        divergent = self._git("rev-parse", "HEAD")
+        subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin",
+                        f"{divergent}:refs/heads/pages-recovery"], check=True)
+        result = self._cli()
+        self.assertEqual(result.returncode, 3, result.stdout + result.stderr)
+        self.assertEqual(self._remote("refs/heads/pages-recovery"), divergent)
+
+    def test_missing_target_ref_is_invalid(self):
+        result = self._cli("--target-ref", "refs/heads/absent")
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+    def test_unreachable_remote_is_invalid(self):
+        result = self._cli("--remote", str(self.root / "nope.git"))
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+
+    def _sync(self, reads, push, relation=None):
+        sequence = list(reads)
+        def shas_fn(*_args):
+            return sequence.pop(0) if len(sequence) > 1 else sequence[0]
+        return sync_pages_recovery.sync(
+            "origin", "refs/heads/main", "refs/heads/pages-recovery",
+            relation or (lambda _s, _t: "ahead"),
+            shas_fn=shas_fn, push_fn=push, log=lambda _m: None)
+
+    def test_main_advancing_before_push_replans(self):
+        pushed = []
+        self.assertEqual(self._sync(
+            [("b1", "a"), ("b2", "a"), ("b2", "a"), ("b2", "a")],
+            pushed.append), 0)
+        self.assertEqual(pushed, ["b2"])
+
+    def test_sync_advancing_before_push_refuses(self):
+        pushed = []
+        self.assertEqual(self._sync(
+            [("b1", "a"), ("b1", "c"), ("b1", "c")], pushed.append,
+            relation=lambda s, t: "ahead" if (s, t) == ("a", "b1") else "diverged"), 3)
+        self.assertEqual(pushed, [])
+
+    def test_push_rejection_retries(self):
+        pushed = []
+        def push(sha):
+            pushed.append(sha)
+            if len(pushed) == 1:
+                raise RuntimeError("non-fast-forward")
+        self.assertEqual(self._sync([("b1", "a")], push), 0)
+        self.assertEqual(pushed, ["b1", "b1"])
+
+    def test_read_failure_stops(self):
+        def shas_fn(*_args):
+            raise RuntimeError("api down")
+        self.assertEqual(sync_pages_recovery.sync(
+            "origin", "refs/heads/main", "refs/heads/pages-recovery",
+            lambda _s, _t: "ahead", shas_fn=shas_fn,
+            push_fn=lambda _sha: None, log=lambda _m: None), 2)
+
+    # ---- workflow static checks ----
+    def _workflow(self):
+        return (REPO / ".github" / "workflows" /
+                "sync-pages-recovery.yml").read_text()
+
+    def test_workflow_trigger_permissions_and_lock(self):
+        text = self._workflow()
+        self.assertIn("branches: [main]", text)
+        self.assertIn("contents: write", text)
+        self.assertIn("group: pages-recovery-sync", text)
+        self.assertIn("cancel-in-progress: false", text)
+
+    def test_workflow_cannot_deploy_or_modify_main(self):
+        text = self._workflow()
+        for forbidden in ("deploy-pages", "upload-pages-artifact",
+                          "configure-pages", "pages: write", "id-token: write",
+                          "git push origin main", "refs/heads/main:"):
+            self.assertNotIn(forbidden, text, forbidden)
+
+    def test_script_has_no_force_or_destructive_push(self):
+        text = (REPO / "scripts" / "sync_pages_recovery.py").read_text()
+        for forbidden in ("--force", "push --delete", "reset --hard",
+                          "update-ref", '"+'):
+            self.assertNotIn(forbidden, text, forbidden)
 
 
 class WorkflowSafetyTests(unittest.TestCase):
