@@ -37,6 +37,7 @@ import live_sync_audit  # noqa: E402
 import publish_guard  # noqa: E402
 import publish_ledger  # noqa: E402
 import remote_content  # noqa: E402
+import verify_live_site  # noqa: E402
 import verify_site_integrity  # noqa: E402
 from remote_content import InvalidRemoteContent  # noqa: E402
 
@@ -72,6 +73,21 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         status, body, ctype = self._route()
+        path = self.path.split("?", 1)[0]
+        if self.headers.get("Range") and path in self.server.ranges:
+            mode = self.server.ranges[path]
+            if mode == "ok":
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes 0-0/{len(body)}")
+                self.send_header("Content-Length", "1")
+                self.end_headers()
+                self.wfile.write(body[:1] or b"X")
+                return
+            if mode == "unsat":
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(body)}")
+                self.end_headers()
+                return
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -98,6 +114,7 @@ class _ServerTestCase(unittest.TestCase):
         cls.server.routes = {}
         cls.server.deleted = []
         cls.server.hits = {}
+        cls.server.ranges = {}
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
@@ -110,6 +127,7 @@ class _ServerTestCase(unittest.TestCase):
     def setUp(self):
         self.server.routes = {}
         self.server.hits = {}
+        self.server.ranges = {}
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -2493,6 +2511,207 @@ class CleanupSafetyTests(_ServerTestCase):
                 "cleanup_artifacts.yml").read_text()
         segment = text[text.index("Upload deletion audit"):]
         self.assertIn("if: always()", segment)
+
+
+class ActionPinningTests(unittest.TestCase):
+    SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+    @classmethod
+    def violations(cls, text):
+        problems = []
+        for line in text.splitlines():
+            match = re.search(r"uses:\s*(\S+)", line)
+            if not match:
+                continue
+            ref = match.group(1)
+            if ref.startswith("./"):
+                continue  # local action or local reusable workflow
+            if ref.startswith("docker://"):
+                problems.append((ref, "docker action is not pinned"))
+                continue
+            if "@" not in ref:
+                problems.append((ref, "no ref"))
+                continue
+            target, version = ref.rsplit("@", 1)
+            if not cls.SHA_RE.match(version):
+                problems.append((ref, "not a 40-character commit SHA"))
+        return problems
+
+    def test_every_workflow_action_is_pinned(self):
+        for path in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+            self.assertEqual(self.violations(path.read_text()), [], path.name)
+
+    def test_checker_rejects_unpinned_and_malformed(self):
+        self.assertTrue(self.violations("      - uses: actions/checkout@v7\n"))
+        self.assertTrue(self.violations("      - uses: actions/checkout@1234abcd\n"))
+        self.assertTrue(self.violations(
+            "      - uses: actions/checkout@Z" + "a" * 39 + "\n"))
+
+    def test_checker_accepts_pinned_and_local(self):
+        self.assertFalse(self.violations(
+            "      - uses: actions/checkout@" + "a" * 40 + " # v7\n"))
+        self.assertFalse(self.violations(
+            "      - uses: ./.github/actions/local\n"))
+        self.assertFalse(self.violations(
+            "      - uses: owner/repo/.github/workflows/x.yml@" + "b" * 40 + "\n"))
+
+
+class LiveSiteVerifierTests(_ServerTestCase):
+    def setUp(self):
+        super().setUp()
+        self.site = self.root / "site"
+        self.files = {
+            "a/current.png": make_png(),
+            "a/metadata.json": json.dumps(META).encode(),
+            "kml/x.kml": b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document/></kml>',
+            "index.html": b"<html>ok</html>",
+            ".nojekyll": b"",
+        }
+        for rel, data in self.files.items():
+            path = self.site / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            self.server.routes["/" + rel] = (200, data, "text/plain")
+        self.manifest, self.sha = deployment_state.payload_manifest(self.site)
+        self.state_path = self.root / "state.json"
+        state = deployment_state.empty_state()
+        state["last_payload"] = {"manifest_sha256": self.sha, "commit": "abc"}
+        self.state_path.write_text(json.dumps(state))
+
+    def _route(self, rel, body, status=200):
+        self.server.routes["/" + rel] = (status, body, "text/plain")
+
+    def _verify(self, **overrides):
+        return verify_live_site.verify(
+            self.base, self.site, self.state_path,
+            sleep=lambda _s: None, **overrides)
+
+    def _status(self, report, rel):
+        return next(a["status"] for a in report["assets"] if a["path"] == rel)
+
+    def test_complete_valid_site_passes(self):
+        report = self._verify()
+        self.assertTrue(report["ok"], report)
+        self.assertEqual(report["summary"], {"ok": 5})
+
+    def test_zero_byte_response_fails(self):
+        self._route("a/current.png", b"")
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertEqual(self._status(report, "a/current.png"), "zero_byte")
+
+    def test_truncated_response_fails(self):
+        self._route("a/current.png", self.files["a/current.png"][:10])
+        report = self._verify()
+        self.assertEqual(self._status(report, "a/current.png"), "truncated")
+
+    def test_correct_length_wrong_hash_fails(self):
+        self._route("index.html", b"<html>no</html>")
+        report = self._verify()
+        self.assertEqual(self._status(report, "index.html"), "hash_mismatch")
+
+    def test_missing_asset_fails(self):
+        del self.server.routes["/kml/x.kml"]
+        report = self._verify()
+        self.assertEqual(self._status(report, "kml/x.kml"), "missing")
+
+    def test_html_error_page_with_200_fails(self):
+        self._route("a/current.png", b"<!DOCTYPE html><html>error</html>")
+        report = self._verify()
+        self.assertEqual(self._status(report, "a/current.png"), "html_error")
+
+    def test_malformed_png_fails(self):
+        damaged = bytearray(self.files["a/current.png"])
+        damaged[-20] ^= 0xFF
+        self._route("a/current.png", bytes(damaged))
+        report = self._verify()
+        self.assertEqual(self._status(report, "a/current.png"), "malformed")
+
+    def test_malformed_kml_fails(self):
+        broken = self.files["kml/x.kml"].replace(b"</kml>", b"</kmX>")
+        self.assertNotEqual(broken, self.files["kml/x.kml"])
+        self._route("kml/x.kml", broken)
+        report = self._verify()
+        self.assertEqual(self._status(report, "kml/x.kml"), "malformed")
+
+    def test_malformed_json_fails(self):
+        broken = self.files["a/metadata.json"].replace(b'"product"', b'"producX"', 1)
+        self._route("a/metadata.json", broken)
+        report = self._verify()
+        self.assertEqual(self._status(report, "a/metadata.json"), "malformed")
+
+    def test_extra_served_asset_is_reported(self):
+        listing = self.root / "served.txt"
+        listing.write_text("\n".join(sorted(
+            list(self.files) + ["extra/unexpected.txt"])) + "\n")
+        report = self._verify(live_paths=listing)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["extras"], ["extra/unexpected.txt"])
+
+    def test_429_is_retried(self):
+        self.server.routes["/index.html"] = [
+            (429, b"", "text/plain"),
+            (200, self.files["index.html"], "text/html")]
+        report = self._verify()
+        self.assertEqual(self._status(report, "index.html"), "ok")
+
+    def test_5xx_exhausted_fails(self):
+        self.server.routes["/index.html"] = [(500, b"", "text/plain")]
+        report = self._verify(max_attempts=2)
+        self.assertEqual(self._status(report, "index.html"), "http_error")
+
+    def test_connection_failure_fails(self):
+        server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        port = server.server_address[1]
+        server.server_close()
+        record = verify_live_site.verify_asset(
+            f"http://127.0.0.1:{port}", {"path": "x.png", "bytes": 1,
+                                        "sha256": "0" * 64},
+            max_attempts=1, sleep=lambda _s: None)
+        self.assertEqual(record["status"], "http_error")
+
+    def test_range_probe_semantics(self):
+        self.server.ranges["/a/current.png"] = "ok"
+        result = verify_live_site.probe_asset(
+            self.base, "a/current.png", sleep=lambda _s: None)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["mode"], "range")
+        self.assertEqual(result["total"], len(self.files["a/current.png"]))
+
+    def test_unsatisfied_range_is_not_success(self):
+        self.server.ranges["/a/current.png"] = "unsat"
+        result = verify_live_site.probe_asset(
+            self.base, "a/current.png", sleep=lambda _s: None)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["mode"], "unsatisfied")
+
+    def test_range_ignored_by_server_is_still_valid_delivery(self):
+        result = verify_live_site.probe_asset(
+            self.base, "a/current.png", sleep=lambda _s: None)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["mode"], "full")
+
+    def test_manifest_hash_mismatch_blocks(self):
+        state = json.loads(self.state_path.read_text())
+        state["last_payload"]["manifest_sha256"] = "0" * 64
+        self.state_path.write_text(json.dumps(state))
+        report = self._verify()
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["identity_failures"])
+
+    def test_pending_or_ambiguous_intent_blocks(self):
+        for pending in ({"state": "intent"}, {"state": "ambiguous"}):
+            state = json.loads(self.state_path.read_text())
+            state["pending"] = pending
+            self.state_path.write_text(json.dumps(state))
+            report = self._verify()
+            self.assertFalse(report["ok"])
+            self.assertTrue(any("pending" in f for f in report["identity_failures"]))
+
+    def test_source_commit_mismatch_blocks(self):
+        report = self._verify(source_commit="different")
+        self.assertFalse(report["ok"])
+        self.assertTrue(report["identity_failures"])
 
 
 class WorkflowSafetyTests(unittest.TestCase):

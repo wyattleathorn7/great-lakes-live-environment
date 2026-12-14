@@ -47,17 +47,17 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout recovery target (content only)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
           path: target
           persist-credentials: false
       - name: Checkout trusted tooling
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           path: tooling
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
           cache: pip
@@ -104,8 +104,8 @@ jobs:
           ROLLBACK_REASON: ${{ inputs.rollback_reason }}
           OPERATOR: ${{ github.actor }}
         run: bash scripts/deploy_state_begin.sh
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         id: pages_artifact
         with:
           path: ${{ runner.temp }}/pages-payload
@@ -128,7 +128,7 @@ jobs:
           SITE: ${{ runner.temp }}/pages-payload
         run: bash scripts/deploy_state_verify.sh
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
       - name: Record deployment success
         if: success()
         working-directory: tooling
