@@ -1899,8 +1899,107 @@ class ArtifactIdentityTests(_ServerTestCase):
             artifact_identity.fetch_artifact(123, "o/r", "token", self.base)
 
     def test_fetch_api_unavailable_raises(self):
+        # A persistent 404 is now a bounded-retry failure, not an instant raise.
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            artifact_identity.fetch_artifact(
+                999, "o/r", "token", self.base, max_attempts=2,
+                sleep=lambda _s: None)
+
+    def test_404_then_success_is_retried(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (404, b"", "application/json"),
+            (200, json.dumps(self.GOOD).encode(), "application/json")]
+        delays = []
+        data = artifact_identity.fetch_artifact(
+            "123", "o/r", "token", self.base, sleep=delays.append)
+        self.assertEqual(data["id"], 123)
+        self.assertEqual(delays, [1])
+
+    def test_multiple_404_then_success(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (404, b"", "application/json")] * 3 + [
+            (200, json.dumps(self.GOOD).encode(), "application/json")]
+        delays = []
+        artifact_identity.fetch_artifact(
+            "123", "o/r", "token", self.base, sleep=delays.append)
+        self.assertEqual(delays, [1, 2, 4])
+
+    def test_persistent_404_uses_bounded_backoff(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (404, b"", "application/json")]
+        delays = []
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            artifact_identity.fetch_artifact(
+                "123", "o/r", "token", self.base, sleep=delays.append)
+        self.assertEqual(delays, [1, 2, 4, 8, 8, 8, 8])  # 8 attempts, 7 sleeps
+        self.assertEqual(self.server.hits["/repos/o/r/actions/artifacts/123"], 8)
+
+    def test_no_sleep_after_final_attempt(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (404, b"", "application/json")]
+        delays = []
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            artifact_identity.fetch_artifact(
+                "123", "o/r", "token", self.base, max_attempts=2,
+                sleep=delays.append)
+        self.assertEqual(delays, [1])
+
+    def test_401_and_403_fail_immediately(self):
+        for code in (401, 403):
+            self.server.hits = {}
+            self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+                (code, b"", "application/json")]
+            delays = []
+            with self.assertRaises(urllib.error.HTTPError):
+                artifact_identity.fetch_artifact(
+                    "123", "o/r", "token", self.base, sleep=delays.append)
+            self.assertEqual(delays, [])
+            self.assertEqual(
+                self.server.hits["/repos/o/r/actions/artifacts/123"], 1)
+
+    def test_other_api_errors_preserve_behavior(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (500, b"", "application/json")]
         with self.assertRaises(urllib.error.HTTPError):
-            artifact_identity.fetch_artifact(999, "o/r", "token", self.base)
+            artifact_identity.fetch_artifact(
+                "123", "o/r", "token", self.base, sleep=lambda _s: None)
+
+    def test_returned_artifact_still_validated(self):
+        bad = dict(self.GOOD, name="other")
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (200, json.dumps(bad).encode(), "application/json")]
+        data = artifact_identity.fetch_artifact(
+            "123", "o/r", "token", self.base, sleep=lambda _s: None)
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            artifact_identity.validate_artifact(
+                data, artifact_id=123, name="github-pages", run_id=555,
+                run_head_sha="dispatch-sha", source_commit_sha="source-sha",
+                repository_id=42)
+
+    def test_no_fallback_to_a_different_artifact(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (404, b"", "application/json")]
+        self.server.routes["/repos/o/r/actions/artifacts/999"] = [
+            (200, json.dumps(dict(self.GOOD, id=999)).encode(),
+             "application/json")]
+        with self.assertRaises(artifact_identity.InvalidArtifact):
+            artifact_identity.fetch_artifact(
+                "123", "o/r", "token", self.base, max_attempts=2,
+                sleep=lambda _s: None)
+        self.assertEqual(
+            self.server.hits.get("/repos/o/r/actions/artifacts/999", 0), 0)
+
+    def test_token_is_not_in_the_error_message(self):
+        self.server.routes["/repos/o/r/actions/artifacts/123"] = [
+            (404, b"", "application/json")]
+        try:
+            artifact_identity.fetch_artifact(
+                "123", "o/r", "super-secret-token", self.base,
+                max_attempts=2, sleep=lambda _s: None)
+        except artifact_identity.InvalidArtifact as exc:
+            self.assertNotIn("super-secret-token", str(exc))
+        else:
+            self.fail("expected InvalidArtifact")
 
 
 class ArtifactIdentityWorkflowTests(_ServerTestCase):

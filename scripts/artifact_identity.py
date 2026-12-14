@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,13 +30,24 @@ from pathlib import Path
 API_VERSION = "2022-11-28"
 DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
 UA = "great-lakes-live-environment artifact-identity/1"
+# A freshly finalized artifact can briefly return 404 from the Artifacts API.
+# Retry only that lookup, only on 404, with a bounded capped backoff.
+LOOKUP_MAX_ATTEMPTS = 8
+LOOKUP_DELAYS = (1, 2, 4, 8, 8, 8, 8)
 
 
 class InvalidArtifact(ValueError):
     """The artifact metadata is missing or does not match the upload."""
 
 
-def fetch_artifact(artifact_id, repo, token, api_url, timeout=30):
+def fetch_artifact(artifact_id, repo, token, api_url, timeout=30,
+                   max_attempts=LOOKUP_MAX_ATTEMPTS, sleep=time.sleep):
+    """Fetch artifact metadata, retrying ONLY a 404 visibility race.
+
+    A just-finalized artifact may not be visible to the Artifacts API for a
+    few seconds.  Every other HTTP error is raised immediately, and the
+    returned document still goes through validate_artifact unchanged.
+    """
     url = (f"{api_url.rstrip('/')}/repos/{repo}"
            f"/actions/artifacts/{artifact_id}")
     request = urllib.request.Request(url, headers={
@@ -44,8 +56,19 @@ def fetch_artifact(artifact_id, repo, token, api_url, timeout=30):
         "X-GitHub-Api-Version": API_VERSION,
         "User-Agent": UA,
     })
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        body = response.read()
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                body = response.read()
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                raise
+            if attempt >= max_attempts:
+                raise InvalidArtifact(
+                    f"artifact {artifact_id} not visible after "
+                    f"{max_attempts} attempts (HTTP 404)") from exc
+            sleep(LOOKUP_DELAYS[min(attempt - 1, len(LOOKUP_DELAYS) - 1)])
     try:
         return json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
