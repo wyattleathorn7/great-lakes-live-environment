@@ -1,0 +1,43 @@
+name: Sync pages-recovery to main
+
+# Fast-forward the deployment-authorized ref (pages-recovery) to main after
+# changes land. The github-pages environment permits only pages-recovery, so
+# publishers must be dispatched on it while main remains the content source.
+#
+# This workflow never deploys Pages, never modifies main, never reads the live
+# site, and never force-pushes: the update is a plain fast-forward push.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write   # fast-forward update of refs/heads/pages-recovery only
+
+# Dedicated group: synchronization runs serialize; a stale run cannot
+# overwrite a newer result because every push is fast-forward-only.
+concurrency:
+  group: pages-recovery-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Fast-forward pages-recovery (never force)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/sync_pages_recovery.py \
+            --remote origin \
+            --target-ref refs/heads/main \
+            --sync-ref refs/heads/pages-recovery \
+            --ancestry api \
+            --repo "${{ github.repository }}"
