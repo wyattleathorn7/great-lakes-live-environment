@@ -33,11 +33,12 @@ jobs:
           python-version: "3.12"
       - name: Fast-forward pages-recovery (never force)
         env:
-          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python scripts/sync_pages_recovery.py \
             --remote origin \
             --target-ref refs/heads/main \
             --sync-ref refs/heads/pages-recovery \
             --ancestry api \
+            --update api \
             --repo "${{ github.repository }}"

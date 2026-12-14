@@ -104,6 +104,19 @@ class _Handler(BaseHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 
+    def do_PATCH(self):
+        length = int(self.headers.get("Content-Length", 0))
+        self.server.patch_bodies.append(self.rfile.read(length).decode())
+        status, body, ctype = self._route()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        if status == 429:
+            self.send_header("Retry-After", "2")
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
     def log_message(self, *args):
         pass
 
@@ -116,6 +129,7 @@ class _ServerTestCase(unittest.TestCase):
         cls.server.deleted = []
         cls.server.hits = {}
         cls.server.ranges = {}
+        cls.server.patch_bodies = []
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
         cls.thread.start()
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
@@ -129,6 +143,7 @@ class _ServerTestCase(unittest.TestCase):
         self.server.routes = {}
         self.server.hits = {}
         self.server.ranges = {}
+        self.server.patch_bodies = []
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
@@ -3076,6 +3091,81 @@ class PagesRecoverySyncTests(_ServerTestCase):
             lambda _s, _t: "ahead", shas_fn=shas_fn,
             push_fn=lambda _sha: None, log=lambda _m: None), 2)
 
+    def _patch_route(self, status=200, sha="b1"):
+        body = (json.dumps({"object": {"sha": sha}}).encode()
+                if status == 200 else b'{"message": "Reference update failed"}')
+        self.server.routes["/repos/o/r/git/refs/heads/pages-recovery"] = (
+            status, body, "application/json")
+
+    def test_api_update_sends_force_false(self):
+        self._patch_route()
+        self.assertEqual(sync_pages_recovery.api_update_ref(
+            self.base, "o/r", "token", "refs/heads/pages-recovery", "b1"), "b1")
+        self.assertEqual(json.loads(self.server.patch_bodies[-1]),
+                         {"sha": "b1", "force": False})
+
+    def test_api_non_fast_forward_is_rejected(self):
+        self._patch_route(status=422)
+        with self.assertRaises(sync_pages_recovery.RefUpdateRejected):
+            sync_pages_recovery.api_update_ref(
+                self.base, "o/r", "token", "refs/heads/pages-recovery", "b1")
+
+    def test_api_transient_failure_retries(self):
+        self.server.routes["/repos/o/r/git/refs/heads/pages-recovery"] = [
+            (429, b"", "application/json"),
+            (200, json.dumps({"object": {"sha": "b1"}}).encode(),
+             "application/json")]
+        delays = []
+        self.assertEqual(sync_pages_recovery.api_update_ref(
+            self.base, "o/r", "token", "refs/heads/pages-recovery", "b1",
+            sleep=delays.append), "b1")
+        self.assertEqual(delays, [2.0])
+
+    def test_api_permanent_failure_does_not_retry(self):
+        self._patch_route(status=403)
+        with self.assertRaises(RuntimeError):
+            sync_pages_recovery.api_update_ref(
+                self.base, "o/r", "token", "refs/heads/pages-recovery", "b1",
+                sleep=lambda _s: None)
+        self.assertEqual(
+            self.server.hits["/repos/o/r/git/refs/heads/pages-recovery"], 1)
+
+    def test_api_exhausted_retries_raise(self):
+        self._patch_route(status=503)
+        with self.assertRaises(urllib.error.HTTPError):
+            sync_pages_recovery.api_update_ref(
+                self.base, "o/r", "token", "refs/heads/pages-recovery", "b1",
+                max_attempts=2, sleep=lambda _s: None)
+
+    def test_sync_refuses_on_api_rejection(self):
+        def push(_sha):
+            raise sync_pages_recovery.RefUpdateRejected("422")
+        self.assertEqual(sync_pages_recovery.sync(
+            "origin", "refs/heads/main", "refs/heads/pages-recovery",
+            lambda _s, _t: "ahead",
+            shas_fn=lambda *_: ("b1", "a"), push_fn=push,
+            log=lambda _m: None), 3)
+
+    def test_post_update_later_fast_forward_is_accepted(self):
+        reads = [("b1", "a"), ("b1", "a"), ("b1", "c")]
+        def shas_fn(*_args):
+            return reads.pop(0)
+        relation = lambda s, t: "ahead" if (s, t) in {("a", "b1"), ("b1", "c")} else "diverged"
+        self.assertEqual(sync_pages_recovery.sync(
+            "origin", "refs/heads/main", "refs/heads/pages-recovery",
+            relation, shas_fn=shas_fn, push_fn=lambda _s: None,
+            log=lambda _m: None), 0)
+
+    def test_post_update_unexpected_state_fails(self):
+        reads = [("b1", "a"), ("b1", "a"), ("b1", "x")]
+        def shas_fn(*_args):
+            return reads.pop(0)
+        relation = lambda s, t: "ahead" if (s, t) == ("a", "b1") else "diverged"
+        self.assertEqual(sync_pages_recovery.sync(
+            "origin", "refs/heads/main", "refs/heads/pages-recovery",
+            relation, shas_fn=shas_fn, push_fn=lambda _s: None,
+            log=lambda _m: None), 5)
+
     # ---- workflow static checks ----
     def _workflow(self):
         return (REPO / ".github" / "workflows" /
@@ -3087,6 +3177,8 @@ class PagesRecoverySyncTests(_ServerTestCase):
         self.assertIn("contents: write", text)
         self.assertIn("group: pages-recovery-sync", text)
         self.assertIn("cancel-in-progress: false", text)
+        self.assertIn("--update api", text)
+        self.assertNotIn("git push", text)
 
     def test_workflow_cannot_deploy_or_modify_main(self):
         text = self._workflow()
@@ -3098,8 +3190,9 @@ class PagesRecoverySyncTests(_ServerTestCase):
     def test_script_has_no_force_or_destructive_push(self):
         text = (REPO / "scripts" / "sync_pages_recovery.py").read_text()
         for forbidden in ("--force", "push --delete", "reset --hard",
-                          "update-ref", '"+'):
+                          "update-ref", '"+"', '"force": True', "force=true"):
             self.assertNotIn(forbidden, text, forbidden)
+        self.assertIn('"force": False', text)
 
 
 class WorkflowSafetyTests(unittest.TestCase):
