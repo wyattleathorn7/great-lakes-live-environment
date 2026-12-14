@@ -2971,6 +2971,9 @@ class PagesRecoverySyncTests(_ServerTestCase):
         self.c2 = self._git("rev-parse", "HEAD")
         subprocess.run(["git", "-C", str(self.work), "remote", "add", "origin",
                         str(self.origin)], check=True)
+        # git init may default to master on the runner; the tests use main.
+        subprocess.run(["git", "-C", str(self.work), "branch", "-M", "main"],
+                       check=True)
         subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin",
                         "main"], check=True)
         subprocess.run(["git", "-C", str(self.work), "push", "-q", "origin",
