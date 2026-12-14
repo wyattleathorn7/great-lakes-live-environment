@@ -1689,7 +1689,11 @@ class WorkflowSafetyTests(unittest.TestCase):
 
     def test_state_ref_push_is_compare_and_swap(self):
         text = (REPO / "scripts" / "deployment_state_ref.py").read_text()
-        self.assertIn("--force-with-lease", text)
+        # Fast-forward-only push: the new commit's parent is the fetched SHA,
+        # so Git itself rejects a stale writer without requiring force-push.
+        self.assertNotIn("--force-with-lease", text)
+        self.assertIn('f"{commit}:refs/heads/{ref}"', text)
+        self.assertIn("refusing to operate on non-", text)
 
     def test_recovery_uses_trusted_tooling_and_target_content(self):
         text = self.read("deploy_pages_only.yml")

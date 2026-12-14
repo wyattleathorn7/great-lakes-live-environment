@@ -2,8 +2,10 @@
 """Read and compare-and-swap write the ``deployment-state`` Git ref.
 
 The ref contains a single file, ``deployment_state.json``.  Every write is a
-new commit whose parent is the exact ref value that was read, pushed with
-``--force-with-lease``: a concurrent writer can never lose a newer revision.
+new commit whose parent is the exact ref value that was read and is pushed as
+a plain fast-forward: if the ref moved, Git rejects the non-fast-forward
+update.  This is a compare-and-swap without requiring force-push permission,
+so a ruleset can block force pushes and deletion on the ref.
 
 Commands (run from inside the repository checkout):
     fetch --out FILE [--sha-out FILE] [--ref NAME]
@@ -101,10 +103,8 @@ def push(ref, file, expected_sha, message, sha_out):
     if expected_sha:
         command += ["-p", expected_sha]
     commit = git(*command, env=env).strip()
-    lease = f"--force-with-lease=refs/heads/{ref}:{expected_sha}"
     try:
-        git("push", "--quiet", lease, "origin",
-            f"{commit}:refs/heads/{ref}")
+        git("push", "--quiet", "origin", f"{commit}:refs/heads/{ref}")
     except subprocess.CalledProcessError as exc:
         print(f"FAIL: deployment-state push rejected (stale revision): "
               f"{exc.stderr.strip()}", file=sys.stderr)
