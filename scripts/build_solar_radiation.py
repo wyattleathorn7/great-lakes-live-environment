@@ -54,6 +54,9 @@ from value_labels import (draw_value_labels, format_with_unit,
                           place_value_labels)
 
 PRODUCT = "solar_radiation"
+# Bump when the rendered content changes (labels, ramp, styling): the
+# source-aware skip path must never keep an older raster for the same hour.
+SOLAR_RENDER_TAG = "value-labels-r1"
 CONFIG = json.load(open(os.path.join(REPO_ROOT, "config", f"{PRODUCT}.json")))
 RAW_DIR = os.path.join(REPO_ROOT, "output", "raw")
 KML_FILE = "Great_Lakes_Live_Solar_Radiation.kml"
@@ -257,6 +260,7 @@ def run():
     prev = read_state(PRODUCT)
     if prev.get("source_id") == source_id \
             and prev.get("render_version") == RENDER_VERSION \
+            and prev.get("solar_render_tag") == SOLAR_RENDER_TAG \
             and os.path.exists(os.path.join(SITE_DIR, PRODUCT, "current.png")) \
             and os.path.exists(os.path.join(
                 SITE_DIR, "kml", "live", KML_FILE)):
@@ -449,6 +453,7 @@ def _build(base, datestr, cycle, lead, source_id):
     write_state(PRODUCT, {"model_cycle": meta["model_cycle"],
                           "source_id": source_id,
                           "render_version": RENDER_VERSION,
+                          "solar_render_tag": SOLAR_RENDER_TAG,
                           "processing_time_utc": meta["processing_time_utc"]})
     print(f"[{PRODUCT}] UPDATED OK ({len(promoted)} files promoted).")
     return 0
