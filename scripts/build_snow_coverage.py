@@ -73,15 +73,16 @@ SNOW_RENDER_TAG = "labels-r1-mid-ramp"
 # temperature numbers (map_labels); positions are chosen from the data.
 LABEL_FONT_SIZE = 7
 LABEL_MIN_REGION_PX = 1200   # a snow region this big can hold a label
-LABEL_SPACING_PX = 72        # minimum center distance between labels
-LABEL_MAX = 140
+LABEL_SPACING_PX = 60        # minimum center distance between labels
+LABEL_MAX = 132             # moderate density: ~125-135 across the basin
+LABEL_ALGO_VERSION = 2      # bump when placement logic changes
 # Derived from every render-relevant constant: any ramp, scale or label
 # change automatically forces a rebuild in the skip-if-unchanged path
 # (a hand-maintained tag was missed once and served an old raster).
 import hashlib as _hashlib
 SNOW_RENDER_TAG = "r-" + _hashlib.sha1(repr((
     SNOW_FAMILY, SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN, LABEL_FONT_SIZE,
-    LABEL_MIN_REGION_PX, LABEL_SPACING_PX)).encode()).hexdigest()[:12]
+    LABEL_MIN_REGION_PX, LABEL_SPACING_PX, LABEL_ALGO_VERSION)).encode()).hexdigest()[:12]
 LEGEND_TEXT = ("Shows snow currently on the ground. Falling snow, clouds, "
                "precipitation without confirmed ground snow, and uncertain "
                "observations are transparent.")
@@ -157,15 +158,6 @@ def _components(mask, factor=4):
         boxes[k] = (yy.min() * factor, min(yy.max() * factor + factor, H),
                     xx.min() * factor, min(xx.max() * factor + factor, W))
     return full, areas, boxes
-
-
-def _grad_mag(field, step=12):
-    g = np.zeros(field.shape)
-    for dr, dc in ((step, 0), (0, step)):
-        s = np.roll(field, (-dr, -dc), axis=(0, 1))
-        both = np.isfinite(field) & np.isfinite(s)
-        g = np.maximum(g, np.where(both, np.abs(field - s), 0.0))
-    return g
 
 
 def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
@@ -277,10 +269,12 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
         r0, r1, c0, c1 = boxes[k]
         sub = labels[r0:r1, c0:c1] == k
         sup = support[r0:r1, c0:c1]
-        vals = np.where(sub & sup, inches[r0:r1, c0:c1], -np.inf)
-        if not np.isfinite(vals).any():
-            vals = np.where(sub, inches[r0:r1, c0:c1], -np.inf)
-        r, c = np.unravel_index(int(np.argmax(vals)), vals.shape)
+        pool = np.where(sub & sup, inches[r0:r1, c0:c1], np.nan)
+        if not np.isfinite(pool).any():
+            pool = np.where(sub, inches[r0:r1, c0:c1], np.nan)
+        # representative reading: closest to the region median, not the peak
+        med = float(np.nanmedian(pool))
+        r, c = np.unravel_index(int(np.nanargmin(np.abs(pool - med))), pool.shape)
         if not _try(r0 + r, c0 + c):
             ys, xs = np.nonzero(sub)
             pick = np.linspace(0, ys.size - 1, min(40, ys.size)).astype(int)
@@ -288,7 +282,9 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
                 if _try(r0 + ys[i], c0 + xs[i]):
                     break
 
-    grad = _grad_mag(inches)
+    # ---- stratified farthest-first fill ----
+    # One candidate per coarse cell, at the supported pixel closest to the
+    # cell's median depth (a representative reading, not only a peak).
     cell = 36
     cands = []
     for r0 in range(0, H, cell):
@@ -297,13 +293,58 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
             bsup = support[r0:r0 + cell, c0:c0 + cell]
             if not (np.isfinite(block) & bsup).any():
                 continue
-            g = float(np.nanmax(grad[r0:r0 + cell, c0:c0 + cell]))
-            mx = int(np.nanargmax(np.where(bsup, block, -np.inf)))
-            rr, cc = np.unravel_index(mx, block.shape)
-            cands.append((g, float(block[rr, cc]), r0 + rr, c0 + cc))
-    cands.sort(key=lambda t: (-t[0], -t[1]))
-    for _g, _v, r, c in cands:
-        _try(r, c)
+            vals = block[bsup & np.isfinite(block)]
+            med = float(np.median(vals))
+            flat = np.where(bsup, np.abs(block - med), np.inf)
+            rr, cc = np.unravel_index(int(np.argmin(flat)), flat.shape)
+            cands.append((r0 + rr, c0 + cc, float(block[rr, cc])))
+            # A localized peak inside the cell stays available as a second
+            # candidate, so heavy-accumulation cores are not squeezed out by
+            # area-weighted quotas; the stratum logic decides if it is used.
+            mx = np.where(bsup, block, -np.inf)
+            rr2, cc2 = np.unravel_index(int(np.argmax(mx)), mx.shape)
+            if float(block[rr2, cc2]) - med > 1.0:
+                cands.append((r0 + rr2, c0 + cc2, float(block[rr2, cc2])))
+    # Depth strata come from the field itself; quotas follow sqrt(area) so
+    # common ranges are not drowned by rare deep ones. The least-represented
+    # stratum always goes next, and within it the candidate farthest from
+    # every placed label - that fills empty areas and long bands first and
+    # keeps repeated readings from clustering.
+    _fin = inches[ok]
+    edges = np.nanpercentile(_fin, [1, 5, 15, 30, 50, 70, 85, 95, 99])
+    n_strata = len(edges) + 1
+    counts, _ = np.histogram(_fin, bins=np.concatenate([[-np.inf], edges, [np.inf]]))
+    # sqrt(area) keeps the distribution representative without drowning rare
+    # ranges; the floor guarantees heavy-accumulation bands keep readings.
+    target = np.maximum(np.sqrt(counts), 5.0)
+    placed_by = np.zeros(n_strata, int)
+
+    def _stratum(v):
+        return int(np.searchsorted(edges, v))
+
+    for _r, _c, _t, _v in out:
+        placed_by[_stratum(_v)] += 1
+    alive = list(cands)
+    while len(out) < max_labels and alive:
+        score = (placed_by + 1.0) / np.maximum(target, 1.0)
+        pool = None
+        for s in np.argsort(score):
+            pool = [q for q in alive if _stratum(q[2]) == s]
+            if pool:
+                break
+        if not pool:
+            break
+
+        def _mind(q):
+            if not placed:
+                return 1e18
+            return min((q[0] - cy) ** 2 + (q[1] - cx) ** 2
+                       for (_, _, _, _, cx, cy) in placed)
+
+        q = max(pool, key=_mind)
+        alive.remove(q)
+        if _try(q[0], q[1]):
+            placed_by[_stratum(out[-1][3])] += 1
     return out
 
 
