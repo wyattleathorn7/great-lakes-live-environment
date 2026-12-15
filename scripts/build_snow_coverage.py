@@ -66,6 +66,9 @@ SNOW_TICKS = [(SNOW_SCALE_MIN_IN, "0.08"), (1.0, "1"), (2.0, "2"),
 # A HRRR analysis is about 1 h behind real time. Any older cycle means
 # NOMADS is lagging badly: fail loudly instead of rendering it as current.
 MAX_CYCLE_AGE_HOURS = 3
+# Bump whenever the snow render changes (ramp, labels, scale): the skip-if-
+# unchanged path must never keep an older raster/metadata for the same cycle.
+SNOW_RENDER_TAG = "labels-r1-mid-ramp"
 # Snow-depth text printed on the raster. Same face/size/halo as the water
 # temperature numbers (map_labels); positions are chosen from the data.
 LABEL_FONT_SIZE = 7
@@ -296,11 +299,25 @@ def run():
               f"(> {MAX_CYCLE_AGE_HOURS} h); refusing to render it as current.")
         return 2
     prev = read_state(PRODUCT)
+    meta_ready = False
+    try:
+        with open(os.path.join(SITE_DIR, PRODUCT, "metadata.json")) as _mf:
+            _m = json.load(_mf)
+        meta_ready = (isinstance(_m.get("stats", {}).get("depth_labels"), int)
+                      and bool(_m.get("data_valid_utc")))
+    except (OSError, ValueError):
+        meta_ready = False
     if prev.get("model_cycle") == f"{datestr} t{cycle}z" \
             and prev.get("render_version") == RENDER_VERSION \
+            and prev.get("snow_render_tag") == SNOW_RENDER_TAG \
+            and meta_ready \
             and os.path.exists(os.path.join(SITE_DIR, PRODUCT, "current.png")):
-        print(f"[{PRODUCT}] model cycle unchanged ({datestr} t{cycle}z); keeping.")
+        print(f"[{PRODUCT}] model cycle unchanged ({datestr} t{cycle}z) and "
+              f"render current; keeping.")
         return _refresh_kml()
+    print(f"[{PRODUCT}] rebuild required (cycle {datestr} t{cycle}z, "
+          f"tag {prev.get('snow_render_tag')!r} -> {SNOW_RENDER_TAG!r}, "
+          f"metadata ready {meta_ready}).")
     try:
         return _build(base, datestr, cycle)
     except Exception as e:
@@ -499,6 +516,7 @@ def _finish(stage, stage_prod, bounds, W, H, rec, res, stops, legend_wh,
     write_state(PRODUCT, {"model_cycle": meta["model_cycle"],
                           "source_id": source_id,
                           "render_version": RENDER_VERSION,
+                          "snow_render_tag": SNOW_RENDER_TAG,
                           "processing_time_utc": meta["processing_time_utc"]})
     print(f"[{PRODUCT}] UPDATED OK ({len(promoted)} files promoted).")
     return 0
