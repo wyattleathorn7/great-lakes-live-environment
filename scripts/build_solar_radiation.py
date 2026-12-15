@@ -50,6 +50,8 @@ from geospatial_utils import (RENDER_VERSION, REPO_ROOT, SITE_DIR,
 from gradient_scale import (SOLAR_FLUX_MAX, SOLAR_FLUX_STOPS,
                              SOLAR_FLUX_TICKS, draw_scale_legend, load_record,
                              render_rgba, save_record, update_record)
+from value_labels import (draw_value_labels, format_with_unit,
+                          place_value_labels)
 
 PRODUCT = "solar_radiation"
 CONFIG = json.load(open(os.path.join(REPO_ROOT, "config", f"{PRODUCT}.json")))
@@ -329,6 +331,16 @@ def _build(base, datestr, cycle, lead, source_id):
     # reads at a glance. Record stats are still tracked below for QC.
     stops = SOLAR_FLUX_STOPS
     rgba = render_rgba(render_field_vals, stops, SOLAR_ALPHA)
+    # Numerical readings, positioned from this run's field (never fixed
+    # coordinates). Support tolerance is 2% of the fixed flux scale.
+    _labs = place_value_labels(
+        render_field_vals,
+        lambda v: format_with_unit(v, CONFIG["display_units"]),
+        max_labels=120,
+        support_tol=0.02 * (SOLAR_FLUX_MAX - SOLAR_FLUX_STOPS[0][0]))
+    if _labs:
+        rgba = draw_value_labels(rgba, _labs)
+    print(f"[{PRODUCT}] value labels drawn: {len(_labs)}")
     # NOTE: full basin rectangle (no shoreline cut). Only missing data
     # is transparent.
     save_png(rgba, os.path.join(stage_prod, "current.png"))

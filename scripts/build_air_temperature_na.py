@@ -37,6 +37,8 @@ from build_kml import (assert_no_vector_geometry, build_entry_kml, build_kml,
 from build_air_temperature import (KEY_ZONES, SCALE_HTML, TEMP_BANDS,
                                      TEMP_SMOOTH_STOPS, draw_banded_key)
 from gradient_scale import render_rgba
+from value_labels import (draw_value_labels, format_with_unit,
+                          place_value_labels)
 from geospatial_utils import (REPO_ROOT, SITE_DIR, base_metadata, now_det_str,
                               promote_stage, read_state, save_png,
                               source_token, stage_dir, write_metadata,
@@ -244,6 +246,17 @@ def _build(bounds, W, H, prev):
     src_id = f"na-tmp-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
     token = source_token(src_id + json.dumps(prov, sort_keys=True))
 
+    def _draw_values(rgba, field_2d, cap=120):
+        """Data-driven °F readings; positions follow this run's field."""
+        _labs = place_value_labels(
+            np.clip(field_2d, -60.0, 150.0),
+            lambda v: format_with_unit(v, "degF"),
+            max_labels=cap, support_tol=0.02 * (150.0 - (-60.0)))
+        if _labs:
+            rgba = draw_value_labels(rgba, _labs)
+        print(f"[{PRODUCT}] value labels drawn: {len(_labs)}")
+        return rgba
+
     # Per-coverage rasters: basin on NA canvas; continental + global on
     # worldwide canvas (continental gated to worldwide land).
     for mode in COVERAGE_DISPLAY:
@@ -253,6 +266,7 @@ def _build(bounds, W, H, prev):
         print(f"[{PRODUCT}] variant {mode}: px={n_valid_m}")
         rgba_m = render_rgba(np.clip(disp_m, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
         rgba_m = apply_coverage_mask(rgba_m, mode)
+        rgba_m = _draw_values(rgba_m, disp_m)
         vprod = variant_dirs[mode]
         vtitle = variant_titles[mode]
         vdir = os.path.join(stage, "site", vprod)
@@ -290,6 +304,7 @@ def _build(bounds, W, H, prev):
 
     rgba = render_rgba(np.clip(disp, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
     rgba = apply_coverage_mask(rgba, default_cover)
+    rgba = _draw_values(rgba, disp)
     save_png(rgba, os.path.join(stage_prod, "current.png"))
 
     # Original banded key: identical layout, bars, and zone callouts.

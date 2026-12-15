@@ -901,6 +901,25 @@ def main():
     check("snow-labels-span-depth-ranges",
           bool(_lv) and min(_lv) < 2.0 and max(_lv) > 6.0,
           (min(_lv) if _lv else None, max(_lv) if _lv else None))
+    # shared value labels: units always attached, and positions follow data
+    from value_labels import format_with_unit, place_value_labels
+    check("value-label-units",
+          format_with_unit(450, "W/m^2") == "450 W/m\u00b2"
+          and format_with_unit(70, "%") == "70%"
+          and format_with_unit(45, "degF") == "45\u00b0F"
+          and format_with_unit(42, "AQI") == "42 AQI")
+    _f1 = _np4.full((160, 300), _np4.nan)
+    _f1[40:120, 40:120] = 6.0
+    _f2 = _np4.full((160, 300), _np4.nan)
+    _f2[40:120, 180:260] = 6.0   # same values, moved 140 px east
+    _l1 = place_value_labels(_f1, lambda v: f"{v:.0f}%", max_labels=4,
+                             min_region_px=200)
+    _l2 = place_value_labels(_f2, lambda v: f"{v:.0f}%", max_labels=4,
+                             min_region_px=200)
+    _m1 = float(_np4.mean([c for _r, c, _t, _v in _l1])) if _l1 else -1
+    _m2 = float(_np4.mean([c for _r, c, _t, _v in _l2])) if _l2 else -1
+    check("value-labels-follow-data", _l1 and _l2 and abs(_m1 - _m2) > 50,
+          (round(_m1, 1), round(_m2, 1)))
 
     # ---- water clarity: working-product pattern (fixed tuned scale) ----
     # Regression for the dark-navy "holes" in Ontario/Superior (the old

@@ -245,7 +245,7 @@ def _build(source_id):
         "full basin rectangle, no shoreline cut; missing grid cells "
         "transparent; never zero-filled; modeled output, never labeled "
         "observed.",
-        key_ticks=KEY_TICKS)
+        key_ticks=KEY_TICKS, value_labels=True)
 
 
 if __name__ == "__main__":
