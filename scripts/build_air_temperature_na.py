@@ -37,7 +37,7 @@ from build_kml import (assert_no_vector_geometry, build_entry_kml, build_kml,
 from build_air_temperature import (KEY_ZONES, SCALE_HTML, TEMP_BANDS,
                                      TEMP_SMOOTH_STOPS, draw_banded_key)
 from gradient_scale import render_rgba
-from value_labels import (draw_value_labels, format_with_unit,
+from value_labels import (density_cap, draw_value_labels, format_with_unit,
                           place_value_labels)
 from geospatial_utils import (REPO_ROOT, SITE_DIR, base_metadata, now_det_str,
                               promote_stage, read_state, save_png,
@@ -246,12 +246,15 @@ def _build(bounds, W, H, prev):
     src_id = f"na-tmp-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
     token = source_token(src_id + json.dumps(prov, sort_keys=True))
 
-    def _draw_values(rgba, field_2d, cap=120):
-        """Data-driven °F readings; positions follow this run's field."""
+    def _draw_values(rgba, field_2d):
+        """Data-driven °F readings; positions follow this run's field, and
+        the budget scales with the canvas so extended coverage is never
+        diluted to a fixed count."""
         _labs = place_value_labels(
             np.clip(field_2d, -60.0, 150.0),
             lambda v: format_with_unit(v, "degF"),
-            max_labels=cap, support_tol=0.02 * (150.0 - (-60.0)))
+            max_labels=density_cap(field_2d.shape[1], field_2d.shape[0]),
+            support_tol=0.02 * (150.0 - (-60.0)))
         if _labs:
             rgba = draw_value_labels(rgba, _labs)
         print(f"[{PRODUCT}] value labels drawn: {len(_labs)}")

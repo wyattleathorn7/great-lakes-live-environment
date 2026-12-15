@@ -34,6 +34,20 @@ def format_with_unit(v, unit_label):
     return f"{round(v)} {u}".strip()
 
 
+REF_CANVAS_AREA = 1800 * 1175
+
+
+def density_cap(width, height, base=120, ref_area=REF_CANVAS_AREA):
+    """Label budget proportional to the canvas area.
+
+    Extended coverage is a geographic extension of the basin, not a reason
+    to spread a fixed count thinner: a canvas with N times the area gets
+    N times the budget, keeping the same labels-per-area density (and the
+    same 60 px spacing) as the Great Lakes reference.
+    """
+    return max(base, int(round(base * float(width) * float(height) / ref_area)))
+
+
 def _components(mask, factor=4):
     """Connected components of a boolean mask on a factor-downsampled grid
     (any hit), mapped back. Returns (labels_full, areas, boxes) with boxes as
