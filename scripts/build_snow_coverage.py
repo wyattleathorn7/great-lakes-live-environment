@@ -222,24 +222,26 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
                 return None
             if (_cx - c) ** 2 + (_cy - r) ** 2 < LABEL_SPACING_PX ** 2:
                 return None
-        x0, y0 = int(x), int(y)
-        x1, y1 = int(x + tw) + 1, int(y + th) + 1
-        if y1 > H or x1 > W or x0 < 0 or y0 < 0:
+        def _box_ok(xa, ya, xb, yb, strict_zero=False):
+            """Text box plus the 1 px halo stroke must stay on land."""
+            xa, ya = max(int(xa) - 1, 0), max(int(ya) - 1, 0)
+            xb, yb = min(int(xb) + 1, W), min(int(yb) + 1, H)
+            blk = water[ya:yb, xa:xb]
+            if blk.size == 0:
+                return False
+            return blk.max() == 0 if strict_zero else blk.max() <= 127 / 255
+
+        if not _box_ok(x, y, x + tw, y + th):
             return None
-        if water[y0:y1, x0:x1].max() > 127 / 255:
-            return None
-        if water[y0:y1, x0:x1].max() > 0:
+        if not _box_ok(x, y, x + tw, y + th, strict_zero=True):
             moved = None
             for dy in (-6, 6, -12, 12, -18, 18, -24, 24):
                 for dx in (-6, 6, -12, 12, -18, 18, -24, 24):
                     rr, cc = r + dy, c + dx
                     if not (0 <= rr < H and 0 <= cc < W) or not ok[rr, cc]:
                         continue
-                    yy0, xx0 = int(y + dy), int(x + dx)
-                    yy1, xx1 = int(y + dy + th) + 1, int(x + dx + tw) + 1
-                    if yy0 < 0 or xx0 < 0 or yy1 > H or xx1 > W:
-                        continue
-                    if water[yy0:yy1, xx0:xx1].max() == 0:
+                    if _box_ok(x + dx, y + dy, x + dx + tw, y + dy + th,
+                               strict_zero=True):
                         moved = (rr, cc)
                         break
                 if moved:
@@ -252,6 +254,9 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
                 return None
             tw = _d.textlength(text, font=font)
             x, y = c - tw / 2, r - th / 2
+        # Re-validate the FINAL box (text width may have changed after the move).
+        if not _box_ok(x, y, x + tw, y + th):
+            return None
         return text, x, y, tw
 
     def _try(r, c):
