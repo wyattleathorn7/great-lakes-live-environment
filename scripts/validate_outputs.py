@@ -366,6 +366,8 @@ def main():
                 for _k in ("low", "high", "percentiles"):
                     if _k not in _h:
                         failures.append(f"{product}: historical missing '{_k}'")
+                if not isinstance(meta.get("stats", {}).get("depth_labels"), int):
+                    failures.append(f"{product}: metadata missing depth_labels")
                 # Freshness: a stale artifact must never be published as live.
                 _dv = meta.get("data_valid_utc")
                 if not _dv:

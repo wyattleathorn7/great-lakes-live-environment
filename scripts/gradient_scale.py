@@ -57,15 +57,20 @@ NEG_RAMP = [  # (fraction from min to 0, rgb) for sub-zero anchors
 ]
 
 SNOW_FAMILY = [  # trace silver -> blue -> purple -> magenta -> pink -> white
+    # Middle-intensity ramp (owner feedback: the old look was washed out and
+    # the saturated one was too neon). Same hue progression as before; every
+    # interior stop is blended 50/50 toward its own luminance (half the
+    # saturation), endpoints unchanged. The fixed absolute scale that this
+    # ramp is stretched over lives in build_snow_coverage.py.
     (0.00, (192, 200, 208)),  # silver-gray (trace)
-    (0.14, (184, 212, 232)),  # pale blue
-    (0.28, (127, 212, 232)),  # light cyan
-    (0.42, (46, 127, 208)),   # medium blue
-    (0.56, (30, 72, 200)),    # royal blue
-    (0.68, (90, 46, 200)),    # blue-violet
-    (0.80, (122, 30, 168)),   # purple
-    (0.88, (160, 24, 144)),   # deep magenta
-    (0.94, (232, 72, 160)),   # pink
+    (0.14, (196, 210, 220)),  # pale blue
+    (0.28, (161, 204, 214)),  # light cyan
+    (0.42, (81, 121, 162)),   # medium blue
+    (0.56, (51, 72, 136)),    # royal blue
+    (0.68, (78, 56, 133)),    # blue-violet
+    (0.80, (91, 45, 114)),    # purple
+    (0.88, (111, 43, 103)),   # deep magenta
+    (0.94, (172, 92, 136)),   # pink
     (1.00, (255, 255, 255)),  # white (extreme only)
 ]
 
