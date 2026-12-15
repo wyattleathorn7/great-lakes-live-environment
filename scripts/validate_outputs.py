@@ -241,8 +241,9 @@ def main():
                 print(f"[{product}] raster OK: {n_opaque} water pixels, size {im.size}")
             if mask is not None:
                 import numpy as np
-                if product == "leaf_color":
-                    # leaf grows on LAND: opaque must avoid open-lake water
+                if product in ("leaf_color", "snow_coverage"):
+                    # leaf and ground snow are LAND products: opaque must
+                    # avoid open-lake water
                     bleed = int(((a[:, :, 3] > 0) & (mask > 250)).sum())
                     what = "open-lake water"
                 elif product in ("surface_pressure",
@@ -257,13 +258,9 @@ def main():
                                     ):
                     # basin-rectangle layers (user requirement): full
                     # lon -93..-73.5 / lat 40.5..49.5 canvas incl. land.
-                    # (Leaf/snow stay land-cut: leaves and ground snow
+                    # (Leaf/snow are land-cut below: leaves and ground snow
                     # have no signal on open water. Precipitation falls
                     # on land and water alike, so no shoreline cut.)
-                    # basin-rectangle layers (user requirement): full
-                    # lon -93..-73.5 / lat 40.5..49.5 canvas incl. land.
-                    # (Leaf/snow stay land-cut: leaves and ground snow
-                    # have no signal on open water.)
                     bleed = 0
                     what = "the shared shoreline mask"
                 else:
@@ -400,20 +397,6 @@ def main():
                         and "native_resolution_m" not in _prov:
                     failures.append(f"{product}: provenance missing "
                                     f"'native_resolution'")
-                # water must be transparent at lake + Georgian Bay points
-                for _nm, _x, _y in (
-                        ("Superior", -88, 47.5), ("Michigan", -87, 44.2),
-                        ("Huron", -82.5, 44.8), ("Erie", -81.5, 42.2),
-                        ("Ontario", -77.8, 43.6), ("GeorgianBay", -81.0, 45.3)):
-                    _cc = int((_x - bounds["lon_min"])
-                              / (bounds["lon_max"] - bounds["lon_min"])
-                              * bounds["canvas_width"])
-                    _rr = int((bounds["lat_max"] - _y)
-                              / (bounds["lat_max"] - bounds["lat_min"])
-                              * bounds["canvas_height"])
-                    if _ra[_rr, _cc, 3] != 0:
-                        failures.append(f"{product}: water not transparent "
-                                        f"at {_nm}")
                 # no straight US/Canada seam: compare mean green in the
                 # 46N land band north vs south of the parallel
                 _lat = bounds["lat_max"] - (np.arange(
@@ -435,6 +418,23 @@ def main():
                     if abs(_ms - _mn) > 60:
                         failures.append(f"{product}: possible US/Canada seam "
                                         f"(S={_ms:.1f} N={_mn:.1f})")
+            if product in ("leaf_color", "snow_coverage"):
+                import numpy as np
+                _ra = np.array(Image.open(png).convert("RGBA"))
+                # water must be transparent at lake + Georgian Bay points
+                for _nm, _x, _y in (
+                        ("Superior", -88, 47.5), ("Michigan", -87, 44.2),
+                        ("Huron", -82.5, 44.8), ("Erie", -81.5, 42.2),
+                        ("Ontario", -77.8, 43.6), ("GeorgianBay", -81.0, 45.3)):
+                    _cc = int((_x - bounds["lon_min"])
+                              / (bounds["lon_max"] - bounds["lon_min"])
+                              * bounds["canvas_width"])
+                    _rr = int((bounds["lat_max"] - _y)
+                              / (bounds["lat_max"] - bounds["lat_min"])
+                              * bounds["canvas_height"])
+                    if _ra[_rr, _cc, 3] != 0:
+                        failures.append(f"{product}: water not transparent "
+                                        f"at {_nm}")
             if product == "wind":
                 bt = meta.get("beaufort_table", [])
                 if len(bt) != 13 or "64" not in bt[12].get("range_kt", ""):
