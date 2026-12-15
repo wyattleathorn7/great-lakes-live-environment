@@ -31,7 +31,7 @@ from geospatial_utils import (RENDER_VERSION, REPO_ROOT, SITE_DIR,
                               save_png, source_token, stage_dir,
                               write_metadata, write_state)
 from gradient_scale import draw_scale_legend, render_rgba
-from value_labels import (draw_value_labels, format_with_unit,
+from value_labels import (density_cap, draw_value_labels, format_with_unit,
                           place_value_labels)
 
 SKIP_NOTE = "Turn on/off independently of all other layers."
@@ -243,7 +243,8 @@ def finish(product, config, kml_file, overlay_name, field, stops, labels,
         _tol = 0.02 * (stops[-1][0] - stops[0][0])
         _labs = place_value_labels(
             field, lambda v: format_with_unit(v, unit_label),
-            max_labels=120, support_tol=_tol)
+            max_labels=density_cap(field.shape[1], field.shape[0]),
+            support_tol=_tol)
         if _labs:
             rgba = draw_value_labels(rgba, _labs)
         n_value_labels = len(_labs)

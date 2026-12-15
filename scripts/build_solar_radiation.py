@@ -50,7 +50,7 @@ from geospatial_utils import (RENDER_VERSION, REPO_ROOT, SITE_DIR,
 from gradient_scale import (SOLAR_FLUX_MAX, SOLAR_FLUX_STOPS,
                              SOLAR_FLUX_TICKS, draw_scale_legend, load_record,
                              render_rgba, save_record, update_record)
-from value_labels import (draw_value_labels, format_with_unit,
+from value_labels import (density_cap, draw_value_labels, format_with_unit,
                           place_value_labels)
 
 PRODUCT = "solar_radiation"
@@ -340,7 +340,7 @@ def _build(base, datestr, cycle, lead, source_id):
     _labs = place_value_labels(
         render_field_vals,
         lambda v: format_with_unit(v, CONFIG["display_units"]),
-        max_labels=120,
+        max_labels=density_cap(W, H),
         support_tol=0.02 * (SOLAR_FLUX_MAX - SOLAR_FLUX_STOPS[0][0]))
     if _labs:
         rgba = draw_value_labels(rgba, _labs)
