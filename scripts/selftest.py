@@ -1040,14 +1040,8 @@ def main():
     check("gfish-meta-telemetry",
           "evidence_events" in _mw.get("telemetry", {}))
 
-    # ---- derived moisture indices (fog + condensation, offline) ----
+    # ---- derived moisture index (fog, offline) ----
     import derived_moisture as _dm
-    _sat = _dm.condensation_index(15.0, 100.0, 15.0)   # saturated
-    _dry = _dm.condensation_index(25.0, 20.0, 5.0)     # dry, big spread
-    check("cond-saturated-100", bool(abs(float(_sat) - 100.0) < 1e-9), _sat)
-    check("cond-dry-low", bool(float(_dry) < 20.0), _dry)
-    check("cond-nan-in-nan-out",
-          bool(_np.isnan(_dm.condensation_index(float("nan"), 90.0, 10.0))))
     _fog_calm = _dm.fog_risk_index(12.0, 100.0, 11.5, 20000.0, 0.5)
     _fog_dry = _dm.fog_risk_index(25.0, 20.0, 5.0, 20000.0, 2.0)
     _fog_obs = _dm.fog_risk_index(12.0, 96.0, 11.0, 400.0, 8.0)
@@ -1233,6 +1227,38 @@ def main():
                and np.array_equal(_gsnow, [False, True, False, False, False])),
           (_grain.tolist(), _gsnow.tolist()))
 
+    # ---- gradient title contract ----
+    # Titles are display text only: worldwide wording is omitted while the
+    # KML coverage layer names (e.g. "Global Coverage") stay intact.
+    import build_kml as _bk
+    check("gradient-title-global-omitted",
+          _bk.gradient_title("LIVE EXAMPLE", "global") == "LIVE EXAMPLE")
+    check("gradient-title-basin-preserved",
+          _bk.gradient_title("LIVE EXAMPLE", "basin")
+          == "LIVE EXAMPLE \u2014 Great Lakes Basin Coverage")
+    _bad_titles = []
+    for _meta_path in sorted(glob.glob(os.path.join(SITE_DIR, "*",
+                                                   "metadata.json"))):
+        _meta = json.load(open(_meta_path))
+        _heads, _folder = [], _meta.get("folder_html", "")
+        while "<h2>" in _folder:
+            _, _folder = _folder.split("<h2>", 1)
+            if "</h2>" not in _folder:
+                break
+            _head, _folder = _folder.split("</h2>", 1)
+            _heads.append(_head)
+        for _candidate in [_meta.get("title", ""), *_heads]:
+            if "Global" in _candidate or "North America" in _candidate:
+                _bad_titles.append(
+                    f"{os.path.basename(os.path.dirname(_meta_path))}: "
+                    f"{_candidate}")
+    check("gradient-titles-omit-global-and-north-america",
+          not _bad_titles, _bad_titles[:3])
+    check("coverage-layer-name-preserved",
+          "Global Coverage" in open(os.path.join(
+              SITE_DIR, "kml", "live",
+              "North_America_Live_Precipitation.kml")).read())
+
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     return 1 if FAIL else 0
 
@@ -1271,7 +1297,6 @@ def _k(p):
             "humidity": "Relative_Humidity",
             "light_pollution": "Light_Pollution",
             "air_quality": "Air_Quality",
-            "condensation": "Condensation",
             "fog": "Fog_Risk",
             "dew_point": "Dew_Point"}[p]
 

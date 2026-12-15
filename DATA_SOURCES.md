@@ -890,11 +890,6 @@ the other products and the Pages publish proceed normally.
   labeled MODELED analysis output everywhere (never station observations, never
   aerosol optical depth). Hourly check (single-point probe); rebuilds
   only on a newer CAMS valid hour. Title stays LIVE AIR QUALITY.
-- **💦 Condensation — DERIVED index 0–100 from HRRR TMP+DPT+RH (2 m),
-  hourly cycles.** Formula (scripts/derived_moisture.py):
-  `100×(0.65×clip((2.5−S)/2.5,0,1)^0.7 + 0.35×clip((RH−60)/40,0,1))`,
-  S = TMP−DPT (°C). No wind, no visibility inputs — structurally
-  distinct from fog risk, RH, and dew point. Labeled DERIVED.
 - **🌫️ Fog risk / active fog — DERIVED index 0–100 v2 from HRRR
   TMP+DPT+RH (2 m) + 10 m wind + VIS, hourly cycles.** Risk owns 0–35
   (`35 × rh_factor × spread_factor × calm_factor`, same factors as v1);

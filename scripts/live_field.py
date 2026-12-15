@@ -42,7 +42,6 @@ RENDER_TAGS = {
     "humidity": "g2",
     "light_pollution": "g4",
     "air_quality": "g8",
-    "condensation": "g4",
     "fog": "g5",
     "dew_point": "g2",
 }

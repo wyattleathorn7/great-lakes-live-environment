@@ -82,8 +82,6 @@ PRODUCTS = {
                         "max_opaque_min": 10_000},
     "air_quality": {"kml": "Great_Lakes_Live_Air_Quality.kml",
                     "max_opaque_min": 10_000},
-    "condensation": {"kml": "Great_Lakes_Live_Condensation.kml",
-                     "max_opaque_min": 10_000},
     "fog": {"kml": "Great_Lakes_Live_Fog_Risk.kml",
             "max_opaque_min": 10_000},
     "dew_point": {"kml": "Great_Lakes_Live_Dew_Point.kml",
@@ -252,7 +250,7 @@ def main():
                                    "solar_radiation",
                                    "aurora_global", "visibility", "humidity",
                                    "light_pollution",
-                                   "air_quality", "condensation", "fog",
+                                   "air_quality", "fog",
                                     "dew_point",
                                     "precipitation_na", "cloud_cover_na",
                                     "air_temperature_na", "wind_na",
@@ -354,8 +352,6 @@ def main():
                         failures.append(
                             f"{product}: data spans [{_mn},{_mx}] but "
                             "renders one flat color")
-            if product == "condensation" and (lo, hi) != (0.0, 100.0):
-                failures.append(f"{product}: condensation scale must be 0-100, got {lo}-{hi}")
             if product == "fog" and (lo, hi) != (0.0, 100.0):
                 failures.append(f"{product}: fog scale must be 0-100, got {lo}-{hi}")
             if product == "dew_point" and (lo, hi) != (-20.0, 90.0):
@@ -646,14 +642,14 @@ def main():
                                "precipitation", "aurora_global", "bacteria",
                                "visibility", "humidity",
                                "light_pollution",
-                               "air_quality", "condensation", "fog",
+                               "air_quality", "fog",
                                "dew_point"):
                     if "<Folder>" not in text:
                         failures.append(f"{product}: no product Folder in live KML")
                     for _need in (("LOWEST", "HIGHEST+", "legend.png?v=")
                                    if product not in (
                                        "air_quality",
-                                       "visibility", "fog", "condensation")
+                                       "visibility", "fog")
                                    else {
                                        "air_quality": (
                                            "US EPA Air Quality Index",
@@ -662,8 +658,6 @@ def main():
                                            "LIFR", "legend.png?v="),
                                        "fog": (
                                            "Active fog", "legend.png?v="),
-                                       "condensation": (
-                                           "Saturation", "legend.png?v="),
                                    }[product]):
                         if _need not in text:
                             failures.append(f"{product}: live folder description "
