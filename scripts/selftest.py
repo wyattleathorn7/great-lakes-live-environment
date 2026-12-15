@@ -327,7 +327,7 @@ def main():
     for p in prods:
         png = os.path.join(SITE_DIR, p, "current.png")
         a = np.array(Image.open(png).convert("RGBA"))
-        if p == "leaf_color":
+        if p in ("leaf_color", "snow_coverage"):
             _bad = ((a[:, :, 3] > 0) & (mask > 250 / 255)).sum() == 0
         elif p in ("surface_pressure", "uv_index",
                    "solar_radiation",
@@ -902,6 +902,13 @@ def main():
         REPO_ROOT, "assets", "great_lakes_watermask.png")).convert("L")) > 127)
     check("leaf-avoids-water",
           bool(((_lpng[:, :, 3] > 0) & _wm2).sum() == 0))
+    _spng_path = os.path.join(SITE_DIR, "snow_coverage", "current.png")
+    if os.path.exists(_spng_path):
+        _spng = _np4.array(_Im3.open(_spng_path).convert("RGBA"))
+        check("snow-avoids-water",
+              bool(((_spng[:, :, 3] > 0) & _wm2).sum() == 0))
+    else:
+        print("skip snow-avoids-water: site/snow_coverage/current.png absent")
     from gradient_scale import oklab_lut
     from leaf_phenology import PHASE_ANCHORS
     _olut = oklab_lut(PHASE_ANCHORS)
