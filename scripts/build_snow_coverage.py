@@ -386,19 +386,20 @@ def _build(base, datestr, cycle):
 
     p = rec["percentiles"]
     unit = CONFIG["display_units"]
-    labels = SNOW_TICKS
+    n_labels = len(labels)
+    tick_labels = SNOW_TICKS
     subtitle = (f"Snow depth on the ground ({unit})  |  latest HRRR "
                 f"analysis  |  {data_time_utc}")
     lw, lh = draw_scale_legend(
         os.path.join(stage_prod, "legend.png"), CONFIG["title"], subtitle,
-        unit, stops, labels,
+        unit, stops, tick_labels,
         f"HRRR {datestr.replace('hrrr.', '')} t{cycle}z analysis "
         f"(~1 h behind real time)  |  {now_det_str()}",
         note="NO SNOW — TRANSPARENT. White = 12+ in extreme.",
         lut_n=256)
     return _finish(stage, stage_prod, bounds, W, H, rec, res, stops,
                    (lw, lh), subtitle, data_time_utc, datestr, cycle,
-                   n_snow, inches, len(labels))
+                   n_snow, inches, n_labels)
 
 
 def _build_empty(stage, stage_prod, bounds, W, H, data_time_utc, datestr,
