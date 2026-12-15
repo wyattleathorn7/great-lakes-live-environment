@@ -3831,7 +3831,20 @@
   "revision": 210,
   "rollback": null,
   "run_id": "49626594449",
-  "state": "intent"
+  "state": "intent",
+  "transport_artifact": {
+   "artifact_id": 16920647639,
+   "digest": "sha256:8cdc43cd258aa5e7556ef79d8eeee266c9e9dd7e97b1492912e86043271842f0",
+   "name": "github-pages",
+   "payload_manifest_sha256": "43a8b717c1f3af6fee078894b02ae9a091230f9846004b6b219d422f9ebdb03a",
+   "pending_revision": 210,
+   "repository_id": "1380139473",
+   "retrieved_utc": "2026-12-15T19:25:20Z",
+   "run_head_sha": "b696b59627592a0ce3b0e3c985cd1f63ba16bad3",
+   "run_id": "49626594449",
+   "size_in_bytes": 102376175,
+   "source_commit_sha": "1fcbc7aab9a8d545439c9fa4347c3dc11a56495b"
+  }
  },
  "retired": {
   "condensation": {
@@ -3866,7 +3879,7 @@
    "retired_utc": "2026-12-15T01:36:05Z"
   }
  },
- "revision": 210,
+ "revision": 211,
  "schema": 1,
- "updated_utc": "2026-12-15T19:25:12Z"
+ "updated_utc": "2026-12-15T19:25:20Z"
 }
