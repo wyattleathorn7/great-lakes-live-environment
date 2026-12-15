@@ -8,7 +8,7 @@
   "source_url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl",
   "data_time_utc": "2026-12-15 01:00 PM EST",
   "source_last_modified_utc": "n/a (NOMADS)",
-  "processing_time_utc": "2026-12-15 02:01 PM EST",
+  "processing_time_utc": "2026-12-15 02:14 PM EST",
   "units": "% (display; source % as filed)",
   "spatial_resolution_source": "~3 km HRRR CONUS grid, mean-binned to the common canvas",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -30,6 +30,7 @@
     230
   ],
   "legend_scale_html": "Near-surface relative humidity in percent (HRRR 2 m analysis, fixed absolute scale): <b>LOWEST 0</b> amber arid &rarr; yellow dry &rarr; green &rarr; teal humid &rarr; blue very humid &rarr; <b>HIGHEST+ 100</b> deep-purple saturated. Same humidity always shows the same color. Saturation percentage at current temperature \u2014 not precipitable water vapor, not dew point.",
+  "value_labels": 120,
   "model_cycle": "hrrr.20261215 t18z",
   "source_id": "hrrr-hrrr.20261215-t18z-rh-anl-r13-g2",
   "source_version": "hrrr-hrrr.20261215-t18z-rh-anl-r13-g2",
