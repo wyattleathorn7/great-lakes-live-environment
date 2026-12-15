@@ -57,18 +57,21 @@ NEG_RAMP = [  # (fraction from min to 0, rgb) for sub-zero anchors
 ]
 
 SNOW_FAMILY = [  # trace silver -> blue -> purple -> magenta -> pink -> white
-    # Owner chose the brighter ramp again after seeing the half-saturated
-    # middle version. The fixed absolute scale that this ramp is stretched
-    # over lives in build_snow_coverage.py.
+    # Striking ramp: same hue progression as before, every interior stop
+    # boosted +30% OKLab chroma and +0.04 OKLab lightness (endpoints kept).
+    # Mean HSV saturation 55 -> 66 and the smallest adjacent-stop difference
+    # (OKLab dE) 3.8 -> 7.5, so neighboring depths stay distinguishable and
+    # no intermediate reads muddy gray. The fixed absolute scale that this
+    # ramp is stretched over lives in build_snow_coverage.py.
     (0.00, (192, 200, 208)),  # silver-gray (trace)
-    (0.14, (184, 212, 232)),  # pale blue
-    (0.28, (127, 212, 232)),  # light cyan
-    (0.42, (46, 127, 208)),   # medium blue
-    (0.56, (30, 72, 200)),    # royal blue
-    (0.68, (90, 46, 200)),    # blue-violet
-    (0.80, (122, 30, 168)),   # purple
-    (0.88, (160, 24, 144)),   # deep magenta
-    (0.94, (232, 72, 160)),   # pink
+    (0.14, (189, 226, 253)),  # bright ice blue
+    (0.28, (110, 229, 255)),  # vivid cyan
+    (0.42, (0, 137, 246)),    # electric azure
+    (0.56, (22, 69, 247)),    # vivid royal blue
+    (0.68, (105, 10, 247)),   # vivid blue-violet
+    (0.80, (144, 0, 205)),    # vivid purple
+    (0.88, (189, 0, 170)),    # vivid magenta
+    (0.94, (255, 34, 177)),   # hot pink
     (1.00, (255, 255, 255)),  # white (extreme only)
 ]
 
