@@ -74,6 +74,21 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "requested: $TARGET_REF"
           git -C target log -1 --format='%H %cI %s'
+      - name: Verify selected revision is the executing recovery ref
+        # The handoff is valid only when the exact persisted commit is the
+        # pages-recovery tip this run executes on. An older snapshot requires
+        # the explicit rollback path (which also demands a reason/operator).
+        if: ${{ ! inputs.allow_rollback }}
+        env:
+          TARGET_COMMIT: ${{ steps.target.outputs.commit }}
+          EXECUTING_COMMIT: ${{ github.sha }}
+        run: |
+          if [ "$TARGET_COMMIT" != "$EXECUTING_COMMIT" ]; then
+            echo "FAIL: target $TARGET_COMMIT is not the executing ref tip" \
+                 "$EXECUTING_COMMIT; set allow_rollback for an older snapshot" >&2
+            exit 1
+          fi
+          echo "target matches executing ref: $TARGET_COMMIT"
       - name: Verify complete site integrity
         run: |
           python tooling/scripts/verify_site_integrity.py \

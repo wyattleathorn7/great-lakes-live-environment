@@ -1167,13 +1167,23 @@ jobs:
       # starts from the latest main tree. Other Pages publishers cannot push
       # while this job holds that lock, so a rebase here only adds a long
       # download/merge delay to large image commits. Push the validated tree
-      # directly; if an external/manual commit races this job, keep deployment
-      # best-effort and let the next full cycle reconcile the branch.
-      - name: Push updated layers to repo (best-effort)
+      # directly; a rejected push fails closed instead of deploying content
+      # that is not on main. pages-recovery is synchronized explicitly below
+      # because a GITHUB_TOKEN push does not trigger another workflow.
+      - name: Push updated layers to repo
         run: |
           git status --porcelain=v1 --untracked-files=no -- site kml output/state | head -10 || true
-          git push origin HEAD:main || echo "PUSH RACED - deploy continues; next full cycle will reconcile"
+          git push origin HEAD:main
         shell: bash
+      - name: Synchronize pages-recovery to published main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/sync_pages_recovery.py \
+            --remote origin --target-ref refs/heads/main \
+            --sync-ref refs/heads/pages-recovery \
+            --ancestry api --update api \
+            --repo "${{ github.repository }}"
       - name: Record accepted repository revision
         run: |
           {

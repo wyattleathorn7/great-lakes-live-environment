@@ -7,23 +7,27 @@ name: Fast live refresh (NA precipitation + NA cloud cover)
 # schedules on one workflow gets GitHub-throttled into hour-long gaps.
 #
 # Design for speed AND safety:
-# - Only 2 product jobs + a lean publish (no gamefish, no selftest).
-# - Publish validates the FULL site (all 33 products must stay green)
-#   but never commits back to main: it deploys the merged site directly.
-#   No commit => no push races, no history spam from 5-minute cycles.
-#   The hourly main workflow remains the committing path of record.
+# - Only 2 product jobs + one persistence job (no gamefish, no selftest).
+# - Main-ref dispatches only forward to pages-recovery; the forwarded run
+#   builds and validates against main.
+# - Persistence validates product freshness and the authoritative
+#   deployed/high-water state, commits only generated paths to main,
+#   synchronizes pages-recovery through the GitHub API (never force), and
+#   then dispatches the deployment-only workflow. There are no in-run Pages
+#   uploads or deployments here.
 # - Precipitation builds on every 5-minute dispatch. The full multi-satellite
 #   cloud mosaic runs at UTC minutes :00, :20, and :40 because its full build
-#   takes roughly 16-20 minutes. Other dispatches publish precipitation while
+#   takes roughly 16-20 minutes. Other dispatches persist precipitation while
 #   carrying forward the currently live cloud mosaic.
-# - Pages writes share one concurrency lock with the main publisher, so
-#   independently completed product builds cannot race full-site deployments.
+# - The deployment-only workflow owns the protected github-pages environment
+#   and shares one Pages lock with the main publisher, so independently
+#   completed product builds cannot race full-site deployments.
 # - The loud artifact merge (fail rather than deploy stale) is duplicated
 #   here: a quiet stale deploy is worse than a red job.
 #
-# Expected: precipitation can publish on each 5-minute dispatch; cloud
-# mosaics publish on the 20-minute cadence. GitHub dispatch and Pages queue
-# latency remain variable.
+# Expected: precipitation can be persisted on each 5-minute dispatch; cloud
+# mosaics on the 20-minute cadence. GitHub dispatch and Pages queue latency
+# remain variable.
 
 on:
   # No GitHub schedule: cron-job.org dispatches this every five minutes.
@@ -43,8 +47,9 @@ jobs:
   # The full environment publisher and the fast publishers share one Pages
   # deployment lock. GitHub keeps only one pending job per concurrency group,
   # so a stream of five-minute fast publishers can otherwise replace a
-  # waiting full-site publish. Keep fast builds running, but defer only their
-  # Pages uploads whenever a full environment workflow is queued or running.
+  # waiting full-site publish. Keep fast builds running, but defer persistence
+  # and the deployment handoff whenever a full environment workflow is
+  # queued or running.
   full_refresh_gate:
     if: ${{ github.ref == 'refs/heads/pages-recovery' }}
     runs-on: ubuntu-24.04
@@ -234,7 +239,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-      actions: read
+      actions: write   # dispatch the deployment-only workflow
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -269,15 +274,20 @@ jobs:
             --out "$RUNNER_TEMP/deployment-state/deployment_state.json" \
             --sha-out "$RUNNER_TEMP/deployment-state/deployment_state.sha"
       - name: Persist generated outputs to main
+        id: persist
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           args=()
           [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
           [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
-          python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
+          out=$(python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
             --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
-            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}"
+            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}")
+          printf '%s\n' "$out"
+          commit=$(printf '%s\n' "$out" | sed -n 's/^content_commit=//p' | tail -1)
+          [ -n "$commit" ] || { echo "FAIL: persistence produced no commit"; exit 1; }
+          echo "content_commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Synchronize pages-recovery to persisted main
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -287,251 +297,15 @@ jobs:
             --sync-ref refs/heads/pages-recovery \
             --ancestry api --update api \
             --repo "${{ github.repository }}"
-
-  precipitation_publish:
-    # Publish precipitation as soon as its own builder finishes, unless a
-    # full-site refresh needs the shared Pages lock.
-    needs: [persist, precipitation_na, full_refresh_gate]
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (needs.full_refresh_gate.outputs.active != 'true') }}
-    concurrency:
-      group: pages-publish
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      pages: write
-      id-token: write
-      actions: read
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # The publisher may wait behind another Pages deploy; start from
-          # the latest committed full site once its deploy lock is acquired.
-          ref: main
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install validation dependencies
-        run: pip install "numpy>=1.26" "pillow>=10.1"
-      - name: Download precipitation artifact only
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: site-precipitation_na
-          path: artifacts
-      - name: Merge precipitation artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-          merged=0
-          for t in site kml output; do
-            if [ -d "artifacts/$t" ]; then
-              mkdir -p "$t"
-              cp -r "artifacts/$t/." "./$t/"
-              merged=$((merged+1))
-            fi
-          done
-          if [ "$merged" -eq 0 ]; then
-            echo "ERROR: precipitation artifact contained no expected trees"
-            find artifacts -maxdepth 3 -type f -print
-            exit 1
-          fi
-          echo "Merged $merged precipitation artifact trees."
-      - name: Preserve newer live fast products and verify freshness
-        run: |
-          python scripts/publish_guard.py \
-            --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
-            --site site
-      - name: Validate outputs
-        run: python scripts/validate_outputs.py
-      - name: Verify complete site integrity
-        run: |
-          python scripts/verify_site_integrity.py \
-            --site site \
-            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-      - name: Stage immutable deployment payload
+      - name: Dispatch deployment-only workflow
         env:
-          STAGE_DIR: ${{ runner.temp }}/pages-payload
-        run: bash scripts/deploy_state_stage.sh
-      - name: Verify staged payload integrity
-        run: |
-          python scripts/verify_site_integrity.py \
-            --site "${{ runner.temp }}/pages-payload" \
-            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-      - name: Record deployment intent
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          RUN_ID: ${{ github.run_id }}
-          JOB_NAME: precipitation_publish
-          SITE: ${{ runner.temp }}/pages-payload
-        run: bash scripts/deploy_state_begin.sh
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        id: pages_artifact
-        with:
-          name: github-pages-precipitation
-          path: ${{ runner.temp }}/pages-payload
-      - name: Record Pages artifact identity
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
-          ARTIFACT_NAME: github-pages-precipitation
-          RUN_ID: ${{ github.run_id }}
-          JOB_NAME: precipitation_publish
-          RUN_HEAD_SHA: ${{ github.sha }}
-          REPOSITORY_ID: ${{ github.repository_id }}
           GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: bash scripts/deploy_state_artifact.sh
-      - name: Verify deployment payload is unchanged
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          SITE: ${{ runner.temp }}/pages-payload
-        run: bash scripts/deploy_state_verify.sh
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-        with:
-          artifact_name: github-pages-precipitation
-      - name: Record deployment success
-        if: success()
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          RUN_ID: ${{ github.run_id }}
-          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: bash scripts/deploy_state_finish.sh success
-      - name: Record deployment failure
-        if: failure()
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          RUN_ID: ${{ github.run_id }}
-          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
-        run: bash scripts/deploy_state_finish.sh failed
-
-  cloud_publish:
-    # Cloud publication is independent of precipitation and runs only when
-    # the cloud cadence job actually launched a cloud build, unless a full-site
-    # refresh needs the shared Pages lock.
-    needs: [persist, cloud_cover_na, full_refresh_gate]
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (needs.full_refresh_gate.outputs.active != 'true') }}
-    concurrency:
-      group: pages-publish
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      pages: write
-      id-token: write
-      actions: read
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          # The publisher may wait behind another Pages deploy; start from
-          # the latest committed full site once its deploy lock is acquired.
-          ref: main
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install validation dependencies
-        run: pip install "numpy>=1.26" "pillow>=10.1"
-      - name: Download cloud artifact only
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: site-cloud_cover_na
-          path: artifacts
-      - name: Merge cloud artifact
-        shell: bash
         run: |
-          set -euo pipefail
-          merged=0
-          for t in site kml output; do
-            if [ -d "artifacts/$t" ]; then
-              mkdir -p "$t"
-              cp -r "artifacts/$t/." "./$t/"
-              merged=$((merged+1))
-            fi
-          done
-          if [ "$merged" -eq 0 ]; then
-            echo "ERROR: cloud artifact contained no expected trees"
-            find artifacts -maxdepth 3 -type f -print
-            exit 1
-          fi
-          echo "Merged $merged cloud artifact trees."
-      - name: Preserve newer live fast products and verify freshness
-        run: |
-          python scripts/publish_guard.py \
-            --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
-            --site site
-      - name: Validate outputs
-        run: python scripts/validate_outputs.py
-      - name: Verify complete site integrity
-        run: |
-          python scripts/verify_site_integrity.py \
-            --site site \
-            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-      - name: Stage immutable deployment payload
-        env:
-          STAGE_DIR: ${{ runner.temp }}/pages-payload
-        run: bash scripts/deploy_state_stage.sh
-      - name: Verify staged payload integrity
-        run: |
-          python scripts/verify_site_integrity.py \
-            --site "${{ runner.temp }}/pages-payload" \
-            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
-      - name: Record deployment intent
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          RUN_ID: ${{ github.run_id }}
-          JOB_NAME: cloud_publish
-          SITE: ${{ runner.temp }}/pages-payload
-        run: bash scripts/deploy_state_begin.sh
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
-        id: pages_artifact
-        with:
-          name: github-pages-cloud
-          path: ${{ runner.temp }}/pages-payload
-      - name: Record Pages artifact identity
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
-          ARTIFACT_NAME: github-pages-cloud
-          RUN_ID: ${{ github.run_id }}
-          JOB_NAME: cloud_publish
-          RUN_HEAD_SHA: ${{ github.sha }}
-          REPOSITORY_ID: ${{ github.repository_id }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: bash scripts/deploy_state_artifact.sh
-      - name: Verify deployment payload is unchanged
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          SITE: ${{ runner.temp }}/pages-payload
-        run: bash scripts/deploy_state_verify.sh
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
-        with:
-          artifact_name: github-pages-cloud
-      - name: Record deployment success
-        if: success()
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          RUN_ID: ${{ github.run_id }}
-          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
-        run: bash scripts/deploy_state_finish.sh success
-      - name: Record deployment failure
-        if: failure()
-        env:
-          STATE_DIR: ${{ runner.temp }}/deployment-state
-          RUN_ID: ${{ github.run_id }}
-          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
-        run: bash scripts/deploy_state_finish.sh failed
+          python scripts/dispatch_deployment.py \
+            --repo "${{ github.repository }}" \
+            --target-sha "${{ steps.persist.outputs.content_commit }}" \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --checkout .
 
   forward:
     if: ${{ github.ref == 'refs/heads/main' }}
