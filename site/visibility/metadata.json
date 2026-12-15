@@ -8,7 +8,7 @@
   "source_url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl",
   "data_time_utc": "2026-12-15 04:00 AM EST",
   "source_last_modified_utc": "n/a (NOMADS)",
-  "processing_time_utc": "2026-12-15 05:01 AM EST",
+  "processing_time_utc": "2026-12-15 05:31 AM EST",
   "units": "mi, statute (display; source m / 1609.344)",
   "spatial_resolution_source": "~3 km HRRR CONUS grid, mean-binned to the common canvas, despike-gated, continuity-filled, NaN-aware display smoothing",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -43,13 +43,13 @@
   },
   "metar_qc": {
     "KORD": {
-      "note": "METAR fetch skipped: The read operation timed out"
+      "obs_SM": 10.0,
+      "grid_SM": 14.847457514815032,
+      "absdiff_SM": 4.85,
+      "verdict": "OK"
     },
     "KDTW": {
-      "obs_SM": 10.0,
-      "grid_SM": 10.12234384521842,
-      "absdiff_SM": 0.12,
-      "verdict": "OK"
+      "note": "METAR fetch skipped: HTTP Error 429: Too Many Requests"
     },
     "KDLH": {
       "note": "METAR fetch skipped: HTTP Error 429: Too Many Requests"
@@ -58,10 +58,13 @@
       "note": "METAR fetch skipped: HTTP Error 429: Too Many Requests"
     },
     "KCLE": {
-      "note": "METAR fetch skipped: HTTP Error 429: Too Many Requests"
+      "note": "METAR fetch skipped: Remote end closed connection without response"
     },
     "KMKE": {
-      "note": "METAR fetch skipped: HTTP Error 429: Too Many Requests"
+      "obs_SM": 10.0,
+      "grid_SM": 19.363583339974284,
+      "absdiff_SM": 9.36,
+      "verdict": "OK"
     },
     "KGRB": {
       "note": "METAR fetch skipped: HTTP Error 429: Too Many Requests"
