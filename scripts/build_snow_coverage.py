@@ -6,7 +6,7 @@ anywhere in the Great Lakes basin rectangle (lon -93..-73.5, lat
 40.5..49.5). Falling snow, forecasts, precipitation, radar, clouds, and
 uncertain or invalid observations are transparent, as are no-snow land
 and open lake water (no ground-snow signal exists on water). Masks:
-shared shoreline mask (water cut only). Continuous OKLab-friendly gradient (silver to
+shared shoreline mask (land kept, open water cut). Continuous OKLab-friendly gradient (silver to
 white), historical LOWEST/HIGHEST+ scale, Folder KML, no ScreenOverlay.
 
 Depth in inches is a direct unit conversion of the source metres (no
@@ -134,7 +134,7 @@ def _build(base, datestr, cycle):
     stops = build_linear_stops(rec["hist_min"], rec["hist_max"],
                                family=SNOW_FAMILY)
     rgba = render_rgba(inches, stops, bounds["overlay_alpha"])
-    rgba = apply_shoreline_mask(rgba)  # open lake water stays transparent
+    rgba = apply_shoreline_mask(rgba, invert=True, hard_cut=True)  # keep land snow; open lake water stays transparent
     save_png(rgba, os.path.join(stage_prod, "current.png"))
 
     p = rec["percentiles"]
