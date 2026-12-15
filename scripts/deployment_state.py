@@ -206,6 +206,10 @@ def compare(state, candidate, ledger=None, allow_rollback=False,
                 result["regressions"].append(
                     f"{directory}: {reason} ({label})")
     for directory in sorted(floors):
+        if directory in (state.get("retired") or {}):
+            # Explicitly retired products may disappear from the candidate;
+            # their high-water entry is retained for stale-resurrection checks.
+            continue
         if directory not in candidate:
             result["missing"].append(f"{directory}: missing from candidate")
     if ledger is not None:
@@ -342,6 +346,38 @@ def finish(state, *, status, run_id, page_url=None, note=None):
         raise ValueError(f"unknown status {status!r}")
     new["last_deployment"] = record
     new["history"] = (new.get("history") or [])[-19:] + [record]
+    return new
+
+
+def retire(state, *, product, reason, operator):
+    """Retire a discontinued product without lowering high-water or history.
+
+    The product's final deployed/high-water entries are snapshotted under
+    ``retired``. Later candidates may omit it, but if it ever reappears the
+    normal regression checks still apply against the retained high-water.
+    """
+    if not product or not reason or not operator:
+        raise ValueError("retire requires a product, reason and operator")
+    if state.get("pending"):
+        raise ValueError("cannot retire a product while a deployment is pending")
+    retired = dict(state.get("retired") or {})
+    if product in retired:
+        return copy.deepcopy(state)
+    deployed = (state.get("deployed") or {}).get(product)
+    high_water = (state.get("high_water") or {}).get(product)
+    if deployed is None and high_water is None:
+        raise ValueError(f"{product!r} is not present in deployment state")
+    retired[product] = {
+        "retired_utc": now_utc(),
+        "reason": reason,
+        "operator": operator,
+        "deployed": deployed,
+        "high_water": high_water,
+    }
+    new = copy.deepcopy(state)
+    new["revision"] = state["revision"] + 1
+    new["updated_utc"] = now_utc()
+    new["retired"] = retired
     return new
 
 
@@ -529,6 +565,11 @@ def main(argv=None):
     p_rec.add_argument("--note", required=True)
     p_rec.add_argument("--page-url")
 
+    p_retire = sub.add_parser("retire")
+    p_retire.add_argument("--product", required=True)
+    p_retire.add_argument("--reason", required=True)
+    p_retire.add_argument("--operator", required=True)
+
     sub.add_parser("show")
     args = parser.parse_args(argv)
 
@@ -594,12 +635,24 @@ def main(argv=None):
             print(f"deployment reconciled: {args.decision}, "
                   f"revision {new['revision']}")
             return 0
+        if args.command == "retire":
+            new = retire(state, product=args.product, reason=args.reason,
+                         operator=args.operator)
+            if new["revision"] == state["revision"]:
+                print(f"{args.product} already retired at revision "
+                      f"{state['revision']}")
+                return 0
+            write_atomic(args.state, new)
+            print(f"product retired: {args.product}, "
+                  f"revision {new['revision']}")
+            return 0
         if args.command == "show":
             print(json.dumps({
                 "revision": state["revision"],
                 "pending": state.get("pending"),
                 "last_deployment": state.get("last_deployment"),
                 "deployed_products": len(state.get("deployed", {})),
+                "retired_products": sorted(state.get("retired") or {}),
             }, indent=1, sort_keys=True))
             return 0
     except (OSError, ValueError) as exc:
