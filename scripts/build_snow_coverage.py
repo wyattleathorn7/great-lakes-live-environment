@@ -29,7 +29,7 @@ from build_kml import (assert_no_vector_geometry, build_entry_kml, build_kml,
 from geospatial_utils import (RENDER_VERSION, REPO_ROOT, SITE_DIR,
                               apply_shoreline_mask,
                               base_metadata, bin_to_canvas, canvas_indices,
-                              grib_stamp_to_det, load_bounds,
+                              grib_stamp_to_det, load_bounds, load_watermask,
                               now_det_str,
                               promote_stage, read_state, save_png,
                               source_token, stage_dir, utcnow_iso,
@@ -39,6 +39,7 @@ from gradient_scale import (SNOW_FAMILY, build_linear_stops,
                             draw_scale_legend, fmt_val, load_record,
                             record_tick_labels, render_rgba, save_record,
                             update_record)
+from map_labels import draw_value_label, value_label_font
 from hrrr import fetch_messages, latest_cycle, read_messages
 
 PRODUCT = "snow_coverage"
@@ -65,6 +66,12 @@ SNOW_TICKS = [(SNOW_SCALE_MIN_IN, "0.08"), (1.0, "1"), (2.0, "2"),
 # A HRRR analysis is about 1 h behind real time. Any older cycle means
 # NOMADS is lagging badly: fail loudly instead of rendering it as current.
 MAX_CYCLE_AGE_HOURS = 3
+# Snow-depth text printed on the raster. Same face/size/halo as the water
+# temperature numbers (map_labels); positions are chosen from the data.
+LABEL_FONT_SIZE = 7
+LABEL_MIN_REGION_PX = 1200   # a snow region this big can hold a label
+LABEL_SPACING_PX = 72        # minimum center distance between labels
+LABEL_MAX = 140
 LEGEND_TEXT = ("Shows snow currently on the ground. Falling snow, clouds, "
                "precipitation without confirmed ground snow, and uncertain "
                "observations are transparent.")
@@ -87,6 +94,193 @@ def cycle_age_hours(datestr, cycle):
         datestr.split(".")[-1] + str(cycle).zfill(2),
         "%Y%m%d%H").replace(tzinfo=timezone.utc)
     return (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0
+
+
+def format_depth_label(v_in):
+    """Owner format: whole inches + 'in' (4in, 12in); one decimal under 1 in
+    (0.4in); None when the value rounds to 0.0in or is not finite."""
+    if not np.isfinite(v_in) or v_in <= 0:
+        return None
+    if v_in < 1.0:
+        r = round(float(v_in), 1)
+        return None if r <= 0.0 else f"{r:.1f}in"
+    return f"{int(round(float(v_in)))}in"
+
+
+def _components(mask, factor=4):
+    """Connected components of a boolean mask on a factor-downsampled grid
+    (any hit), mapped back. Returns (labels_full, areas, boxes) where boxes
+    are full-resolution (r0, r1, c0, c1) tuples."""
+    H, W = mask.shape
+    h, w = (H + factor - 1) // factor, (W + factor - 1) // factor
+    pad = np.zeros((h * factor, w * factor), bool)
+    pad[:H, :W] = mask
+    small = pad.reshape(h, factor, w, factor).any(axis=(1, 3))
+    ys, xs = np.nonzero(small)
+    parent = list(range(len(ys)))
+
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    cell = {(y, x): i for i, (y, x) in enumerate(zip(ys, xs))}
+    for i, (y, x) in enumerate(zip(ys, xs)):
+        for dy, dx in ((0, 1), (1, 0)):
+            j = cell.get((y + dy, x + dx))
+            if j is not None:
+                ra, rb = find(i), find(j)
+                if ra != rb:
+                    parent[ra] = rb
+    final = [find(i) for i in range(len(ys))]
+    uniq = {r: k for k, r in enumerate(sorted(set(final)))}
+    lab = np.full((h, w), -1, int)
+    for i, (y, x) in enumerate(zip(ys, xs)):
+        lab[y, x] = uniq[final[i]]
+    full = np.repeat(np.repeat(lab, factor, 0), factor, 1)[:H, :W]
+    areas, boxes = {}, {}
+    for k in uniq.values():
+        m = lab == k
+        yy, xx = np.nonzero(m)
+        areas[k] = int(m.sum()) * factor * factor
+        boxes[k] = (yy.min() * factor, min(yy.max() * factor + factor, H),
+                    xx.min() * factor, min(xx.max() * factor + factor, W))
+    return full, areas, boxes
+
+
+def _grad_mag(field, step=12):
+    g = np.zeros(field.shape)
+    for dr, dc in ((step, 0), (0, step)):
+        s = np.roll(field, (-dr, -dc), axis=(0, 1))
+        both = np.isfinite(field) & np.isfinite(s)
+        g = np.maximum(g, np.where(both, np.abs(field - s), 0.0))
+    return g
+
+
+def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
+    """Adaptive, data-driven label anchors on a snow field.
+
+    Every snow region large enough gets one label at its deepest point;
+    extra labels go to coarse cells ordered by depth gradient then depth,
+    with a minimum center spacing and non-overlapping text boxes. Labels
+    are only anchored on snow pixels and their whole text box must be on
+    land (water mask 0); a box on the shoreline fringe is moved inland or
+    dropped. Returns [(row, col, text, value_in)].
+    """
+    H, W = inches.shape
+    ok = np.isfinite(inches)
+    if not ok.any():
+        return []
+    water = np.asarray(watermask, dtype=float)
+    if water.max() > 1.0:
+        water = water / 255.0
+    font = value_label_font(LABEL_FONT_SIZE)
+    from PIL import Image as _Im, ImageDraw as _ID
+    _d = _ID.Draw(_Im.new("RGBA", (8, 8)))
+    th = LABEL_FONT_SIZE + 4
+    placed, out = [], []
+
+    def _fits(r, c):
+        text = format_depth_label(inches[r, c])
+        if text is None:
+            return None
+        tw = _d.textlength(text, font=font)
+        x, y = c - tw / 2, r - th / 2
+        if not (2 <= x < W - tw - 2 and 2 <= y < H - th - 2):
+            return None
+        for (a0, b0, a1, b1, _cx, _cy) in placed:
+            if not (x + tw + 2 < a0 or x - 2 > a1 or y + th + 2 < b0 or y - 2 > b1):
+                return None
+            if (_cx - c) ** 2 + (_cy - r) ** 2 < LABEL_SPACING_PX ** 2:
+                return None
+        x0, y0 = int(x), int(y)
+        x1, y1 = int(x + tw) + 1, int(y + th) + 1
+        if y1 > H or x1 > W or x0 < 0 or y0 < 0:
+            return None
+        if water[y0:y1, x0:x1].max() > 127 / 255:
+            return None
+        if water[y0:y1, x0:x1].max() > 0:
+            moved = None
+            for dy in (-6, 6, -12, 12, -18, 18, -24, 24):
+                for dx in (-6, 6, -12, 12, -18, 18, -24, 24):
+                    rr, cc = r + dy, c + dx
+                    if not (0 <= rr < H and 0 <= cc < W) or not ok[rr, cc]:
+                        continue
+                    yy0, xx0 = int(y + dy), int(x + dx)
+                    yy1, xx1 = int(y + dy + th) + 1, int(x + dx + tw) + 1
+                    if yy0 < 0 or xx0 < 0 or yy1 > H or xx1 > W:
+                        continue
+                    if water[yy0:yy1, xx0:xx1].max() == 0:
+                        moved = (rr, cc)
+                        break
+                if moved:
+                    break
+            if not moved:
+                return None
+            r, c = moved
+            text = format_depth_label(inches[r, c])
+            if text is None:
+                return None
+            tw = _d.textlength(text, font=font)
+            x, y = c - tw / 2, r - th / 2
+        return text, x, y, tw
+
+    def _try(r, c):
+        if len(out) >= max_labels:
+            return False
+        got = _fits(int(r), int(c))
+        if not got:
+            return False
+        text, x, y, tw = got
+        out.append((int(r), int(c), text, float(inches[r, c])))
+        placed.append((x, y, x + tw, y + th, c, r))
+        return True
+
+    labels, areas, boxes = _components(ok)
+    for k in sorted(areas, key=lambda q: -areas[q]):
+        if areas[k] < LABEL_MIN_REGION_PX:
+            continue
+        r0, r1, c0, c1 = boxes[k]
+        sub = labels[r0:r1, c0:c1] == k
+        vals = np.where(sub, inches[r0:r1, c0:c1], -np.inf)
+        r, c = np.unravel_index(int(np.argmax(vals)), vals.shape)
+        if not _try(r0 + r, c0 + c):
+            ys, xs = np.nonzero(sub)
+            pick = np.linspace(0, ys.size - 1, min(40, ys.size)).astype(int)
+            for i in pick:
+                if _try(r0 + ys[i], c0 + xs[i]):
+                    break
+
+    grad = _grad_mag(inches)
+    cell = 36
+    cands = []
+    for r0 in range(0, H, cell):
+        for c0 in range(0, W, cell):
+            block = inches[r0:r0 + cell, c0:c0 + cell]
+            if not np.isfinite(block).any():
+                continue
+            g = float(np.nanmax(grad[r0:r0 + cell, c0:c0 + cell]))
+            mx = int(np.nanargmax(np.where(np.isfinite(block), block, -np.inf)))
+            rr, cc = np.unravel_index(mx, block.shape)
+            cands.append((g, float(block[rr, cc]), r0 + rr, c0 + cc))
+    cands.sort(key=lambda t: (-t[0], -t[1]))
+    for _g, _v, r, c in cands:
+        _try(r, c)
+    return out
+
+
+def draw_snow_labels(rgba, labels):
+    """Paint the depth labels with the shared water-temperature font/halo."""
+    from PIL import Image as _Im, ImageDraw as _ID
+    font = value_label_font(LABEL_FONT_SIZE)
+    th = LABEL_FONT_SIZE + 4
+    img = _Im.fromarray(rgba, mode="RGBA")
+    d = _ID.Draw(img)
+    for r, c, text, _v in labels:
+        tw = d.textlength(text, font=font)
+        draw_value_label(d, c - tw / 2, r - th / 2, text, font)
+    return np.array(img)
 
 
 def run():
@@ -167,6 +361,10 @@ def _build(base, datestr, cycle):
                                family=SNOW_FAMILY)
     rgba = render_rgba(inches, stops, bounds["overlay_alpha"])
     rgba = apply_shoreline_mask(rgba, invert=True, hard_cut=True)  # keep land snow; open lake water stays transparent
+    labels = place_snow_labels(inches, load_watermask())
+    if labels:
+        rgba = draw_snow_labels(rgba, labels)
+    print(f"[{PRODUCT}] depth labels drawn: {len(labels)}")
     save_png(rgba, os.path.join(stage_prod, "current.png"))
 
     p = rec["percentiles"]
@@ -183,7 +381,7 @@ def _build(base, datestr, cycle):
         lut_n=256)
     return _finish(stage, stage_prod, bounds, W, H, rec, res, stops,
                    (lw, lh), subtitle, data_time_utc, datestr, cycle,
-                   n_snow, inches)
+                   n_snow, inches, len(labels))
 
 
 def _build_empty(stage, stage_prod, bounds, W, H, data_time_utc, datestr,
@@ -218,7 +416,8 @@ def _build_empty(stage, stage_prod, bounds, W, H, data_time_utc, datestr,
 
 
 def _finish(stage, stage_prod, bounds, W, H, rec, res, stops, legend_wh,
-            subtitle, data_time_utc, datestr, cycle, n_snow, inches):
+            subtitle, data_time_utc, datestr, cycle, n_snow, inches,
+            n_labels=0):
     import math
     lw, lh = legend_wh
     p = rec["percentiles"]
@@ -262,7 +461,7 @@ def _finish(stage, stage_prod, bounds, W, H, rec, res, stops, legend_wh,
         mx = float(np.nanmax(inches)) if n_snow else 0.0
         mn = float(np.nanmin(inches)) if n_snow else 0.0
     meta["stats"] = {"snow_pixels": n_snow, "current_min": mn,
-                     "current_max": mx}
+                     "current_max": mx, "depth_labels": n_labels}
     token = meta["source_version"]
     folder_html = (
         f"<h2>{CONFIG['title']}</h2>"

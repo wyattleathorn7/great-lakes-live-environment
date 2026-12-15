@@ -840,6 +840,51 @@ def main():
                 if tuple(_leg[66 + 16, 14 + int((_i + 0.5) * 612 / 256)])
                 != tuple(_want[_i]))
     check("snow-legend-matches-raster-lut", _nbad == 0, _nbad)
+    # depth labels: owner format, data-driven, land-only, no overlap
+    from build_snow_coverage import (format_depth_label, place_snow_labels,
+                                     LABEL_FONT_SIZE)
+    from map_labels import value_label_font as _vlf
+    check("snow-label-format",
+          format_depth_label(4.2) == "4in"
+          and format_depth_label(12.4) == "12in"
+          and format_depth_label(0.42) == "0.4in"
+          and format_depth_label(0.04) is None
+          and format_depth_label(float("nan")) is None)
+    _H2, _W2 = 160, 240
+    _wm = _np4.zeros((_H2, _W2))
+    _wm[60:100, 100:160] = 1.0
+    _inch = _np4.full((_H2, _W2), _np4.nan)
+    _inch[10:150, 10:230] = 3.0
+    _inch[60:100, 100:160] = _np4.nan
+    _inch[20:40, 30:60] = _np4.linspace(1, 8, 30)[None, :]
+    _labs = place_snow_labels(_inch, _wm, max_labels=40)
+    check("snow-labels-found", len(_labs) >= 2, len(_labs))
+    check("snow-label-suffix", all(t.endswith("in") for _r, _c, t, _v in _labs))
+    check("snow-label-no-over-water", all(
+        _wm[_r, _c] == 0 for _r, _c, _t, _v in _labs))
+    _ff = _vlf(LABEL_FONT_SIZE)
+    from PIL import ImageDraw as _IDr
+    _dd = _IDr.Draw(Image.new("RGBA", (8, 8)))
+    _boxes = []
+    for _r, _c, _t, _v in _labs:
+        _tw = int(_dd.textlength(_t, font=_ff) + 1); _th = LABEL_FONT_SIZE + 4
+        _x, _y = int(_c - _tw / 2), int(_r - _th / 2)
+        _boxes.append((_x, _y, _x + _tw, _y + _th))
+        if _wm[max(_y, 0):_y + _th, max(_x, 0):_x + _tw].max() > 0:
+            check("snow-label-box-over-water", False)
+            break
+    else:
+        check("snow-label-box-over-water", True)
+    _ov = 0
+    for _i in range(len(_boxes)):
+        for _j in range(_i + 1, len(_boxes)):
+            _a, _b, _cc, _d = _boxes[_i]; _e, _f, _g, _h = _boxes[_j]
+            if not (_cc < _e or _a > _g or _d < _f or _b > _h):
+                _ov += 1
+    check("snow-label-no-overlap", _ov == 0, _ov)
+    check("snow-labels-none-when-no-snow",
+          place_snow_labels(_np4.full((40, 40), _np4.nan),
+                            _np4.zeros((40, 40))) == [])
 
     # ---- water clarity: working-product pattern (fixed tuned scale) ----
     # Regression for the dark-navy "holes" in Ontario/Superior (the old
