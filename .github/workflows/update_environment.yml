@@ -15,7 +15,7 @@ on:
                     "ice_thickness", "ice_type", "leaf_color",
                     "water_clarity", "solar_radiation",
                     "snow_coverage", "uv_index",
-                    "surface_pressure", "wave_direction", "wave_combined", "surface_currents", "aurora_global", "bacteria", "visibility", "humidity", "light_pollution", "air_quality", "condensation", "fog", "dew_point", "gamefish",
+                    "surface_pressure", "wave_direction", "wave_combined", "surface_currents", "aurora_global", "bacteria", "visibility", "humidity", "light_pollution", "air_quality", "fog", "dew_point", "gamefish",
                     "wind_na", "air_temperature_na", "cloud_cover_na", "precipitation_na"]
 
 # Least privilege: product jobs only read the repo; only `publish` writes
@@ -724,40 +724,6 @@ jobs:
             output/state/air_quality.json
           if-no-files-found: warn
 
-  condensation:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'condensation') }}
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: main
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.12"
-          cache: pip
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-      - name: Update condensation
-        env:
-          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
-        run: |
-          rc=0; python scripts/build_condensation.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "Condensation source unavailable; previous raster kept."; exit 0; fi
-          exit $rc
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
-        with:
-          name: site-condensation
-          path: |
-            site/condensation
-            site/kml/Great_Lakes_Live_Condensation.kml
-            site/kml/live/Great_Lakes_Live_Condensation.kml
-            kml/Great_Lakes_Live_Condensation.kml
-            output/state/condensation.json
-          if-no-files-found: warn
-
   fog:
     if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'fog') }}
     runs-on: ubuntu-24.04
@@ -1059,7 +1025,7 @@ jobs:
     concurrency:
       group: pages-publish
       cancel-in-progress: false
-    needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, condensation, fog, dew_point, wind_na, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
+    needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, fog, dew_point, wind_na, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
     # Publish whatever succeeded; a single-product failure must not block
     # the other products from reaching GitHub Pages.
     if: ${{ github.ref == 'refs/heads/pages-recovery' && (always()) }}

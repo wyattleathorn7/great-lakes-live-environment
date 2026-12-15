@@ -344,10 +344,11 @@ def _build(bounds, W, H):
         raise RuntimeError(f"no GOES-FD or RRFS cloud data ({prov})")
 
     from build_kml import (COVERAGE_DIR_SUFFIX, COVERAGE_LABELS,
-                           COVERAGE_DISPLAY, coverage_selector_html)
+                           COVERAGE_DISPLAY, coverage_selector_html,
+                           gradient_title)
     variant_dirs = {m: f"{PRODUCT}_{COVERAGE_DIR_SUFFIX[m]}"
                     for m in COVERAGE_DISPLAY}
-    variant_titles = {m: f"{CONFIG_NA['title']} — {COVERAGE_LABELS[m]}"
+    variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
     VARIANT_BOUNDS = {"basin": bounds, "landonly": gbounds, "global": gbounds,
                       "extended200": gbounds}
@@ -493,7 +494,8 @@ def _build_mosaic():
     """
     import sat_ir
     from build_kml import (COVERAGE_DIR_SUFFIX, COVERAGE_LABELS,
-                           COVERAGE_DISPLAY, coverage_selector_html)
+                           COVERAGE_DISPLAY, coverage_selector_html,
+                           gradient_title)
     from geospatial_utils import (draw_category_legend, load_bounds)
     from na_bounds import load_global_bounds
 
@@ -592,7 +594,7 @@ def _build_mosaic():
                   "brightness, not a cloud-cover percentage.")
     variant_dirs = {m: f"{PRODUCT}_{COVERAGE_DIR_SUFFIX[m]}"
                     for m in COVERAGE_DISPLAY}
-    variant_titles = {m: f"{CONFIG_NA['title']} — {COVERAGE_LABELS[m]}"
+    variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
     VARIANT_BOUNDS = {"basin": bounds_gl, "landonly": bounds_na,
                       "global": gbounds, "extended200": gbounds}
@@ -781,7 +783,8 @@ def _refresh_kml_mosaic():
     with open(os.path.join(_SITE, PRODUCT, "metadata.json")) as f:
         meta = _json.load(f)
     from build_kml import (COVERAGE_DIR_SUFFIX, COVERAGE_LABELS,
-                           COVERAGE_DISPLAY, coverage_selector_html)
+                           COVERAGE_DISPLAY, coverage_selector_html,
+                           gradient_title)
     from na_bounds import load_global_bounds as _glb
     from geospatial_utils import load_bounds as _bnd
     gbounds = _glb()

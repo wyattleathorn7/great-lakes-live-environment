@@ -1,6 +1,6 @@
 {
   "product": "wind_na_global",
-  "title": "LIVE WIND \u2014 BEAUFORT SCALE \u2014 Global Coverage",
+  "title": "LIVE WIND \u2014 BEAUFORT SCALE",
   "freshness": "LIVE / CURRENT MODEL (analysis, GLWU + HRRR + RRFS-NA, GDPS fallback)",
   "noaa_source": "NOAA/NCEP GLWU v2.1 surface U/V (Great Lakes water) + HRRR 3km 10m U/V + RRFS North American 10m U/V + ECCC GDPS fallback",
   "product_name": "NOAA/NCEP GLWU v2.1 surface U/V (Great Lakes water) + HRRR 3km 10m U/V + RRFS North American 10m U/V + ECCC GDPS fallback",
@@ -127,5 +127,5 @@
     "labels": 1500,
     "extra_labels": 0
   },
-  "folder_html": "<h2>LIVE WIND \u2014 BEAUFORT SCALE \u2014 Global Coverage</h2><p><b>Coverage:</b> Global Coverage<br><b>Precedence:</b> GLWU valid (Great Lakes water) > HRRR valid (its domain, GLWU not applicable) > RRFS-NA valid (elsewhere) > GDPS (verified gaps only) > transparent.<br><b>Provenance:</b> {'glwu 20261215/00': 'n=13895/g=4061', 'hrrr hrrr.20261215/00': 'n=701862/g=176900', 'rrfs-na rrfs.20261214/00': 'n=2632946/g=1195390', 'gdps': 'GDPS_15km_Wind_10m n=5273396/g=6479996'}</p><p><b>Coverage</b> \u2014 one at a time, switched right here in this folder:<br>\u25c9 <b>Global Coverage</b> (shown)<br>\u25cb Continental Coverage<br>\u25cb Great Lakes Basin Coverage<br>Pro switches exclusively. Web/app: check exactly one box.</p>"
+  "folder_html": "<h2>LIVE WIND \u2014 BEAUFORT SCALE</h2><p><b>Coverage:</b> Global Coverage<br><b>Precedence:</b> GLWU valid (Great Lakes water) > HRRR valid (its domain, GLWU not applicable) > RRFS-NA valid (elsewhere) > GDPS (verified gaps only) > transparent.<br><b>Provenance:</b> {'glwu 20261215/00': 'n=13895/g=4061', 'hrrr hrrr.20261215/00': 'n=701862/g=176900', 'rrfs-na rrfs.20261214/00': 'n=2632946/g=1195390', 'gdps': 'GDPS_15km_Wind_10m n=5273396/g=6479996'}</p><p><b>Coverage</b> \u2014 one at a time, switched right here in this folder:<br>\u25c9 <b>Global Coverage</b> (shown)<br>\u25cb Continental Coverage<br>\u25cb Great Lakes Basin Coverage<br>Pro switches exclusively. Web/app: check exactly one box.</p>"
 }

@@ -1,7 +1,7 @@
 # Great Lakes Live Environment
 
-One automated GitHub system publishing **forty-one independent live raster layers**
-for Google Earth: twenty-five environmental layers from official NOAA/NASA operational
+One automated GitHub system publishing **forty independent live raster layers**
+for Google Earth: twenty-four environmental layers from official NOAA/NASA operational
 sources, plus **sixteen live game-fish distribution gradients** (see below).
 
 | Layer | Source | Refresh wording |
@@ -28,7 +28,6 @@ sources, plus **sixteen live game-fish distribution gradients** (see below).
 | ♨️ Live Relative Humidity | NCEP HRRR `RH` 2 m analysis (%), FIXED 0–100 % scale | LIVE / CURRENT MODEL (analysis), hourly cycles |
 | 💡 Live Light Pollution | NASA VIIRS Black Marble annual nighttime-lights composite via GIBS WMTS, keyed on the true Bortle dark-sky scale Classes 1–9 (log-spaced index bands, approximate relative classification) | LATEST AVAILABLE COMPOSITE (annual, yearly check) |
 | 🌫️ Live Air Quality | ECMWF CAMS PM2.5 analysis via Open-Meteo converted to US EPA AQI 0–500 (muted EPA palette, labeled modeled) | LIVE / CURRENT MODEL (hourly check) |
-| 💦 Live Condensation | HRRR TMP+DPT+RH-derived condensation-favorability index 0–100 in the derivation's own terms (relative humidity / dew-point depression / saturation) | LIVE / CURRENT MODEL (derived analysis), hourly cycles |
 | 🌫️ Live Fog Risk/Active Fog | HRRR TMP+DPT+RH+10 m wind+VIS-derived fog index 0–100 in the derivation's own words (no observed fog / fog risk / active fog) with exact source-visibility equivalents | LIVE / CURRENT MODEL (derived analysis), hourly cycles |
 | 🧊 Live Dew Point | NCEP HRRR `DPT` 2 m analysis (K → °F), FIXED −20…90 °F scale | LIVE / CURRENT MODEL (analysis), hourly cycles |
 
@@ -168,7 +167,6 @@ Local test: `pip install -r requirements.txt`, then
 `python scripts/build_humidity.py`,
 `python scripts/build_light_pollution.py`,
 `python scripts/build_air_quality.py`,
-`python scripts/build_condensation.py`,
 `python scripts/build_fog.py`,
 `python scripts/build_dew_point.py`,
 `python scripts/build_gamefish.py --species walleye` (16 species: walleye,

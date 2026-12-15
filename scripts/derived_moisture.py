@@ -1,11 +1,10 @@
-"""Shared derived moisture-hazard metrics for the fog + condensation layers.
+"""Shared derived moisture-hazard metrics for the fog layer.
 
-Both indices are DERIVED from authoritative NOAA/NCEP HRRR 2 m analysis
-fields (TMP/DPT/RH) plus, for fog only, HRRR 10 m wind (UGRD/VGRD) and
-HRRR surface visibility (VIS) as an active-fog confirmation gate.
-Neither index duplicates relative humidity, dew point, or visibility:
-each combines the inputs with different, documented weightings toward a
-different physical question.
+The fog index is DERIVED from authoritative NOAA/NCEP HRRR 2 m analysis
+fields (TMP/DPT/RH) plus HRRR 10 m wind (UGRD/VGRD) and HRRR surface
+visibility (VIS) as an active-fog confirmation gate. It does not duplicate
+relative humidity, dew point, or visibility: it combines the inputs with
+different, documented weightings toward a different physical question.
 
 All inputs/outputs are numpy arrays in SI-ish display units:
   tmp_c   : 2 m air temperature, degrees Celsius
@@ -16,14 +15,6 @@ All inputs/outputs are numpy arrays in SI-ish display units:
 
 Formulas (documented identically in DATA_SOURCES.md):
   spread S = tmp_c - dpt_c (dew-point depression, C deg)
-
-  CONDENSATION INDEX (0..100, no wind, no visibility):
-    spread_term = clip((2.5 - S) / 2.5, 0, 1) ** 0.7
-    rh_term     = clip((RH - 60) / 40, 0, 1)
-    condensation = 100 * (0.65 * spread_term + 0.35 * rh_term)
-  Question answered: "how close is near-surface air to saturation right
-  now" (favorable conditions for dew/frost/film condensation on exposed
-  surfaces). Independent of whether fog is actually present.
 
   FOG RISK INDEX v2 (0..100: risk owns 0..35, active fog owns 35..100):
     r = rh_factor * spread_factor * calm_factor  (each in [0,1], as above)
@@ -46,20 +37,6 @@ import numpy as np
 
 def _clip01(x):
     return np.clip(np.asarray(x, dtype=float), 0.0, 1.0)
-
-
-def condensation_index(tmp_c, rh, dpt_c):
-    """0..100 condensation-favorability index. NaN in -> NaN out."""
-    tmp_c = np.asarray(tmp_c, dtype=float)
-    rh = np.asarray(rh, dtype=float)
-    dpt_c = np.asarray(dpt_c, dtype=float)
-    with np.errstate(invalid="ignore"):
-        spread = tmp_c - dpt_c
-        spread_term = _clip01((2.5 - spread) / 2.5) ** 0.7
-        rh_term = _clip01((rh - 60.0) / 40.0)
-        out = 100.0 * (0.65 * spread_term + 0.35 * rh_term)
-    bad = ~(np.isfinite(tmp_c) & np.isfinite(rh) & np.isfinite(dpt_c))
-    return np.where(bad, np.nan, out)
 
 
 def apply_fog_consistency_gate(vis_mi, rh, mi_threshold=1.0,

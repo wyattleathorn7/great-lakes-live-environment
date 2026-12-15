@@ -451,6 +451,21 @@ COVERAGE_LABELS = {
     "global": "Global Coverage",
     "extended200": "Global Coverage",
 }
+# Display titles deliberately omit worldwide wording. Coverage stays a
+# layer name (COVERAGE_LABELS) inside the KML; only the gradient title is
+# shortened so "Global"/"North America" never appear in it.
+TITLE_COVERAGE_LABELS = {
+    "basin": "Great Lakes Basin Coverage",
+    "landonly": "Continental Coverage",
+    "global": "",
+    "extended200": "",
+}
+
+
+def gradient_title(base, mode):
+    """Human-readable title for one coverage variant (no Global/NA wording)."""
+    label = TITLE_COVERAGE_LABELS.get(mode, "")
+    return f"{base} \u2014 {label}" if label else base
 # Display order inside the live folder (Global first, as requested).
 COVERAGE_DISPLAY = ("global", "landonly", "basin")
 # Dir suffixes per mode (per-coverage raster dirs + metadata keys).

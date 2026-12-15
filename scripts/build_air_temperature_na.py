@@ -228,13 +228,14 @@ def _build(bounds, W, H, prev):
     disp_global = _blend_aml(disp_global)
 
     from build_kml import (COVERAGE_DIR_SUFFIX, COVERAGE_LABELS,
-                           COVERAGE_DISPLAY, coverage_selector_html)
+                           COVERAGE_DISPLAY, coverage_selector_html,
+                           gradient_title)
     default_cover = CONFIG_NA.get("coverage_mode", "landonly")
     if default_cover == "extended200":
         default_cover = "global"
     variant_dirs = {m: f"{PRODUCT}_{COVERAGE_DIR_SUFFIX[m]}"
                     for m in COVERAGE_DISPLAY}
-    variant_titles = {m: f"{CONFIG_NA['title']} — {COVERAGE_LABELS[m]}"
+    variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
     VARIANT_BOUNDS = {"basin": bounds, "landonly": gbounds, "global": gbounds,
                       "extended200": gbounds}
