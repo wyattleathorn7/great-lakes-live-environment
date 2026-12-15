@@ -106,7 +106,7 @@ def _build(dd, cc, source_id):
         "~3 km HRRR CONUS grid, mean-binned to the common canvas",
         "only [0,100] % admitted; full basin rectangle, no shoreline cut; "
         "missing analysis transparent; never zero-filled.",
-        alpha=170)
+        alpha=170, value_labels=True)
 
 
 if __name__ == "__main__":

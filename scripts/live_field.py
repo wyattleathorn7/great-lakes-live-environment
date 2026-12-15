@@ -31,6 +31,8 @@ from geospatial_utils import (RENDER_VERSION, REPO_ROOT, SITE_DIR,
                               save_png, source_token, stage_dir,
                               write_metadata, write_state)
 from gradient_scale import draw_scale_legend, render_rgba
+from value_labels import (draw_value_labels, format_with_unit,
+                          place_value_labels)
 
 SKIP_NOTE = "Turn on/off independently of all other layers."
 
@@ -218,7 +220,8 @@ def finish(product, config, kml_file, overlay_name, field, stops, labels,
            meta_extra, source_id, data_time_utc, source_last_modified,
            units_desc, source_resolution, missing_treatment,
            min_opaque=50_000, extra_meta=None, alpha=None,
-           key_ticks=None, custom_legend=None, edge_bleed=False):
+           key_ticks=None, custom_legend=None, edge_bleed=False,
+           value_labels=False):
     """Render field -> validate -> legend/metadata/KML -> promote -> state."""
     bounds = load_bounds()
     if alpha is None:
@@ -233,6 +236,18 @@ def finish(product, config, kml_file, overlay_name, field, stops, labels,
         # opaque data is never interpolated against transparent black
         # (the gray-rectangle / yellow-fringe failure). Alpha untouched.
         rgba = bleed_rgb_into_transparent(rgba)
+    n_value_labels = 0
+    if value_labels:
+        # Positions come from this run's field (never fixed coordinates);
+        # support tolerance is 2% of the product's color-scale span.
+        _tol = 0.02 * (stops[-1][0] - stops[0][0])
+        _labs = place_value_labels(
+            field, lambda v: format_with_unit(v, unit_label),
+            max_labels=120, support_tol=_tol)
+        if _labs:
+            rgba = draw_value_labels(rgba, _labs)
+        n_value_labels = len(_labs)
+        print(f"[{product}] value labels drawn: {n_value_labels}")
     # Full basin rectangle (atmospheric layers are valid over land and
     # water alike, like air temperature / pressure / solar / aurora):
     # only missing source data is transparent. No shoreline cut, so no
@@ -271,6 +286,7 @@ def finish(product, config, kml_file, overlay_name, field, stops, labels,
         missing_data_treatment=missing_treatment)
     meta["legend_size"] = [lw, lh]
     meta["legend_scale_html"] = scale_html
+    meta["value_labels"] = n_value_labels
     meta["model_cycle"] = meta_extra.get("model_cycle", source_id)
     meta["source_id"] = source_id
     meta["source_version"] = source_token(source_id)
