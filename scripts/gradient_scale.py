@@ -429,11 +429,13 @@ def render_rgba(field, stops, alpha, missing_value=None):
 
 
 def draw_scale_legend(path, title, subtitle, unit_label, stops, labels,
-                      source_line, note=None):
+                      source_line, note=None, lut_n=None):
     """Continuous key image painted with the SAME stops as the raster.
 
     labels = [(value, text)] drawn at true scale positions (e.g. LOWEST,
-    common percentiles, HIGHEST+). Returns (W, H).
+    common percentiles, HIGHEST+). lut_n pins the key's color table to the
+    same N-entry LUT the raster uses (snow), so one color means one value
+    in both; None keeps the historical per-pixel bar. Returns (W, H).
     """
     from PIL import Image, ImageDraw
     from geospatial_utils import _legend_font
@@ -445,9 +447,12 @@ def draw_scale_legend(path, title, subtitle, unit_label, stops, labels,
     d.text((14, 8), title, font=f_title, fill=(10, 10, 10))
     d.text((14, 36), subtitle, font=f_body, fill=(40, 40, 40))
     bx, by, bw, bh = 14, 66, W - 28, 32
-    lut = lut_from_stops(stops, bw)
+    lut = lut_from_stops(stops, lut_n or bw)
+    n = len(lut)
     for i, c in enumerate(lut):
-        d.line([(bx + i, by), (bx + i, by + bh)], fill=tuple(c) + (255,))
+        x0 = bx + int(i * bw / n)
+        x1 = bx + int((i + 1) * bw / n) - 1
+        d.rectangle([x0, by, max(x1, x0), by + bh], fill=tuple(c) + (255,))
     d.rectangle([bx, by, bx + bw - 1, by + bh], outline=(40, 40, 40))
     vmin, vmax = stops[0][0], stops[-1][0]
     span = vmax - vmin if vmax > vmin else 1.0

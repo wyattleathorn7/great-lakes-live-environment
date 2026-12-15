@@ -48,6 +48,23 @@ KML_FILE = "Great_Lakes_Live_Snow_Coverage.kml"
 OVERLAY_NAME = "\U00002744\uFE0F LIVE SNOW COVERAGE"
 SKIP_NOTE = "Turn on/off independently of all other layers."
 M_TO_IN = 39.3701
+# Fixed absolute color scale (inches) -- NEVER rescaled to the day's data or
+# to historical percentiles, so one color always means one snow depth in
+# both current.png and legend.png. MIN is the source gate (SNOD > 0.002 m =
+# 0.0787 in): nothing shallower is drawn, so the legend's low end is exactly
+# the smallest value the layer can show. MAX: the committed historical
+# reservoir (output/state/snow_coverage/reservoir.npy) has p99.9 = 10.0 in
+# and max = 12.85 in, so 12 in covers all but the extreme tail while keeping
+# ordinary depths (median ~1.4 in) readable in the low half of the ramp.
+# Values above MAX clamp to the white extreme.
+SNOW_SCALE_MIN_IN = 0.002 * M_TO_IN
+SNOW_SCALE_MAX_IN = 12.0
+SNOW_TICKS = [(SNOW_SCALE_MIN_IN, "0.08"), (1.0, "1"), (2.0, "2"),
+              (4.0, "4"), (6.0, "6"), (8.0, "8"), (10.0, "10"),
+              (SNOW_SCALE_MAX_IN, "12+")]
+# A HRRR analysis is about 1 h behind real time. Any older cycle means
+# NOMADS is lagging badly: fail loudly instead of rendering it as current.
+MAX_CYCLE_AGE_HOURS = 3
 LEGEND_TEXT = ("Shows snow currently on the ground. Falling snow, clouds, "
                "precipitation without confirmed ground snow, and uncertain "
                "observations are transparent.")
@@ -63,11 +80,26 @@ def main():
         return 1
 
 
+def cycle_age_hours(datestr, cycle):
+    """Hours since the HRRR cycle valid time (UTC)."""
+    from datetime import datetime, timezone
+    stamp = datetime.strptime(
+        datestr.split(".")[-1] + str(cycle).zfill(2),
+        "%Y%m%d%H").replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0
+
+
 def run():
     try:
         base, datestr, cycle = latest_cycle(30)
     except Exception as e:
-        print(f"[{PRODUCT}] DOWNLOAD FAILED (keeping previous): {e}")
+        print(f"[{PRODUCT}] DOWNLOAD FAILED: {e}")
+        return 2
+    age_h = cycle_age_hours(datestr, cycle)
+    if age_h > MAX_CYCLE_AGE_HOURS:
+        print(f"[{PRODUCT}] STALE SOURCE: newest HRRR analysis "
+              f"({datestr} t{cycle}z) is {age_h:.1f} h old "
+              f"(> {MAX_CYCLE_AGE_HOURS} h); refusing to render it as current.")
         return 2
     prev = read_state(PRODUCT)
     if prev.get("model_cycle") == f"{datestr} t{cycle}z" \
@@ -131,7 +163,7 @@ def _build(base, datestr, cycle):
         print(f"[{PRODUCT}] no snow observed yet: provisional empty output.")
         return _build_empty(stage, stage_prod, bounds, W, H, data_time_utc,
                             datestr, cycle)
-    stops = build_linear_stops(rec["hist_min"], rec["hist_max"],
+    stops = build_linear_stops(SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN,
                                family=SNOW_FAMILY)
     rgba = render_rgba(inches, stops, bounds["overlay_alpha"])
     rgba = apply_shoreline_mask(rgba, invert=True, hard_cut=True)  # keep land snow; open lake water stays transparent
@@ -139,14 +171,16 @@ def _build(base, datestr, cycle):
 
     p = rec["percentiles"]
     unit = CONFIG["display_units"]
-    labels = record_tick_labels(rec)
-    subtitle = (f"Snow depth on the ground ({unit})  |  {data_time_utc}")
+    labels = SNOW_TICKS
+    subtitle = (f"Snow depth on the ground ({unit})  |  latest HRRR "
+                f"analysis  |  {data_time_utc}")
     lw, lh = draw_scale_legend(
         os.path.join(stage_prod, "legend.png"), CONFIG["title"], subtitle,
         unit, stops, labels,
-        f"Source: NOAA HRRR {datestr} t{cycle}z snow analysis  |  "
-        f"Processed {now_det_str()}",
-        note="NO SNOW — TRANSPARENT. White = extreme end only.")
+        f"HRRR {datestr.replace('hrrr.', '')} t{cycle}z analysis "
+        f"(~1 h behind real time)  |  {now_det_str()}",
+        note="NO SNOW — TRANSPARENT. White = 12+ in extreme.",
+        lut_n=256)
     return _finish(stage, stage_prod, bounds, W, H, rec, res, stops,
                    (lw, lh), subtitle, data_time_utc, datestr, cycle,
                    n_snow, inches)
@@ -156,23 +190,26 @@ def _build_empty(stage, stage_prod, bounds, W, H, data_time_utc, datestr,
                  cycle):
     """Valid-empty output (no snow anywhere): transparent raster, provisional
     legend clearly marked, honest metadata. NOT a failure."""
-    stops = build_linear_stops(0.0, 24.0, family=SNOW_FAMILY)
+    stops = build_linear_stops(SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN,
+                               family=SNOW_FAMILY)
     rgba = np.zeros((H, W, 4), dtype=np.uint8)
     rgba = bleed_rgb_into_transparent(rgba)
     save_png(rgba, os.path.join(stage_prod, "current.png"))
     unit = CONFIG["display_units"]
-    subtitle = (f"Snow depth on the ground ({unit})  |  {data_time_utc}  |  "
-                f"no snow in the basin")
+    subtitle = (f"Snow depth on the ground ({unit})  |  latest HRRR "
+                f"analysis  |  {data_time_utc}  |  no snow in the basin")
     lw, lh = draw_scale_legend(
         os.path.join(stage_prod, "legend.png"), CONFIG["title"], subtitle,
-        unit, stops,
-        [(0.0, "LOWEST 0"), (24.0, "HIGHEST+ 24 (provisional)")],
-        f"Source: NOAA HRRR {datestr} t{cycle}z snow analysis  |  "
-        f"Processed {now_det_str()}",
-        note="NO SNOW — TRANSPARENT. Provisional scale until first snow.")
-    rec = {"hist_min": 0.0, "hist_max": 24.0, "provisional": True,
-           "percentiles": {"p5": 1.0, "p25": 4.0, "p50": 8.0, "p75": 12.0,
-                           "p95": 16.0, "p99": 20.0},
+        unit, stops, SNOW_TICKS,
+        f"HRRR {datestr.replace('hrrr.', '')} t{cycle}z analysis "
+        f"(~1 h behind real time)  |  {now_det_str()}",
+        note="NO SNOW — TRANSPARENT. White = 12+ in extreme.",
+        lut_n=256)
+    rec = {"hist_min": SNOW_SCALE_MIN_IN, "hist_max": SNOW_SCALE_MAX_IN,
+           "provisional": True,
+           "percentiles": {"p5": SNOW_SCALE_MIN_IN, "p25": SNOW_SCALE_MIN_IN,
+                           "p50": SNOW_SCALE_MIN_IN, "p75": SNOW_SCALE_MIN_IN,
+                           "p95": SNOW_SCALE_MIN_IN, "p99": SNOW_SCALE_MIN_IN},
            "n_obs": 0, "extends": []}
     res = np.array([], dtype=float)
     return _finish(stage, stage_prod, bounds, W, H, rec, res, stops,
@@ -187,9 +224,10 @@ def _finish(stage, stage_prod, bounds, W, H, rec, res, stops, legend_wh,
     p = rec["percentiles"]
     unit = CONFIG["display_units"]
     vmax = rec["hist_max"]
-    scale_html = (f"Snow depth on the ground ({unit}), continuous: "
-                  f"<b>LOWEST {fmt_val(rec['hist_min'])}</b> (silver-gray) → "
-                  f"<b>HIGHEST+ {fmt_val(vmax)}</b> (white extreme). "
+    scale_html = (f"Snow depth on the ground ({unit}), fixed absolute scale: "
+                  f"<b>{fmt_val(SNOW_SCALE_MIN_IN)}</b> (silver-gray, source "
+                  f"gate) → <b>{fmt_val(SNOW_SCALE_MAX_IN)}+</b> (white "
+                  f"extreme). A given color always means the same depth. "
                   f"{LEGEND_TEXT}")
     meta = base_metadata(
         PRODUCT, CONFIG["title"], CONFIG["freshness_label"],
@@ -199,13 +237,20 @@ def _finish(stage, stage_prod, bounds, W, H, rec, res, stops, legend_wh,
         source_last_modified_utc="n/a (NOMADS)",
         units=f"{unit} (display); source m",
         source_resolution="~3 km HRRR Lambert grid (1799x1059)",
-        color_min=rec["hist_min"], color_max=vmax, color_units=unit,
+        color_min=SNOW_SCALE_MIN_IN, color_max=SNOW_SCALE_MAX_IN,
+        color_units=unit,
          missing_data_treatment=("only SNOD>0.002 m with SNOWC>0 admitted, "
                                  "anywhere in the basin; no-snow/cloud/invalid/"
                                  "open-water transparent; never interpolated."))
     meta["legend_size"] = [lw, lh]
     meta["legend_scale_html"] = scale_html
     meta["model_cycle"] = f"{datestr} t{cycle}z"
+    from datetime import datetime
+    meta["data_valid_utc"] = datetime.strptime(
+        datestr.split(".")[-1] + str(cycle).zfill(2),
+        "%Y%m%d%H").strftime("%Y-%m-%dT%H:%MZ")
+    meta["freshness_note"] = ("latest HRRR analysis, about 1 hour behind "
+                              "real time")
     source_id = f"hrrr-{datestr}-t{cycle}z-r{RENDER_VERSION}"
     meta["source_id"] = source_id
     meta["source_version"] = source_token(source_id)
@@ -228,7 +273,8 @@ def _finish(stage, stage_prod, bounds, W, H, rec, res, stops, legend_wh,
         f"<p><b>Units:</b> {unit} (source metres)<br/>"
         f"<b>Source:</b> {CONFIG['source_name']}<br/>"
         f"<b>Update:</b> hourly analysis cycles<br/>"
-        f"<b>Data time:</b> {data_time_utc}<br/>"
+        f"<b>Data time:</b> {data_time_utc} ({meta['data_valid_utc']})<br/>"
+        f"<b>Analysis:</b> latest HRRR, ~1 h behind real time<br/>"
         f"<b>Processed:</b> {meta['processing_time_utc']}<br/>"
         f"<b>Provenance:</b> <a href=\"{CONFIG['source_url']}\">NOMADS HRRR</a></p>")
     meta["folder_html"] = folder_html
