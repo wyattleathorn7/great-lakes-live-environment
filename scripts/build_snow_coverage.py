@@ -184,9 +184,27 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
     th = LABEL_FONT_SIZE + 4
     placed, out = [], []
 
+    # Local support: a label must not advertise a lone spike. Compare the
+    # anchor with the mean of its 15x15 window; a broad peak/plateau differs
+    # by ~0, an isolated cell surrounded by low snow by several inches.
+    rad = 7
+
+    def _box(x):
+        xp = np.pad(x, rad, mode="constant")
+        S = np.cumsum(np.cumsum(xp, 0), 1)
+        S = np.pad(S, ((1, 0), (1, 0)))
+        return (S[2*rad+1:2*rad+1+H, 2*rad+1:2*rad+1+W]
+                - S[0:H, 2*rad+1:2*rad+1+W]
+                - S[2*rad+1:2*rad+1+H, 0:W] + S[0:H, 0:W])
+
+    with np.errstate(invalid="ignore", divide="ignore"):
+        _nb = _box(ok.astype(float))
+        _lmean = _box(np.where(ok, inches, 0.0)) / np.where(_nb > 0, _nb, np.nan)
+    support = ok & np.isfinite(_lmean) & ((inches - _lmean) <= 1.0)
+
     def _fits(r, c):
         text = format_depth_label(inches[r, c])
-        if text is None:
+        if text is None or not support[r, c]:
             return None
         tw = _d.textlength(text, font=font)
         x, y = c - tw / 2, r - th / 2
@@ -246,7 +264,10 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
             continue
         r0, r1, c0, c1 = boxes[k]
         sub = labels[r0:r1, c0:c1] == k
-        vals = np.where(sub, inches[r0:r1, c0:c1], -np.inf)
+        sup = support[r0:r1, c0:c1]
+        vals = np.where(sub & sup, inches[r0:r1, c0:c1], -np.inf)
+        if not np.isfinite(vals).any():
+            vals = np.where(sub, inches[r0:r1, c0:c1], -np.inf)
         r, c = np.unravel_index(int(np.argmax(vals)), vals.shape)
         if not _try(r0 + r, c0 + c):
             ys, xs = np.nonzero(sub)
@@ -261,10 +282,11 @@ def place_snow_labels(inches, watermask, max_labels=LABEL_MAX):
     for r0 in range(0, H, cell):
         for c0 in range(0, W, cell):
             block = inches[r0:r0 + cell, c0:c0 + cell]
-            if not np.isfinite(block).any():
+            bsup = support[r0:r0 + cell, c0:c0 + cell]
+            if not (np.isfinite(block) & bsup).any():
                 continue
             g = float(np.nanmax(grad[r0:r0 + cell, c0:c0 + cell]))
-            mx = int(np.nanargmax(np.where(np.isfinite(block), block, -np.inf)))
+            mx = int(np.nanargmax(np.where(bsup, block, -np.inf)))
             rr, cc = np.unravel_index(mx, block.shape)
             cands.append((g, float(block[rr, cc]), r0 + rr, c0 + cc))
     cands.sort(key=lambda t: (-t[0], -t[1]))
