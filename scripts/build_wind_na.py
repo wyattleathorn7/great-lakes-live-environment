@@ -36,6 +36,13 @@ from geospatial_utils import (REPO_ROOT, SITE_DIR, base_metadata, now_det_str,
                               promote_stage, read_state, save_png,
                               source_token, stage_dir, write_metadata,
                               write_state)
+from value_labels import (density_cap, draw_value_labels, place_value_labels)
+
+
+def _kt_text(v):
+    """Wind label with its unit, matching the snow label typography."""
+    return f"{round(v)} kt"
+
 
 PRODUCT = "wind_na"
 CONFIG_NA = json.load(open(os.path.join(REPO_ROOT, "config", "wind_na.json")))
@@ -551,9 +558,8 @@ def _build(bounds, W, H):
     src_id = f"na-wind-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
     token = source_token(src_id + json.dumps(prov, sort_keys=True))
 
-    from build_wind import WIND_ALPHA_LAND, WIND_ALPHA_WATER, _vivid_for_land
-    from build_wind import paint_wind_streamlets
-    from na_common import apply_coverage_mask, load_lakemask
+    from build_wind import WIND_ALPHA, paint_wind_streamlets
+    from na_common import apply_coverage_mask
 
     def _render_variant(mode):
         """Gate the merged field to one coverage, paint the original
@@ -568,29 +574,25 @@ def _build(bounds, W, H):
         spd_m = np.hypot(Ug, Vg)
         kt_m = spd_m * MS_TO_KT
         m_m = np.isfinite(kt_m)
-        lake_m = (load_lakemask() >= 0.5) & m_m
         forces_m = np.array([force_from_kt(x) for x in kt_m[m_m]])
         pal_m = np.array([force_rgb(f) for f in forces_m], dtype=np.uint8)
-        vivid_m = np.array([_vivid_for_land(FORCE_COLORS[f]) for f in forces_m],
-                           dtype=np.uint8)
         rgba_m = np.zeros((H, W, 4), dtype=np.uint8)
-        rgba_m[m_m, :3] = np.where(lake_m[m_m][:, None], pal_m, vivid_m)
-        rgba_m[m_m, 3] = np.where(lake_m[m_m], WIND_ALPHA_WATER, WIND_ALPHA_LAND)
+        rgba_m[m_m, :3] = pal_m  # one Beaufort color, land and water
+        rgba_m[m_m, 3] = WIND_ALPHA
         rgba_m, n_stream, n_heads = paint_wind_streamlets(
             rgba_m, np.where(m_m, Ug, np.nan), np.where(m_m, Vg, np.nan),
             np.where(m_m, kt_m, np.nan),
-            seed_step=12, ds=3.0, max_steps=40, min_speed=0.5)
-        rgba_m, n_strat, n_fill = paint_na_wind_labels(
-            rgba_m, np.where(m_m, kt_m, np.nan), bounds,
-            label_step=16, font_size=7, max_labels=1500, extra_thresh_kt=4.0)
+            seed_step=12, ds=3.0, max_steps=14, min_speed=0.5)
+        _labs = place_value_labels(
+            np.where(m_m, kt_m, np.nan), _kt_text,
+            max_labels=density_cap(W, H), support_tol=2.0)
+        if _labs:
+            rgba_m = draw_value_labels(rgba_m, _labs)
+        n_strat, n_fill = len(_labs), 0
         rgba_m = apply_coverage_mask(rgba_m, mode)
         return rgba_m, kt_m, {"valid_pixels": int(m_m.sum()),
                               "streamlets": n_stream, "heads": n_heads,
                               "labels": n_strat, "extra_labels": n_fill}
-
-    # Continental + Global variants render more transparent than the basin
-    # original so the base map stays readable worldwide.
-    NA_ALPHA_SCALE = 0.55
 
     def _render_global():
         """Worldwide variant on the 3600x1800 global canvas: same
@@ -600,29 +602,25 @@ def _build(bounds, W, H):
         Lakes + Canadian lakes keep the water finish and everything
         else keeps vivid land twins — identical to basin/NA where the
         canvases overlap."""
-        from build_wind import (WIND_ALPHA_LAND, WIND_ALPHA_WATER,
-                                _vivid_for_land)
-        from na_common import load_global_lakemask
+        from build_wind import WIND_ALPHA, paint_wind_streamlets
         spd_g = np.hypot(UG, VG)
         kt_g = spd_g * MS_TO_KT
         m_g = np.isfinite(kt_g)
-        lake_g = load_global_lakemask() & m_g
         forces_g = np.array([force_from_kt(x) for x in kt_g[m_g]])
         pal_g = np.array([force_rgb(f) for f in forces_g], dtype=np.uint8)
-        vivid_g = np.array([_vivid_for_land(FORCE_COLORS[f]) for f in forces_g],
-                           dtype=np.uint8)
         rgba_g = np.zeros((GH, GW, 4), dtype=np.uint8)
-        rgba_g[m_g, :3] = np.where(lake_g[m_g][:, None], pal_g, vivid_g)
-        rgba_g[m_g, 3] = np.round(np.where(
-            lake_g[m_g], WIND_ALPHA_WATER, WIND_ALPHA_LAND)
-            * NA_ALPHA_SCALE).astype(np.uint8)
+        rgba_g[m_g, :3] = pal_g  # one Beaufort color, land and water
+        rgba_g[m_g, 3] = WIND_ALPHA
         rgba_g, n_stream, n_heads = paint_wind_streamlets(
             rgba_g, np.where(m_g, UG, np.nan), np.where(m_g, VG, np.nan),
             np.where(m_g, kt_g, np.nan),
-            seed_step=6, ds=3.0, max_steps=40, min_speed=0.5)
-        rgba_g, n_strat, n_fill = paint_na_wind_labels(
-            rgba_g, np.where(m_g, kt_g, np.nan), gbounds,
-            label_step=8, font_size=7, max_labels=1500, extra_thresh_kt=4.0)
+            seed_step=6, ds=3.0, max_steps=14, min_speed=0.5)
+        _labs = place_value_labels(
+            np.where(m_g, kt_g, np.nan), _kt_text,
+            max_labels=density_cap(GW, GH), support_tol=2.0)
+        if _labs:
+            rgba_g = draw_value_labels(rgba_g, _labs)
+        n_strat, n_fill = len(_labs), 0
         rgba_g = apply_coverage_mask(rgba_g, "global")
         return rgba_g, kt_g, {"valid_pixels": int(m_g.sum()),
                               "streamlets": n_stream, "heads": n_heads,
@@ -632,31 +630,28 @@ def _build(bounds, W, H):
         """Continental Coverage on the worldwide canvas: same Beaufort
         colors/streamlets/labels as global, but gated to crisp worldwide
         land (incl. Antarctica, ocean/seas cut)."""
-        from build_wind import (WIND_ALPHA_LAND, WIND_ALPHA_WATER,
-                                _vivid_for_land)
-        from na_common import (gate_field_to_coverage, load_global_lakemask)
+        from build_wind import WIND_ALPHA, paint_wind_streamlets
+        from na_common import gate_field_to_coverage
         Ug_c = gate_field_to_coverage(UG, "landonly")
         Vg_c = gate_field_to_coverage(VG, "landonly")
         spd_g = np.hypot(Ug_c, Vg_c)
         kt_g = spd_g * MS_TO_KT
         m_g = np.isfinite(kt_g)
-        lake_g = load_global_lakemask() & m_g
         forces_g = np.array([force_from_kt(x) for x in kt_g[m_g]])
         pal_g = np.array([force_rgb(f) for f in forces_g], dtype=np.uint8)
-        vivid_g = np.array([_vivid_for_land(FORCE_COLORS[f]) for f in forces_g],
-                           dtype=np.uint8)
         rgba_g = np.zeros((GH, GW, 4), dtype=np.uint8)
-        rgba_g[m_g, :3] = np.where(lake_g[m_g][:, None], pal_g, vivid_g)
-        rgba_g[m_g, 3] = np.round(np.where(
-            lake_g[m_g], WIND_ALPHA_WATER, WIND_ALPHA_LAND)
-            * NA_ALPHA_SCALE).astype(np.uint8)
+        rgba_g[m_g, :3] = pal_g  # one Beaufort color, land and water
+        rgba_g[m_g, 3] = WIND_ALPHA
         rgba_g, n_stream, n_heads = paint_wind_streamlets(
             rgba_g, np.where(m_g, Ug_c, np.nan), np.where(m_g, Vg_c, np.nan),
             np.where(m_g, kt_g, np.nan),
-            seed_step=6, ds=3.0, max_steps=40, min_speed=0.5)
-        rgba_g, n_strat, n_fill = paint_na_wind_labels(
-            rgba_g, np.where(m_g, kt_g, np.nan), gbounds,
-            label_step=8, font_size=7, max_labels=1500, extra_thresh_kt=4.0)
+            seed_step=6, ds=3.0, max_steps=14, min_speed=0.5)
+        _labs = place_value_labels(
+            np.where(m_g, kt_g, np.nan), _kt_text,
+            max_labels=density_cap(GW, GH), support_tol=2.0)
+        if _labs:
+            rgba_g = draw_value_labels(rgba_g, _labs)
+        n_strat, n_fill = len(_labs), 0
         rgba_g = apply_coverage_mask(rgba_g, "landonly")
         return rgba_g, kt_g, {"valid_pixels": int(m_g.sum()),
                               "streamlets": n_stream, "heads": n_heads,

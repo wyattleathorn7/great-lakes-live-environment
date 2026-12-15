@@ -41,6 +41,7 @@ from build_kml import (assert_no_vector_geometry, build_entry_kml, build_kml,
                        description_html, entry_description_html, legend_block,
                        live_out_dirs, refresh_kml_base_url)
 from build_wave_height import cycle_source_id, newest_available_cycle
+from value_labels import density_cap, draw_value_labels, place_value_labels
 from geospatial_utils import (RENDER_VERSION, REPO_ROOT, SITE_DIR,
                                base_metadata, bin_to_canvas, canvas_indices,
                                bleed_rgb_into_transparent,
@@ -110,11 +111,12 @@ INLAND_LAKES = [
     ("winnebago", -88.8, -88.2, 43.7, 44.3),
 ]
 
-# Dual-opacity finish: open-water pixels render at the original ~80% lake
-# opacity; land pixels stay semi-transparent so the base-map terrain shows
-# through (arrows paint at their own near-opaque alphas and stay legible).
-WIND_ALPHA_WATER = 205
-WIND_ALPHA_LAND = 140
+# One alpha for land and water: the same Beaufort category must not read as
+# two different colors. 175 keeps the palette readable over bright terrain
+# without hiding the base map (the old split was 205 water / 140 land).
+WIND_ALPHA = 175
+WIND_ALPHA_WATER = WIND_ALPHA  # kept for existing importers
+WIND_ALPHA_LAND = WIND_ALPHA
 
 HRRR_MSGS = [("UGRD", "10 m above ground"), ("VGRD", "10 m above ground")]
 CANVAS_ARROW_STEP_PX = 45  # canvas-space sampling for land+water arrows
@@ -432,8 +434,8 @@ def _wtrace(sy, sx, uu, vv, ds=3.0, max_steps=40, min_speed=0.5):
     return path
 
 
-def paint_wind_streamlets(rgba, uu, vv, kt_field, seed_step=20,
-                          ds=3.0, max_steps=40, min_speed=0.5,
+def paint_wind_streamlets(rgba, uu, vv, kt_field, seed_step=12,
+                          ds=3.0, max_steps=14, min_speed=0.5,
                           sep_px=3.0, head_every=2, head_sep_px=5.0,
                           line_width=1, head_alpha=230, head_len=4.0):
     """RK2 streamlets through the wind movement field, brightness = knots.
@@ -958,27 +960,16 @@ def _build(got, used_url, datestr, cycle, raw_path, direction_style="stream",
         return 2
     fmax_fill = int(np.nanmax(field))
 
-    # colors: water LUT is the exact Beaufort table (dark purple ONLY at
-    # force 12); land LUT is the saturation-boosted twin so the same force
-    # reads the same through the extra land transparency. One legend.
-    from geospatial_utils import load_watermask
-    _wm = load_watermask()
-    _lake = inland_lake_mask(bounds, (H, W))
-    _water = (_wm >= 0.5) | _lake
-    n_inland = int((_lake & np.isfinite(field)).sum())
-    print(f"[{PRODUCT}] inland-lake water cells "
-          f"(nipigon/nipissing/simcoe/winnebago): {n_inland}")
-    lut_water = np.zeros((13, 3), dtype=np.uint8)
-    lut_land = np.zeros((13, 3), dtype=np.uint8)
+    # colors: ONE Beaufort LUT for land and water (dark purple ONLY at
+    # force 12) at ONE alpha, so a force always reads as the same color.
+    lut = np.zeros((13, 3), dtype=np.uint8)
     for f in range(13):
-        lut_water[f] = _rgb(FORCE_COLORS[f])
-        lut_land[f] = _vivid_for_land(FORCE_COLORS[f])
+        lut[f] = _rgb(FORCE_COLORS[f])
     rgba = np.zeros((H, W, 4), dtype=np.uint8)
     ook = np.isfinite(field)
     fi = np.clip(np.round(field[ook]).astype(int), 0, 12)
-    _is_water = _water[ook]
-    rgba[ook, 0:3] = np.where(_is_water[:, None], lut_water[fi], lut_land[fi])
-    rgba[ook, 3] = WIND_ALPHA_LAND
+    rgba[ook, 0:3] = lut[fi]
+    rgba[ook, 3] = WIND_ALPHA
 
     kt_canvas = np.hypot(comb_u, comb_v) * MS_TO_KT  # m/s -> kt on canvas
     n_lines = n_heads = n_lab = n_extra = 0
@@ -997,11 +988,6 @@ def _build(got, used_url, datestr, cycle, raw_path, direction_style="stream",
     # blend along the shore. Arrows keep their own near-opaque alphas.
     # Inland lakes (nipigon/nipissing/simcoe/winnebago) join the 205 group
     # via the combined water test below.
-    _wfrac = np.maximum(_wm, _lake.astype(float))
-    _dual = np.round(WIND_ALPHA_LAND + (WIND_ALPHA_WATER - WIND_ALPHA_LAND)
-                     * _wfrac).astype(np.uint8)
-    _painted = rgba[:, :, 3] > 0
-    rgba[_painted, 3] = _dual[_painted]
     # Full basin rectangle (atmospheric layer, like leaf footprint): only
     # missing source data is transparent. RGB bleed keeps
     # the anti-fringe contract for bilinear clients (Google Earth).
@@ -1012,10 +998,12 @@ def _build(got, used_url, datestr, cycle, raw_path, direction_style="stream",
         rgba, n_lines, n_heads = paint_wind_streamlets(
             rgba, comb_u, comb_v, kt_canvas)
         if show_kt_labels:
-            rgba, n_lab, n_extra = paint_wind_labels(
-                rgba, kt_canvas, label_every=label_every,
-                extra_step=extra_step, extra_thresh_kt=extra_thresh,
-                font_size=font_size)
+            _labs = place_value_labels(
+                kt_canvas, lambda v: f"{round(v)} kt",
+                max_labels=density_cap(W, H), support_tol=2.0)
+            if _labs:
+                rgba = draw_value_labels(rgba, _labs)
+            n_lab, n_extra = len(_labs), 0
         else:
             # Live kt value display DISABLED: keep gradient + streamlets,
             # skip numeric labels (paint_wind_labels kept for re-enable).
