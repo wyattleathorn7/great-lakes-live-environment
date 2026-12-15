@@ -987,6 +987,53 @@ class DeploymentStateProtocolTests(unittest.TestCase):
         self.assertEqual(state["revision"], 2)
         self.assertEqual(state["deployed"][self.PRODUCT]["source_version"], "v1")
 
+    def test_retired_product_may_disappear_without_lowering_high_water(self):
+        self._deploy(self._meta(), "1")
+        before = deployment_state.load(self.state)
+        retired = deployment_state.retire(
+            before, product=self.PRODUCT, reason="product discontinued",
+            operator="operator")
+        self.assertEqual(retired["revision"], before["revision"] + 1)
+        self.assertEqual(retired["deployed"][self.PRODUCT],
+                         before["deployed"][self.PRODUCT])
+        self.assertEqual(retired["high_water"][self.PRODUCT],
+                         before["high_water"][self.PRODUCT])
+        self.assertEqual(retired["last_deployment"],
+                         before["last_deployment"])
+        self.assertIsNone(retired["pending"])
+        self.assertEqual(
+            retired["retired"][self.PRODUCT]["high_water"],
+            before["high_water"][self.PRODUCT])
+        # A candidate without the retired product is no longer "missing".
+        self.assertEqual(deployment_state.check(retired, {}), [])
+        # Reappearing stale content is still checked against high-water.
+        stale = dict(before["high_water"][self.PRODUCT],
+                     source_version="v0", processing_epoch=1)
+        self.assertTrue(
+            deployment_state.check(retired, {self.PRODUCT: stale}))
+
+    def test_retire_requires_operator_reason_and_absent_pending(self):
+        self._deploy(self._meta(), "1")
+        state = deployment_state.load(self.state)
+        for kwargs in ({"reason": "", "operator": "op"},
+                       {"reason": "done", "operator": ""}):
+            with self.assertRaises(ValueError):
+                deployment_state.retire(state, product=self.PRODUCT, **kwargs)
+        with self.assertRaises(ValueError):
+            deployment_state.retire(
+                deployment_state.empty_state(), product=self.PRODUCT,
+                reason="done", operator="op")
+        pending = self._begin(self._meta(version="v2",
+                                        proc="2026-12-13 08:00 PM EST"), "2")
+        with self.assertRaises(ValueError):
+            deployment_state.retire(pending, product=self.PRODUCT,
+                                    reason="done", operator="op")
+        once = deployment_state.retire(state, product=self.PRODUCT,
+                                       reason="done", operator="op")
+        twice = deployment_state.retire(once, product=self.PRODUCT,
+                                        reason="done", operator="op")
+        self.assertEqual(once, twice)
+
     def test_pending_blocks_different_candidate(self):
         deployment_state.write_atomic(self.state, self._begin(self._meta(), "1"))
         with self.assertRaises(ValueError) as ctx:
