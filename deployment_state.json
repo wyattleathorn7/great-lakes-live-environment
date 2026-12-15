@@ -1785,7 +1785,40 @@
   }
  },
  "pending": null,
- "revision": 31,
+ "retired": {
+  "condensation": {
+   "deployed": {
+    "commit": "3d271ab0e8e8c89c8be034ee65d62ca59abcc88e",
+    "current_png_sha256": "ae5092d7188d3df31405618d77e02c3e51c363b281a72f6cf565024a25f20cba",
+    "deployed_utc": "2026-12-15T01:05:55Z",
+    "legend_png_sha256": "0651a84e3bc903624649e91f5e71d54db5366d5133bb142f0e221f883710fd1d",
+    "manifest_sha256": "7523568ab435cfb6d685bb40a862af90da7e0069adf95f37736fb38c5d4b5a0f",
+    "metadata_sha256": "d594ec131263bdd430f23032bf4c88c7458495c9c8cdd7bb81f8478748e7faa8",
+    "processing_epoch": 1797296400,
+    "processing_time_utc": "2026-12-14 08:00 PM EST",
+    "run_id": "49434307319",
+    "source_version": "hrrr-hrrr.20261215-t00z-condensation-anl-r13-g4",
+    "version_epoch": null
+   },
+   "high_water": {
+    "commit": "3d271ab0e8e8c89c8be034ee65d62ca59abcc88e",
+    "current_png_sha256": "ae5092d7188d3df31405618d77e02c3e51c363b281a72f6cf565024a25f20cba",
+    "deployed_utc": "2026-12-15T01:05:55Z",
+    "legend_png_sha256": "0651a84e3bc903624649e91f5e71d54db5366d5133bb142f0e221f883710fd1d",
+    "manifest_sha256": "7523568ab435cfb6d685bb40a862af90da7e0069adf95f37736fb38c5d4b5a0f",
+    "metadata_sha256": "d594ec131263bdd430f23032bf4c88c7458495c9c8cdd7bb81f8478748e7faa8",
+    "processing_epoch": 1797296400,
+    "processing_time_utc": "2026-12-14 08:00 PM EST",
+    "run_id": "49434307319",
+    "source_version": "hrrr-hrrr.20261215-t00z-condensation-anl-r13-g4",
+    "version_epoch": null
+   },
+   "operator": "wyattleathorn7",
+   "reason": "LIVE CONDENSATION removed from the site",
+   "retired_utc": "2026-12-15T01:36:05Z"
+  }
+ },
+ "revision": 32,
  "schema": 1,
- "updated_utc": "2026-12-15T01:12:57Z"
+ "updated_utc": "2026-12-15T01:36:05Z"
 }
