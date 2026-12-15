@@ -75,6 +75,13 @@ LABEL_FONT_SIZE = 7
 LABEL_MIN_REGION_PX = 1200   # a snow region this big can hold a label
 LABEL_SPACING_PX = 72        # minimum center distance between labels
 LABEL_MAX = 140
+# Derived from every render-relevant constant: any ramp, scale or label
+# change automatically forces a rebuild in the skip-if-unchanged path
+# (a hand-maintained tag was missed once and served an old raster).
+import hashlib as _hashlib
+SNOW_RENDER_TAG = "r-" + _hashlib.sha1(repr((
+    SNOW_FAMILY, SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN, LABEL_FONT_SIZE,
+    LABEL_MIN_REGION_PX, LABEL_SPACING_PX)).encode()).hexdigest()[:12]
 LEGEND_TEXT = ("Shows snow currently on the ground. Falling snow, clouds, "
                "precipitation without confirmed ground snow, and uncertain "
                "observations are transparent.")
