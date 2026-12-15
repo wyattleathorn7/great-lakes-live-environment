@@ -816,6 +816,30 @@ def main():
     _white = ((_rgba[:, :, 0] > 245) & (_rgba[:, :, 1] > 245) &
               (_rgba[:, :, 2] > 245) & (_rgba[:, :, 3] > 0)).sum()
     check("snow-white-rare", 0 < _white < 0.15 * 40 * 40, int(_white))
+    # fixed ABSOLUTE scale (never rescaled) and one LUT shared with the key
+    from build_snow_coverage import (SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN,
+                                     SNOW_TICKS)
+    check("snow-scale-fixed-min-is-gate",
+          abs(SNOW_SCALE_MIN_IN - 0.002 * 39.3701) < 1e-9, SNOW_SCALE_MIN_IN)
+    check("snow-scale-fixed-max", SNOW_SCALE_MAX_IN == 12.0, SNOW_SCALE_MAX_IN)
+    _fixed = _bs(SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN, family=SNOW_FAMILY)
+    check("snow-scale-fixed-endpoints",
+          (_fixed[0][0], _fixed[-1][0]) == (SNOW_SCALE_MIN_IN, SNOW_SCALE_MAX_IN))
+    check("snow-scale-ticks-in-range",
+          all(SNOW_SCALE_MIN_IN <= v <= SNOW_SCALE_MAX_IN for v, _t in SNOW_TICKS))
+    from gradient_scale import draw_scale_legend as _dsl, \
+        lut_from_stops as _lfs
+    import tempfile as _tf
+    _lp2 = os.path.join(_tf.gettempdir(), "snow_selftest_legend.png")
+    _dsl(_lp2, "t", "s", "in", _fixed,
+         [(SNOW_SCALE_MIN_IN, "0.08"), (SNOW_SCALE_MAX_IN, "12+")], "src",
+         lut_n=256)
+    _leg = _np4.array(Image.open(_lp2).convert("RGB"))
+    _want = _np4.array(_lfs(_fixed, 256))
+    _nbad = sum(1 for _i in range(256)
+                if tuple(_leg[66 + 16, 14 + int((_i + 0.5) * 612 / 256)])
+                != tuple(_want[_i]))
+    check("snow-legend-matches-raster-lut", _nbad == 0, _nbad)
 
     # ---- water clarity: working-product pattern (fixed tuned scale) ----
     # Regression for the dark-navy "holes" in Ontario/Superior (the old

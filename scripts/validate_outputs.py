@@ -366,6 +366,26 @@ def main():
                 for _k in ("low", "high", "percentiles"):
                     if _k not in _h:
                         failures.append(f"{product}: historical missing '{_k}'")
+                # Freshness: a stale artifact must never be published as live.
+                _dv = meta.get("data_valid_utc")
+                if not _dv:
+                    failures.append(f"{product}: metadata missing 'data_valid_utc'")
+                else:
+                    try:
+                        from datetime import datetime as _dtv, timezone as _tzv
+                        _t = _dtv.strptime(_dv, "%Y-%m-%dT%H:%MZ").replace(
+                            tzinfo=_tzv.utc)
+                        _age = (_dtv.now(_tzv.utc) - _t).total_seconds() / 3600.0
+                        if _age > 6.0:
+                            failures.append(
+                                f"{product}: STALE artifact, data {_age:.1f} h "
+                                f"old (> 6 h); refusing to publish it")
+                        elif _age < -1.0:
+                            failures.append(
+                                f"{product}: data time is in the future")
+                    except ValueError:
+                        failures.append(
+                            f"{product}: bad data_valid_utc {_dv!r}")
             if product in ("water_clarity", "solar_radiation"):
                 _h = meta.get("historical", {})
                 for _k in ("low", "high", "percentiles"):
