@@ -885,6 +885,13 @@ def main():
     check("snow-labels-none-when-no-snow",
           place_snow_labels(_np4.full((40, 40), _np4.nan),
                             _np4.zeros((40, 40))) == [])
+    # a lone spike must not be advertised as if the area were that deep
+    _spike = _np4.full((80, 80), 1.0)
+    _spike[40, 40] = 6.0
+    _lsp = place_snow_labels(_spike, _np4.zeros((80, 80)), max_labels=5)
+    check("snow-label-no-isolated-spike",
+          all(abs(_v - 6.0) > 0.1 for _r, _c, _t, _v in _lsp),
+          [(round(_v, 1)) for _r, _c, _t, _v in _lsp])
 
     # ---- water clarity: working-product pattern (fixed tuned scale) ----
     # Regression for the dark-navy "holes" in Ontario/Superior (the old
