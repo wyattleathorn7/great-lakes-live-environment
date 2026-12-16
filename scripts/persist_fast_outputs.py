@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,38 @@ def _validate_file(rel, path):
             validate_json_bytes(data, what=rel)
 
 
+def _kml_token_problems(product, root, files, kml):
+    """The KML must carry every coverage metadata token it references.
+
+    A fast-lane artifact is one build, so its KML and all coverage
+    metadata share one token. Catching a mixed artifact here prevents
+    committing a KML that points Google Earth at older image URLs.
+    """
+    problems = []
+    for base in ("site/kml", "site/kml/live"):
+        rel = f"{base}/{kml}"
+        if rel not in files:
+            continue
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        tokens = set(re.findall(r"[?&]v=([^&<\"]+)", text))
+        if not tokens:
+            problems.append(f"{rel}: no ?v= cache token")
+            continue
+        for suffix in COVERAGE:
+            meta_rel = f"site/{product}{suffix}/metadata.json"
+            if meta_rel not in files:
+                continue
+            meta = json.loads((root / meta_rel).read_text(encoding="utf-8"))
+            token = meta.get("source_version")
+            if not token:
+                problems.append(f"{meta_rel}: no source_version")
+            elif token not in tokens:
+                problems.append(
+                    f"{meta_rel}: metadata token {token!r} is not in {rel} "
+                    f"tokens {sorted(tokens)!r}")
+    return problems
+
+
 def plan(artifact_roots):
     """Return {relative path: source Path} for all validated artifacts."""
     planned = {}
@@ -90,6 +123,10 @@ def plan(artifact_roots):
             missing.append(f"site/kml[/live]/{kml}")
         if missing:
             raise PersistError(f"{product}: missing required outputs: {missing}")
+        token_problems = _kml_token_problems(product, root, files, kml)
+        if token_problems:
+            raise PersistError(
+                f"{product}: KML/metadata token mismatch: {token_problems}")
         for rel in files:
             try:
                 _validate_file(rel, root / rel)
