@@ -1102,6 +1102,8 @@ jobs:
             --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
             --site site \
             --all-products
+      - name: Verify LIVE WIND KML token matches metadata
+        run: python scripts/verify_wind_tokens.py
       - name: Validate outputs
         run: python scripts/validate_outputs.py
       - name: Verify complete site integrity
