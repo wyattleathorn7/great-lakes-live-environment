@@ -152,12 +152,16 @@ def _build(bounds, W, H, prev):
     from na_bounds import load_global_bounds
     gbounds = load_global_bounds()
     GW, GH = gbounds["canvas_width"], gbounds["canvas_height"]
+    from geospatial_utils import load_bounds as _load_gl_bounds
+    glbounds = _load_gl_bounds()
+    GLW, GLH = glbounds["canvas_width"], glbounds["canvas_height"]
     stage = stage_dir(PRODUCT)
     stage_prod = os.path.join(stage, "site", PRODUCT)
     os.makedirs(stage_prod, exist_ok=True)
 
     layers = []  # (grid, valid) in precedence order: HRRR > RRFS > GDPS
     glayers = []  # same precedence on the worldwide canvas
+    llayers = []  # same precedence on the Great Lakes reference canvas
     prov = {}
     # 1) HRRR (highest precedence).
     try:
@@ -169,13 +173,19 @@ def _build(bounds, W, H, prev):
         gg, _ = bin_points_to_canvas(K2F(v), la, lo, gbounds)
         gg = fill_pinholes(gg, radius=3)
         glayers.append((gg, np.isfinite(gg)))
-        prov["hrrr"] = f"{label} n={int(np.isfinite(g).sum())}/g={int(np.isfinite(gg).sum())}"
+        gl, _ = bin_points_to_canvas(K2F(v), la, lo, glbounds)
+        gl = fill_pinholes(gl, radius=3)
+        llayers.append((gl, np.isfinite(gl)))
+        prov["hrrr"] = (f"{label} n={int(np.isfinite(g).sum())}"
+                        f"/g={int(np.isfinite(gg).sum())}"
+                        f"/b={int(np.isfinite(gl).sum())}")
     except Exception as e:
         prov["hrrr"] = f"unavailable: {type(e).__name__}"
     # 2) RRFS nests + NA grid (same model family: first-valid among them).
     try:
         rg = np.full((H, W), np.nan)
         rgg = np.full((GH, GW), np.nan)
+        rgl = np.full((GLH, GLW), np.nan)
         for label, v, la, lo, cyc in rrfs_newest_tmp(RAW_DIR):
             v = sanitize_model_vals(v, 180.0, 330.0)
             g, c = bin_points_to_canvas(K2F(v), la, lo, bounds)
@@ -184,11 +194,17 @@ def _build(bounds, W, H, prev):
             gg2, _ = bin_points_to_canvas(K2F(v), la, lo, gbounds)
             mg = np.isfinite(gg2) & ~np.isfinite(rgg)
             rgg[mg] = gg2[mg]
-            prov[f"rrfs_{label}"] = f"n={int(m.sum())}/g={int(mg.sum())}"
+            gl2, _ = bin_points_to_canvas(K2F(v), la, lo, glbounds)
+            ml = np.isfinite(gl2) & ~np.isfinite(rgl)
+            rgl[ml] = gl2[ml]
+            prov[f"rrfs_{label}"] = (f"n={int(m.sum())}/g={int(mg.sum())}"
+                                     f"/b={int(ml.sum())}")
         rg = fill_pinholes(rg, radius=3)
         layers.append((rg, np.isfinite(rg)))
         rgg = fill_pinholes(rgg, radius=3)
         glayers.append((rgg, np.isfinite(rgg)))
+        rgl = fill_pinholes(rgl, radius=3)
+        llayers.append((rgl, np.isfinite(rgl)))
     except Exception as e:
         prov["rrfs"] = f"unavailable: {type(e).__name__}"
     # 3) GDPS fallback: ECCC GDPS 15km AirTemp 2m via WCS — ONLY where
@@ -206,7 +222,11 @@ def _build(bounds, W, H, prev):
         layers.append((g, np.isfinite(g)))
         gg = _gdps_tmp(gbounds)
         glayers.append((gg, np.isfinite(gg)))
-        prov["gdps"] = f"GDPS_15km_AirTemp_2m n={int(np.isfinite(g).sum())}/g={int(np.isfinite(gg).sum())}"
+        gl = _gdps_tmp(glbounds)
+        llayers.append((gl, np.isfinite(gl)))
+        prov["gdps"] = (f"GDPS_15km_AirTemp_2m n={int(np.isfinite(g).sum())}"
+                        f"/g={int(np.isfinite(gg).sum())}"
+                        f"/b={int(np.isfinite(gl).sum())}")
     except Exception as e:
         prov["gdps"] = f"unavailable: {type(e).__name__}: {e}"
     if not layers or not any(np.isfinite(g).any() for g, _ in layers):
@@ -227,6 +247,11 @@ def _build(bounds, W, H, prev):
     disp_global = smooth_field(gf_grid, size=5, passes=2)
     from na_common import blend_antimeridian as _blend_aml
     disp_global = _blend_aml(disp_global)
+    # Great Lakes reference canvas for the basin variant.
+    lf_grid, lown = feather_merge(llayers, feather_px=12)
+    lown = despeckle_valid(lown, min_size=4) & np.isfinite(lf_grid)
+    lf_grid[~lown] = np.nan
+    disp_basin = smooth_field(lf_grid, size=5, passes=2)
 
     from build_kml import (COVERAGE_DIR_SUFFIX, COVERAGE_LABELS,
                            COVERAGE_DISPLAY, coverage_selector_html,
@@ -238,8 +263,8 @@ def _build(bounds, W, H, prev):
                     for m in COVERAGE_DISPLAY}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
-    VARIANT_BOUNDS = {"basin": bounds, "landonly": gbounds, "global": gbounds,
-                      "extended200": gbounds}
+    VARIANT_BOUNDS = {"basin": glbounds, "landonly": gbounds,
+                      "global": gbounds, "extended200": gbounds}
     data_time = now_det_str()
     scale_html = SCALE_HTML
     src_id = f"na-tmp-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
@@ -278,12 +303,16 @@ def _build(bounds, W, H, prev):
     # Per-coverage rasters: basin on NA canvas; continental + global on
     # worldwide canvas (continental gated to worldwide land).
     for mode in COVERAGE_DISPLAY:
-        src = disp_global if mode in ("global", "landonly") else disp_full
-        disp_m = gate_field_to_coverage(src, mode)
+        if mode == "basin":
+            disp_m = disp_basin
+        else:
+            src = disp_global if mode in ("global", "landonly") else disp_full
+            disp_m = gate_field_to_coverage(src, mode)
         n_valid_m = int(np.isfinite(disp_m).sum())
         print(f"[{PRODUCT}] variant {mode}: px={n_valid_m}")
         rgba_m = render_rgba(np.clip(disp_m, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
-        rgba_m = apply_coverage_mask(rgba_m, mode)
+        if mode != "basin":  # basin canvas IS the Great Lakes bounds
+            rgba_m = apply_coverage_mask(rgba_m, mode)
         rgba_m = _draw_values(rgba_m, disp_m, reference=(mode == "basin"))
         vprod = variant_dirs[mode]
         vtitle = variant_titles[mode]
