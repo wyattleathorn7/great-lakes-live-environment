@@ -51,6 +51,34 @@ KML_FILE = "North_America_Live_Air_Temperature.kml"
 OVERLAY_NAME = "\U0001f321\ufe0f LIVE AIR TEMPERATURE"
 SKIP_NOTE = "Turn on/off independently of all other layers."
 K2F = lambda k: (k - 273.15) * 9.0 / 5.0 + 32.0
+REFERENCE_W, REFERENCE_H = 1800, 1175  # completed reference-gradient canvas
+
+
+def _resize_field(field, size):
+    """Bilinear resample of a NaN-aware 2D field to (width, height)."""
+    m = np.isfinite(field)
+    v = np.where(m, field, 0.0).astype(np.float32)
+    vi = np.array(Image.fromarray(v, "F").resize(size, Image.BILINEAR))
+    mi = np.array(Image.fromarray(m.astype(np.float32), "F").resize(
+        size, Image.BILINEAR))
+    out = vi / np.maximum(mi, 1e-6)
+    out[mi < 0.5] = np.nan
+    return out
+
+
+def _box_downsample_rgba(layer, size):
+    """Area-downsample an RGBA layer, alpha-weighted (premultiplied)."""
+    a = layer[:, :, 3].astype(np.float32) / 255.0
+    pre = []
+    for i in range(3):
+        chan = layer[:, :, i].astype(np.float32) * a
+        pre.append(np.array(Image.fromarray(chan, "F").resize(
+            size, Image.BOX)))
+    ra = np.array(Image.fromarray(a, "F").resize(size, Image.BOX))
+    rgb = np.stack([np.divide(p, ra, out=np.zeros_like(p), where=ra > 0)
+                    for p in pre], axis=2)
+    return np.dstack([np.clip(rgb, 0, 255),
+                      np.clip(ra * 255.0, 0, 255)]).astype(np.uint8)
 
 RRFS_PARA = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/para"
 RRFS_PROD = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/rrfs/prod"
@@ -246,15 +274,55 @@ def _build(bounds, W, H, prev):
     src_id = f"na-tmp-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
     token = source_token(src_id + json.dumps(prov, sort_keys=True))
 
-    def _draw_values(rgba, field_2d):
+    def _draw_values(rgba, field_2d, reference=False):
         """Data-driven °F readings; positions follow this run's field, and
         the budget scales with the canvas so extended coverage is never
-        diluted to a fixed count."""
-        _labs = place_value_labels(
-            np.clip(field_2d, -60.0, 150.0),
-            lambda v: format_with_unit(v, "degF"),
-            max_labels=density_cap(field_2d.shape[1], field_2d.shape[0]),
-            support_tol=0.02 * (150.0 - (-60.0)))
+        diluted to a fixed count.
+
+        Basin coverage uses LIVE SNOW COVER's exact value-label settings
+        (shared font/halo, 60 px spacing, 132-label cap, 1200 px minimum
+        region, support tolerance 1.0 °F) since snow is the completed
+        value-bearing reference gradient."""
+        if reference:
+            # Render the completed reference gradient's value layer at its
+            # OWN 1800x1175 canvas (same font/settings), then resample that
+            # finished layer into the basin window. Canvas, bounds and field
+            # are untouched; only the drawn element size is normalized.
+            from geospatial_utils import load_bounds as _glb
+            glb = _glb()
+            H2, W2 = field_2d.shape
+            c0 = int((glb["lon_min"] - bounds["lon_min"])
+                     / (bounds["lon_max"] - bounds["lon_min"]) * W2)
+            c1 = int((glb["lon_max"] - bounds["lon_min"])
+                     / (bounds["lon_max"] - bounds["lon_min"]) * W2)
+            r0 = int((bounds["lat_max"] - glb["lat_max"])
+                     / (bounds["lat_max"] - bounds["lat_min"]) * H2)
+            r1 = int((bounds["lat_max"] - glb["lat_min"])
+                     / (bounds["lat_max"] - bounds["lat_min"]) * H2)
+            ref = _resize_field(field_2d[r0:r1, c0:c1],
+                                (REFERENCE_W, REFERENCE_H))
+            _labs = place_value_labels(
+                np.clip(ref, -60.0, 150.0),
+                lambda v: format_with_unit(v, "degF"),
+                max_labels=132, spacing_px=60, min_region_px=1200,
+                support_tol=1.0)
+            if _labs:
+                ref_layer = draw_value_labels(
+                    np.zeros((REFERENCE_H, REFERENCE_W, 4), np.uint8),
+                    _labs)
+                small = _box_downsample_rgba(ref_layer, (c1 - c0, r1 - r0))
+                blended = Image.alpha_composite(
+                    Image.fromarray(rgba[r0:r1, c0:c1]),
+                    Image.fromarray(small))
+                rgba[r0:r1, c0:c1] = np.array(blended)
+            print(f"[{PRODUCT}] value labels drawn: {len(_labs)}")
+            return rgba
+        else:
+            _labs = place_value_labels(
+                np.clip(field_2d, -60.0, 150.0),
+                lambda v: format_with_unit(v, "degF"),
+                max_labels=density_cap(field_2d.shape[1], field_2d.shape[0]),
+                support_tol=0.02 * (150.0 - (-60.0)))
         if _labs:
             rgba = draw_value_labels(rgba, _labs)
         print(f"[{PRODUCT}] value labels drawn: {len(_labs)}")
@@ -269,7 +337,7 @@ def _build(bounds, W, H, prev):
         print(f"[{PRODUCT}] variant {mode}: px={n_valid_m}")
         rgba_m = render_rgba(np.clip(disp_m, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
         rgba_m = apply_coverage_mask(rgba_m, mode)
-        rgba_m = _draw_values(rgba_m, disp_m)
+        rgba_m = _draw_values(rgba_m, disp_m, reference=(mode == "basin"))
         vprod = variant_dirs[mode]
         vtitle = variant_titles[mode]
         vdir = os.path.join(stage, "site", vprod)
@@ -307,7 +375,7 @@ def _build(bounds, W, H, prev):
 
     rgba = render_rgba(np.clip(disp, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
     rgba = apply_coverage_mask(rgba, default_cover)
-    rgba = _draw_values(rgba, disp)
+    rgba = _draw_values(rgba, disp, reference=(default_cover == "basin"))
     save_png(rgba, os.path.join(stage_prod, "current.png"))
 
     # Original banded key: identical layout, bars, and zone callouts.

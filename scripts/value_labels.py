@@ -133,6 +133,8 @@ def place_value_labels(field, formatter, watermask=None, *, land_only=False,
     support = ok & np.isfinite(_lmean) & ((field - _lmean) <= support_tol)
 
     def _fits(r, c):
+        if not ok[r, c]:
+            return None
         text = formatter(field[r, c])
         if text is None or not support[r, c]:
             return None
