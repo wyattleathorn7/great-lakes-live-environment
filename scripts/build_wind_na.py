@@ -556,10 +556,9 @@ def _build(bounds, W, H):
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
     # Per-variant canvas: basin uses the Great Lakes reference canvas;
-    # landonly is Continental Coverage on the worldwide canvas; global
-    # renders worldwide (no mask, no lake cut beyond NA lakes).
-    VARIANT_BOUNDS = {"basin": glbounds, "landonly": gbounds,
-                      "global": gbounds, "extended200": gbounds}
+    # global renders worldwide.
+    VARIANT_BOUNDS = {"basin": glbounds, "global": gbounds,
+                      "extended200": gbounds}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
 
@@ -639,9 +638,7 @@ def _build(bounds, W, H):
                                   "streamlets": n_lines, "heads": n_heads,
                                   "arrows_drawn": n_arrows,
                                   "labels": n_lab, "extra_labels": n_extra}
-        if mode == "global":
-            return _render_global()
-        return _render_continental()
+        return _render_global()
 
     def _render_global():
         """Worldwide variant on the 3600x1800 global canvas: same
@@ -671,37 +668,6 @@ def _build(bounds, W, H):
             rgba_g = draw_value_labels(rgba_g, _labs)
         n_strat, n_fill = len(_labs), 0
         rgba_g = apply_coverage_mask(rgba_g, "global")
-        return rgba_g, kt_g, {"valid_pixels": int(m_g.sum()),
-                              "streamlets": n_stream, "heads": n_heads,
-                              "labels": n_strat, "extra_labels": n_fill}
-
-    def _render_continental():
-        """Continental Coverage on the worldwide canvas: same Beaufort
-        colors/streamlets/labels as global, but gated to crisp worldwide
-        land (incl. Antarctica, ocean/seas cut)."""
-        from build_wind import WIND_ALPHA, paint_wind_streamlets
-        from na_common import gate_field_to_coverage
-        Ug_c = gate_field_to_coverage(UG, "landonly")
-        Vg_c = gate_field_to_coverage(VG, "landonly")
-        spd_g = np.hypot(Ug_c, Vg_c)
-        kt_g = spd_g * MS_TO_KT
-        m_g = np.isfinite(kt_g)
-        forces_g = np.array([force_from_kt(x) for x in kt_g[m_g]])
-        pal_g = np.array([force_rgb(f) for f in forces_g], dtype=np.uint8)
-        rgba_g = np.zeros((GH, GW, 4), dtype=np.uint8)
-        rgba_g[m_g, :3] = pal_g  # one Beaufort color, land and water
-        rgba_g[m_g, 3] = WIND_ALPHA
-        rgba_g, n_stream, n_heads = paint_wind_streamlets(
-            rgba_g, np.where(m_g, Ug_c, np.nan), np.where(m_g, Vg_c, np.nan),
-            np.where(m_g, kt_g, np.nan),
-            seed_step=6, ds=3.0, max_steps=14, min_speed=0.5)
-        _labs = place_value_labels(
-            np.where(m_g, kt_g, np.nan), _kt_text,
-            max_labels=density_cap(GW, GH), support_tol=2.0)
-        if _labs:
-            rgba_g = draw_value_labels(rgba_g, _labs)
-        n_strat, n_fill = len(_labs), 0
-        rgba_g = apply_coverage_mask(rgba_g, "landonly")
         return rgba_g, kt_g, {"valid_pixels": int(m_g.sum()),
                               "streamlets": n_stream, "heads": n_heads,
                               "labels": n_strat, "extra_labels": n_fill}
@@ -805,9 +771,9 @@ def _build(bounds, W, H):
     meta["coverage_mode"] = default_cover
     meta["stats"] = {"valid_pixels": n_valid}
     folder_html = (f"<h2>{CONFIG_NA['title']}</h2>"
-                   f"<p>Single continental field at NA resolution; same Beaufort "
-                   f"colors, dual opacity, streamlet and label engines as the "
-                   f"original basin layer, density-matched per degree.</p>"
+                   f"<p>Single worldwide field; same Beaufort colors, dual opacity, "
+                   f"streamlet and label engines as the basin layer, "
+                   f"density-matched per degree.</p>"
                    f"<p><b>Coverage:</b> {COVERAGE_LABELS[default_cover]}<br>"
                    f"<b>Precedence:</b> {CONFIG_NA['precedence']}<br><b>Provenance:</b> {prov}</p>")
     meta["folder_html"] = folder_html + coverage_selector_html(default_cover)

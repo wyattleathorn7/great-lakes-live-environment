@@ -24,7 +24,7 @@ from remote_content import (InvalidRemoteContent, validate_json_bytes,
                             validate_kml_bytes, validate_metadata_json_bytes,
                             validate_png_bytes)
 
-COVERAGE = ("", "_basin", "_continental", "_global")
+COVERAGE = ("", "_basin", "_global")
 SITE_FILES = ("current.png", "legend.png", "metadata.json")
 REQUIRED_SITE_FILES = ("current.png", "metadata.json")
 

@@ -36,10 +36,8 @@ UA = {"User-Agent": "great-lakes-live-environment publish-guard/1"}
 # Dir families the fast-refresh lane owns (cloud + precipitation, all
 # coverage variants). The guard compares exactly what the merge lane
 # could regress: these eight directories.
-FAST_FAMILIES = [f"cloud_cover_na{s}" for s in ("", "_basin", "_continental",
-                                               "_global")] + \
-                [f"precipitation_na{s}" for s in ("", "_basin", "_continental",
-                                                  "_global")]
+FAST_FAMILIES = [f"cloud_cover_na{s}" for s in ("", "_basin", "_global")] + \
+                [f"precipitation_na{s}" for s in ("", "_basin", "_global")]
 
 def _sync_files_for_directory(root, directory):
     """Return the Pages files actually emitted for this product directory.

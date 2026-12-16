@@ -117,7 +117,6 @@ def main():
     from PIL import Image as _I
     for d, size in (("cloud_cover_na", (7200, 3600)),
                     ("cloud_cover_na_basin", (1800, 1175)),
-                    ("cloud_cover_na_continental", (6600, 3200)),
                     ("cloud_cover_na_global", (7200, 3600))):
         p = os.path.join(REPO_ROOT, "site", d, "current.png")
         if os.path.exists(p):
@@ -133,16 +132,14 @@ def main():
                       "North_America_Live_Cloud_Cover.kml")
     if os.path.exists(kp):
         t = open(kp, encoding="utf-8").read()
-        check("3 overlays", t.count("<GroundOverlay>") == 3)
+        check("2 overlays", t.count("<GroundOverlay>") == 2)
         check("radioFolder", "radioFolder" in t)
-        check("one ON two OFF",
+        check("one ON one OFF",
               t.count("<visibility>1</visibility>") == 1
-              and t.count("<visibility>0</visibility>") == 2)
-        for name in ("Global Coverage", "Continental Coverage",
-                     "Great Lakes Basin Coverage"):
+              and t.count("<visibility>0</visibility>") == 1)
+        for name in ("Global Coverage", "Great Lakes Basin Coverage"):
             check(f"layer '{name}'", name in t)
         for box in (("<north>90.0</north>", "<south>-90.0</south>"),
-                    ("<north>85.0</north>", "<south>5.0</south>"),
                     ("<north>49.5</north>", "<south>40.5</south>",
                      "<east>-73.5</east>", "<west>-93.0</west>")):
             check(f"KML bounds {box[0]}", all(x in t for x in box))

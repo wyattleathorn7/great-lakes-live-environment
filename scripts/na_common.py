@@ -189,14 +189,12 @@ def load_extended():
     return _EXTENDED
 
 
-# Coverage switch shared by the four NA builders. Each product config
-# carries "coverage_mode": one of "basin" (original Great Lakes
-# rectangle), "landonly" (Continental Coverage: crisp worldwide land
-# including Antarctica, ocean/seas cut — 3600x1800 global canvas), or
-# "global" (worldwide 3600x1800 canvas, valid data everywhere,
-# transparent elsewhere). Deploy-time switch: edit the product's config,
-# rebuild, publish.
-COVERAGE_MODES = ("basin", "landonly", "global")
+# Coverage switch shared by the NA builders. Each product config
+# carries "coverage_mode": "basin" (Great Lakes rectangle) or "global"
+# (worldwide 3600x1800 canvas, valid data everywhere, transparent
+# elsewhere). Deploy-time switch: edit the product's config, rebuild,
+# publish.
+COVERAGE_MODES = ("basin", "global")
 
 
 def load_coverage_mask(mode):
@@ -210,8 +208,6 @@ def load_coverage_mask(mode):
     if mode == "extended200":
         # Retired alias: extended200 became global (no mask cut).
         return None
-    if mode == "landonly":
-        return load_continental()
     if mode == "basin":
         from na_bounds import load_na_bounds as _nab
         bounds = _nab()

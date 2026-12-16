@@ -26,8 +26,6 @@
   "mur_dataset_id": "jplMURSST41",
   "mur_variable": "analysed_sst (degree_C, valid -3..40 admitted; _FillValue -7.768) gated by mask == 5 (open_lake; verified live: Victoria/Baikal/Tanganyika/Superior/Caspian lake cells read 5, seas read 1, shores read 2)",
   "mur_erddap_stride": 20,
-  "lake_source_note": "Continental Lake Coverage uses JPL MUR open-lake cells (mask == 5) plus GLSEA Great Lakes cells. Verified live at source resolution: Victoria, Baikal, Tanganyika, Malawi, Great Bear, Great Slave, Ladoga, Caspian and Superior all resolve as lake water; blended SST alone covered only enclosed seas (Caspian/Black/Baltic read water, true lakes read land) and is not used for lakes. Lakes below the ~0.2 deg fetch sampling, frozen-over lakes whose mask leaves the open-lake state, and rivers render transparent (never interpolated, never zero-filled). Copernicus CLMS LSWT NRT 1 km 10-daily remains a documented future upgrade for sub-sampling-scale lakes (anonymous-CI CDSE access unavailable; 10-day synthesis latency; inventory unverified).",
-  "continental_gaps_note": "Lakes below the fetch sampling, frozen lakes outside the open-lake mask state, small rivers, and unobserved water render transparent (never interpolated, never zero-filled).",
   "buoys": [
     "45001",
     "45002",

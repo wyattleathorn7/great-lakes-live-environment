@@ -438,16 +438,13 @@ def live_out_dirs(stage, kml_filename):
     }
 
 
-# Coverage switch (all four live gradients). One coverage at a time:
-# Great Lakes Basin Coverage (original rectangle), Continental
-# Coverage (crisp worldwide land incl. Antarctica, ocean/seas cut —
-# 3600x1800 global canvas), Global Coverage (worldwide 3600x1800,
-# valid data everywhere). Mode keys match na_common.COVERAGE_MODES
-# (extended200 kept as a retired alias).
-COVERAGE_ORDER = ("basin", "landonly", "global")
+# Coverage switch (live gradients). One coverage at a time:
+# Great Lakes Basin Coverage (regional rectangle) and Global Coverage
+# (worldwide 3600x1800, valid data everywhere). Mode keys match
+# na_common.COVERAGE_MODES (extended200 kept as a retired alias).
+COVERAGE_ORDER = ("basin", "global")
 COVERAGE_LABELS = {
     "basin": "Great Lakes Basin Coverage",
-    "landonly": "Continental Coverage",
     "global": "Global Coverage",
     "extended200": "Global Coverage",
 }
@@ -456,7 +453,6 @@ COVERAGE_LABELS = {
 # shortened so "Global"/"North America" never appear in it.
 TITLE_COVERAGE_LABELS = {
     "basin": "Great Lakes Basin Coverage",
-    "landonly": "Continental Coverage",
     "global": "",
     "extended200": "",
 }
@@ -467,11 +463,10 @@ def gradient_title(base, mode):
     label = TITLE_COVERAGE_LABELS.get(mode, "")
     return f"{base} \u2014 {label}" if label else base
 # Display order inside the live folder (Global first, as requested).
-COVERAGE_DISPLAY = ("global", "landonly", "basin")
+COVERAGE_DISPLAY = ("global", "basin")
 # Dir suffixes per mode (per-coverage raster dirs + metadata keys).
 COVERAGE_DIR_SUFFIX = {
     "basin": "basin",
-    "landonly": "continental",
     "global": "global",
     "extended200": "global",
 }

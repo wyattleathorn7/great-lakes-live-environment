@@ -41,14 +41,12 @@ RAW_DIR = os.path.join(REPO_ROOT, "output", "raw")
 # Coverage identities within the ONE preserved user-facing file
 # (Great_Lakes_Live_Water_Temperature.kml). Basin stays the default ON
 # layer, preserving the current default view. Dir suffixes reuse the
-# shared COVERAGE_DIR_SUFFIX map (landonly -> continental).
+# shared COVERAGE_DIR_SUFFIX map.
 WT_LABELS = {
     "basin": "Great Lakes Coverage",
-    "landonly": "Continental Lake Coverage",
     "global": "Extended Oceanic Coverage",
 }
-WT_DIRS = {"landonly": "water_temperature_continental",
-           "global": "water_temperature_global"}
+WT_DIRS = {"global": "water_temperature_global"}
 OCEAN_DATASET = CONFIG.get("ocean_dataset_id", "noaacwBLENDEDsstDLDaily")
 OCEAN_STRIDE = int(CONFIG.get("ocean_erddap_stride", 5))
 MUR_DATASET = CONFIG.get("mur_dataset_id", "jplMURSST41")
@@ -266,7 +264,7 @@ def _endpoints_f(f_vals, lo_clamp=32.0, hi_clamp=86.0):
     32/75 fallback when the span collapses. Linear temperature
     normalization between these endpoints (NOT percentile ranks).
 
-    Basin + Continental keep (32, 86). Extended Oceanic leaves the low
+    Basin keeps (32, 86). Extended Oceanic leaves the low
     end unclamped (None, 86): polar water (~28–32°F, valid in-source)
     would otherwise hide below the legend floor.
     """
@@ -398,14 +396,11 @@ def _render_world_variant(mode, comp_f, gbounds, stage_prod_dir, token,
     the caller-supplied clamps (global leaves the low end unclamped).
     The legend is drawn from the same vmin/vmax that colors the raster,
     titled for its own coverage (never the basin title elsewhere).
-    Continental gets a hard binary shoreline cut (crisp lake cutouts,
-    no feathered fringe); labels paint after the cut.
     """
     from geospatial_utils import (TEMP_STOPS, apply_colormap,
                                   bleed_rgb_into_transparent, draw_legend,
                                   save_png, write_metadata as _wm,
                                   base_metadata as _bm, load_bounds as _lb)
-    from na_common import load_continental
     H, W = comp_f.shape
     ok = np.isfinite(comp_f)
     f_vals = comp_f[ok]
@@ -414,16 +409,7 @@ def _render_world_variant(mode, comp_f, gbounds, stage_prod_dir, token,
           f"F=[{f_vals.min():.2f},{f_vals.max():.2f}] scale=[{vmin},{vmax}]")
     rgba = apply_colormap(comp_f, vmin, vmax, TEMP_STOPS,
                           _lb()["overlay_alpha"], None)
-    if mode == "landonly":
-        # Crisp lake cutouts: the continental mask is strictly binary
-        # water/land at canvas resolution, so cut hard (no feathered
-        # fringe) before painting labels.
-        _lakemask = load_continental()
-        rgba[:, :, 3] = np.where(
-            _lakemask >= 0.5, rgba[:, :, 3], 0).astype(np.uint8)
-        rgba = bleed_rgb_into_transparent(rgba.copy())
-    else:
-        rgba = apply_coverage_mask(rgba, "global")
+    rgba = apply_coverage_mask(rgba, "global")
     rgba, n_pri, n_fill = paint_temp_labels(
         rgba, comp_f, font_size=font_size, extra_thresh_f=extra_thresh,
         max_labels=max_labels, sparse_water=sparse_water,
@@ -505,12 +491,6 @@ def _published_files_present():
     need = [os.path.join(SITE_DIR, PRODUCT, "current.png"),
             os.path.join(SITE_DIR, PRODUCT, "legend.png"),
             os.path.join(SITE_DIR, PRODUCT, "metadata.json"),
-            os.path.join(SITE_DIR, "water_temperature_continental",
-                         "current.png"),
-            os.path.join(SITE_DIR, "water_temperature_continental",
-                         "legend.png"),
-            os.path.join(SITE_DIR, "water_temperature_continental",
-                         "metadata.json"),
             os.path.join(SITE_DIR, "water_temperature_global", "current.png"),
             os.path.join(SITE_DIR, "water_temperature_global", "legend.png"),
             os.path.join(SITE_DIR, "water_temperature_global",
@@ -814,22 +794,20 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
                                         (GH, GW), splat_radius=0)
         _glok = (_glcnt > 0) & np.isfinite(_glmean)
         _comp = _bf
-        _lakeonly = _mf
+        _comp = _bf
         _comp[np.isfinite(_mf)] = _mf[np.isfinite(_mf)]
         _comp[_glok] = _glmean[_glok]
-        _lakeonly[_glok] = _glmean[_glok]
         print(f"[{PRODUCT}] GLSEA override cells on world canvas="
               f"{int(_glok.sum())}")
         _n_ocn = int(np.isfinite(_comp).sum())
-        _n_lak = int(np.isfinite(_lakeonly).sum())
-        print(f"[{PRODUCT}] world populations: ocean={_n_ocn} lakes={_n_lak}")
+        print(f"[{PRODUCT}] world populations: ocean={_n_ocn}")
         np.savez_compressed(os.path.join(RAW_DIR, "water_temperature_world.npz"),
                             blended_time=np.array(blended_time),
                             mur_time=np.array(mur_time),
-                            global_f=_comp, continental_f=_lakeonly)
-        if _n_ocn < 50_000 or _n_lak < 500:
+                            global_f=_comp)
+        if _n_ocn < 50_000:
             print(f"[{PRODUCT}] VALIDATION FAILED: implausible world coverage "
-                  f"(ocean={_n_ocn}, lakes={_n_lak}). Keeping previous.")
+                  f"(ocean={_n_ocn}). Keeping previous.")
             raise RuntimeError("optional global temperature coverage failed")
         from geospatial_utils import iso_to_det
         _blend_det = iso_to_det(blended_time) or blended_time
@@ -845,18 +823,6 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
             "ocean_source_url", GLSEA_URL))
         _ocean_token = source_token(
             f"{blended_id}-{mur_id}-r{RENDER_VERSION}-tempvals-global-nofloor")
-        _lake_token = source_token(
-            f"{mur_id}-r{RENDER_VERSION}-tempvals-continental")
-        _con_scope = ("Endpoints are recomputed every run from this coverage's "
-                      "own tracked inland-lake water only (MUR open-lake cells "
-                      "plus Great Lakes GLSEA cells; 1st/99th percentiles, "
-                      "clamped 32–86°F, linear mapping between them). Ocean "
-                      "water is excluded from this distribution, so the same "
-                      "color stands for a different °F than in the other "
-                      "coverages — only the printed numbers are absolute. "
-                      "Lakes below the fetch sampling, frozen lakes outside "
-                      "the open-lake mask state, and rivers stay transparent "
-                      "and are never fabricated.")
         _glo_scope = ("Endpoints are recomputed every run from all valid water "
                       "across this coverage's supported global dataset (oceans "
                       "and seas from blended SST, inland lakes from MUR, Great "
@@ -868,22 +834,10 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
                       "coverages — only the printed numbers are absolute. "
                       "Unsupported or unobserved water stays transparent and is "
                       "never fabricated.")
-        _con_vals = _lakeonly[np.isfinite(_lakeonly)]
         _glo_vals = _comp[np.isfinite(_comp)]
-        _con_scale = _scale_html(*_endpoints_f(_con_vals, 32.0, 86.0),
-                                 float(np.mean(_con_vals)),
-                                 "Continental Lake Coverage", _con_scope)
         _glo_scale = _scale_html(*_endpoints_f(_glo_vals, None, 86.0),
                                  float(np.mean(_glo_vals)),
                                  "Extended Oceanic Coverage", _glo_scope)
-        _con_meta, _con_vmin, _con_vmax, _con_px = _render_world_variant(
-            "landonly", _lakeonly, gbounds,
-            os.path.join(stage, "site", WT_DIRS["landonly"]), _lake_token,
-            _con_scale, _wstatus, _wsource, _wurl,
-            f"MUR {_mur_det}; blended {_blend_det}", CONFIG["title"],
-            font_size=font_size, extra_thresh=extra_thresh, max_labels=300,
-            sparse_water=True,
-            legend_title="CONTINENTAL LAKE WATER TEMPERATURE")
         _glo_meta, _glo_vmin, _glo_vmax, _glo_px = _render_world_variant(
             "global", _comp, gbounds,
             os.path.join(stage, "site", WT_DIRS["global"]), _ocean_token,
@@ -892,47 +846,33 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
             font_size=font_size, extra_thresh=extra_thresh, max_labels=1000,
             lo_clamp=None, hi_clamp=86.0, priority_cap=300,
             legend_title="EXTENDED OCEAN WATER TEMPERATURE")
-        if min(_con_px, _glo_px) < 5_000:
+        if _glo_px < 5_000:
             print(f"[{PRODUCT}] VALIDATION FAILED: world raster has too few "
-                  f"water pixels (continental={_con_px}, global={_glo_px}).")
+                  f"water pixels (global={_glo_px}).")
             raise RuntimeError("optional global temperature coverage failed")
 
-
-
     except Exception as world_error:
-        print(f"[{PRODUCT}] optional continental/global SST unavailable: "
+        print(f"[{PRODUCT}] optional global SST unavailable: "
               f"{type(world_error).__name__}: {world_error}")
-        print(f"[{PRODUCT}] keeping previous continental/global layers; "
-              "continuing with the newly rendered Great Lakes GLSEA layer.")
+        print(f"[{PRODUCT}] keeping previous global layer; continuing with "
+              "the newly rendered Great Lakes GLSEA layer.")
         try:
             import shutil
-            _con_dir = os.path.join(SITE_DIR, WT_DIRS["landonly"])
             _glo_dir = os.path.join(SITE_DIR, WT_DIRS["global"])
-            with open(os.path.join(_con_dir, "metadata.json")) as f:
-                _con_old = json.load(f)
             with open(os.path.join(_glo_dir, "metadata.json")) as f:
                 _glo_old = json.load(f)
             with open(os.path.join(SITE_DIR, PRODUCT, "metadata.json")) as f:
                 _root_old = json.load(f)
-            for _path in (_con_dir, _glo_dir):
-                for _file in ("current.png", "legend.png", "metadata.json"):
-                    if not os.path.exists(os.path.join(_path, _file)):
-                        raise FileNotFoundError(os.path.join(_path, _file))
-            shutil.rmtree(os.path.join(stage, "site", WT_DIRS["landonly"]),
-                          ignore_errors=True)
+            for _file in ("current.png", "legend.png", "metadata.json"):
+                if not os.path.exists(os.path.join(_glo_dir, _file)):
+                    raise FileNotFoundError(os.path.join(_glo_dir, _file))
             shutil.rmtree(os.path.join(stage, "site", WT_DIRS["global"]),
                           ignore_errors=True)
-            _lake_token = _con_old.get("source_version") or source_token(
-                _con_old.get("source_id", "previous-continental"))
             _ocean_token = _glo_old.get("source_version") or source_token(
                 _glo_old.get("source_id", "previous-global"))
-            _con_scale = _con_old.get("legend_scale_html", "")
             _glo_scale = _glo_old.get("legend_scale_html", "")
-            _con_vmin = float(_con_old.get("color_scale_min", 32.0))
-            _con_vmax = float(_con_old.get("color_scale_max", 86.0))
             _glo_vmin = float(_glo_old.get("color_scale_min", 28.0))
             _glo_vmax = float(_glo_old.get("color_scale_max", 86.0))
-            _con_px = int(_con_old.get("rendered_nontransparent_pixels", 5000))
             _glo_px = int(_glo_old.get("rendered_nontransparent_pixels", 5000))
             _wstatus = _glo_old.get("freshness", "LATEST AVAILABLE (previous valid global SST)")
             _wsource = _glo_old.get("noaa_source", "Previous NOAA SST coverage")
@@ -1005,25 +945,23 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
 
     token = meta["source_version"]
     # Every clickable level (Document, Folder, each coverage card) carries
-    # the legends: the three coverages use three different scales, so all
-    # three keys are shown together at the top. Opening a coverage card is
-    # optional, never required, to read a scale.
+    # the legends: both coverages use different scales, so both keys are
+    # shown together at the top. Opening a coverage card is optional,
+    # never required, to read a scale.
     coverage_legends = (
         _coverage_legend_html(WT_LABELS["basin"], PRODUCT, token, scale_html)
-        + _coverage_legend_html(WT_LABELS["landonly"],
-                                WT_DIRS["landonly"], _lake_token, _con_scale)
         + _coverage_legend_html(WT_LABELS["global"],
                                 WT_DIRS["global"], _ocean_token, _glo_scale))
     doc_explainer = (
-        f"<p><b>This layer holds three coverages in one folder:</b> "
-        f"{WT_LABELS['basin']} (default), {WT_LABELS['landonly']}, "
-        f"{WT_LABELS['global']}. Check exactly one at a time (Google Earth "
-        f"Pro switches them exclusively; Web/app users check one box "
-        f"manually). {WT_LABELS['basin']} is always the default: a fresh "
-        f"load or data refresh restores it (a saved project may keep your "
-        f"own last-used checkboxes until you toggle back). Each coverage "
-        f"has its own scale because its colors come from its own water — "
-        f"all three legends are right here, so no submenu is needed.</p>")
+        f"<p><b>This layer holds two coverages in one folder:</b> "
+        f"{WT_LABELS['basin']} (default), {WT_LABELS['global']}. Check "
+        f"exactly one at a time (Google Earth Pro switches them exclusively; "
+        f"Web/app users check one box manually). {WT_LABELS['basin']} is "
+        f"always the default: a fresh load or data refresh restores it (a "
+        f"saved project may keep your own last-used checkboxes until you "
+        f"toggle back). Each coverage has its own scale because its colors "
+        f"come from its own water — both legends are right here, so no "
+        f"submenu is needed.</p>")
     doc_html = (coverage_legends
                 + doc_explainer
                 + description_html(CONFIG["title"], meta,
@@ -1038,11 +976,6 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
         PRODUCT, token, scale_html, CONFIG["freshness_label"],
         CONFIG["source_name"], GLSEA_URL, WT_LABELS["basin"],
         f"GLSEA {data_time_iso or 'see metadata'}")
-    con_odesc = _overlay_legend_html(
-        WT_DIRS["landonly"], _lake_token, _con_scale, _wstatus, _wsource,
-        _wurl, WT_LABELS["landonly"],
-        f"MUR {_mur_det}; Great Lakes GLSEA "
-        f"{data_time_iso or 'see metadata'}")
     glo_odesc = _overlay_legend_html(
         WT_DIRS["global"], _ocean_token, _glo_scale, _wstatus, _wsource,
         _wurl, WT_LABELS["global"],
@@ -1058,18 +991,16 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
         f"<b>Data time:</b> GLSEA {data_time_iso or 'see metadata'}; "
         f"MUR {_mur_det}; blended {_blend_det}</p>"
         f"<p>Endpoints: Great Lakes <b>{vmin:g}–{vmax:g}°F</b>; "
-        f"Continental Lakes <b>{_con_vmin:g}–{_con_vmax:g}°F</b>; "
         f"Extended Oceanic <b>{_glo_vmin:g}–{_glo_vmax:g}°F</b>. Each "
         f"coverage's colors and endpoints come from its own water only."
         f"</p>"
-        f"<p>All three legends are above; view one coverage at a time.</p>"
+        f"<p>Both legends are above; view one coverage at a time.</p>"
         ) + coverage_selector_html("basin")
     from geospatial_utils import load_bounds as _glb
     _basin_bounds = _glb()
     meta["folder_html"] = folder_html
     meta["folder_radio"] = True
-    # Document order mirrors the working NA gradients top-down:
-    # Extended Oceanic, Continental Lake, Great Lakes Basin LAST, with
+    # Document order: Extended Oceanic, then Great Lakes Basin LAST, with
     # Basin the flagged default. Refresh restores the bottom (Basin) row.
     meta["na_bounds"] = dict(gbounds)
     meta["primary_name"] = WT_LABELS["global"]
@@ -1079,10 +1010,6 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
     meta["primary_legend"] = f"{WT_DIRS['global']}/legend.png"
     meta["overlay_description"] = glo_odesc
     meta["extra_overlays"] = [
-        {"name": WT_LABELS["landonly"],
-         "png": f"{WT_DIRS['landonly']}/current.png",
-         "bounds": dict(gbounds), "draw_order": 11, "visibility": 0,
-         "overlay_description": con_odesc, "version_token": _lake_token},
         {"name": WT_LABELS["basin"],
          "png": f"{PRODUCT}/current.png",
          "bounds": dict(_basin_bounds), "draw_order": 12, "visibility": 1,
@@ -1100,10 +1027,7 @@ def _build(info, raw_path, source_id, preview_dir=None, font_size=7,
         out_dirs=outs["live"],
         bounds=dict(gbounds),
         folder=(CONFIG["title"], folder_html), meta=meta,
-        extra_overlays=[(WT_LABELS["landonly"],
-                         f"{WT_DIRS['landonly']}/current.png",
-                         dict(gbounds), 11, 0, con_odesc, _lake_token),
-                        (WT_LABELS["basin"],
+        extra_overlays=[(WT_LABELS["basin"],
                          f"{PRODUCT}/current.png",
                          dict(_basin_bounds), 12, 1, basin_odesc, token)],
         folder_radio=True, primary_name=WT_LABELS["global"],

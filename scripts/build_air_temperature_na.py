@@ -146,9 +146,8 @@ def run():
 
 
 def _build(bounds, W, H, prev):
-    # Coverage switch (config coverage_mode, default landonly: the crisp
-    # NA land zone with no sea fringe, exactly as published).
-    cover = CONFIG_NA.get("coverage_mode", "landonly")
+    # Coverage switch (config coverage_mode, default global).
+    cover = CONFIG_NA.get("coverage_mode", "global")
     from na_bounds import load_global_bounds
     gbounds = load_global_bounds()
     GW, GH = gbounds["canvas_width"], gbounds["canvas_height"]
@@ -256,15 +255,15 @@ def _build(bounds, W, H, prev):
     from build_kml import (COVERAGE_DIR_SUFFIX, COVERAGE_LABELS,
                            COVERAGE_DISPLAY, coverage_selector_html,
                            gradient_title)
-    default_cover = CONFIG_NA.get("coverage_mode", "landonly")
+    default_cover = CONFIG_NA.get("coverage_mode", "global")
     if default_cover == "extended200":
         default_cover = "global"
     variant_dirs = {m: f"{PRODUCT}_{COVERAGE_DIR_SUFFIX[m]}"
                     for m in COVERAGE_DISPLAY}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
-    VARIANT_BOUNDS = {"basin": glbounds, "landonly": gbounds,
-                      "global": gbounds, "extended200": gbounds}
+    VARIANT_BOUNDS = {"basin": glbounds, "global": gbounds,
+                      "extended200": gbounds}
     data_time = now_det_str()
     scale_html = SCALE_HTML
     src_id = f"na-tmp-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
@@ -300,20 +299,22 @@ def _build(bounds, W, H, prev):
         print(f"[{PRODUCT}] value labels drawn: {len(_labs)}")
         return rgba
 
-    # Per-coverage rasters: basin on NA canvas; continental + global on
-    # worldwide canvas (continental gated to worldwide land).
+    # Per-coverage rasters: basin on the Great Lakes canvas; global on
+    # the worldwide canvas.
     for mode in COVERAGE_DISPLAY:
         if mode == "basin":
             disp_m = disp_basin
         else:
-            src = disp_global if mode in ("global", "landonly") else disp_full
+            src = disp_global
             disp_m = gate_field_to_coverage(src, mode)
         n_valid_m = int(np.isfinite(disp_m).sum())
         print(f"[{PRODUCT}] variant {mode}: px={n_valid_m}")
         rgba_m = render_rgba(np.clip(disp_m, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
         if mode != "basin":  # basin canvas IS the Great Lakes bounds
             rgba_m = apply_coverage_mask(rgba_m, mode)
-        rgba_m = _draw_values(rgba_m, disp_m, reference=(mode == "basin"))
+        if mode == "basin":
+            # Numeric values stay on the basin only.
+            rgba_m = _draw_values(rgba_m, disp_m, reference=True)
         vprod = variant_dirs[mode]
         vtitle = variant_titles[mode]
         vdir = os.path.join(stage, "site", vprod)
@@ -342,16 +343,17 @@ def _build(bounds, W, H, prev):
             f"<b>Provenance:</b> {prov}</p>") + coverage_selector_html(mode)
         write_metadata(vdir, vmeta)
 
-    disp_src = disp_global if default_cover in ("global", "landonly") else disp_full
+    disp_src = disp_global
     disp = gate_field_to_coverage(disp_src, default_cover)
     n_valid = int(np.isfinite(disp).sum())
-    def_h, def_w = (GH, GW) if default_cover in ("global", "landonly") else (H, W)
+    def_h, def_w = GH, GW
     print(f"[{PRODUCT}] display px={n_valid} "
           f"({100.0*n_valid/(def_w*def_h):.2f}%) prov={prov}")
 
     rgba = render_rgba(np.clip(disp, -60.0, 150.0), TEMP_SMOOTH_STOPS, 205)
     rgba = apply_coverage_mask(rgba, default_cover)
-    rgba = _draw_values(rgba, disp, reference=(default_cover == "basin"))
+    if default_cover == "basin":
+        rgba = _draw_values(rgba, disp, reference=True)
     save_png(rgba, os.path.join(stage_prod, "current.png"))
 
     # Original banded key: identical layout, bars, and zone callouts.

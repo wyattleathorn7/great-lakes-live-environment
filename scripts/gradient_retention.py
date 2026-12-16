@@ -35,7 +35,7 @@ from pathlib import Path
 GRACE = dt.timedelta(days=7)
 TRANSPORT_PREFIX = "github-pages"
 GRADIENT_PREFIX = "site-"
-COVERAGE_SUFFIXES = ("_basin", "_continental", "_global")
+COVERAGE_SUFFIXES = ("_basin", "_global")
 # Strict published-gradient naming convention. A name that does not match is
 # never treated as a gradient snapshot, and a matching name is still retained
 # unless the authoritative deployment index knows the family.

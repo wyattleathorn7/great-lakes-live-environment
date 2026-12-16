@@ -1192,19 +1192,16 @@ def _build(scan_dt, source_id, bounds, W, H):
                     for m in COVERAGE_DISPLAY}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
-    VARIANT_BOUNDS = {"basin": bounds, "landonly": gbounds, "global": gbounds,
+    VARIANT_BOUNDS = {"basin": bounds, "global": gbounds,
                       "extended200": gbounds}
-    # Per-variant composite: basin uses the NA radar composite;
-    # continental + global use the worldwide composite (MRMS+ECCC+OPERA
-    # radar + GFS estimates (same ramps, same opacity) in verified
-    # radar gaps;
-    # continental additionally gated to worldwide land).
-    VARIANT_BASE = {"basin": base, "landonly": gbase, "global": gbase,
-                    "extended200": gbase}
-    VARIANT_DIMS = {"basin": (W, H), "landonly": (GW, GH), "global": (GW, GH),
+    # Per-variant composite: basin uses the NA radar composite; global
+    # uses the worldwide composite (MRMS+ECCC+OPERA radar + GFS estimates
+    # (same ramps, same opacity) in verified radar gaps).
+    VARIANT_BASE = {"basin": base, "global": gbase, "extended200": gbase}
+    VARIANT_DIMS = {"basin": (W, H), "global": (GW, GH),
                     "extended200": (GW, GH)}
-    VARIANT_PROV = {"basin": cloud_prov, "landonly": gcloud_prov,
-                    "global": gcloud_prov, "extended200": gcloud_prov}
+    VARIANT_PROV = {"basin": cloud_prov, "global": gcloud_prov,
+                    "extended200": gcloud_prov}
     data_time = scan_dt.strftime("%Y-%m-%d %H:%M UTC")
     subtitle = (f"Radar mosaic + GFS estimates | rain / snow-sleet type | "
                 f"{data_time}")

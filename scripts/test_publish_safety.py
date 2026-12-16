@@ -234,20 +234,20 @@ class RemoteResponseTests(_ServerTestCase):
 
 
 class LiveSyncAuditTests(_ServerTestCase):
-    MEMBERS = ("cloud_cover_na_basin", "cloud_cover_na_continental",
+    MEMBERS = ("cloud_cover_na_basin",
                "cloud_cover_na_global", "North_America_Live_Cloud_Cover.kml")
 
     def _routes(self, override=None):
         routes = {}
         png = make_png()
         meta = json.dumps(META).encode()
-        for directory in ("cloud_cover_na",) + self.MEMBERS[:3]:
+        for directory in ("cloud_cover_na",) + self.MEMBERS[:2]:
             routes[f"/{directory}/metadata.json"] = (200, meta, "application/json")
             routes[f"/{directory}/current.png"] = (200, png, "image/png")
             routes[f"/{directory}/legend.png"] = (200, png, "image/png")
         routes["/cloud_cover_na/provenance.png"] = (200, png, "image/png")
         for sub in ("kml", "kml/live"):
-            routes[f"/{sub}/{self.MEMBERS[3]}"] = (200, VALID_KML, "application/xml")
+            routes[f"/{sub}/{self.MEMBERS[2]}"] = (200, VALID_KML, "application/xml")
         if override:
             routes.update(override)
         return routes
@@ -259,7 +259,7 @@ class LiveSyncAuditTests(_ServerTestCase):
             self.base, "cloud_cover_na", out, timeout=5)
         self.assertIn("cloud_cover_na/metadata.json", written)
         self.assertTrue((out / "cloud_cover_na" / "metadata.json").is_file())
-        self.assertTrue((out / "kml" / self.MEMBERS[3]).is_file())
+        self.assertTrue((out / "kml" / self.MEMBERS[2]).is_file())
         self.assertEqual(list(out.rglob("*.sync-part")), [])
 
     def test_invalid_asset_writes_nothing_and_keeps_existing_bytes(self):
@@ -3672,7 +3672,7 @@ class FastOutputPersistenceTests(unittest.TestCase):
         files = {}
         png = make_png(size=(1800, 1175))
         meta = json.dumps(dict(META, product=product, legend_size=[8, 8])).encode()
-        for suffix in ("", "_basin", "_continental", "_global"):
+        for suffix in ("", "_basin", "_global"):
             files[f"site/{product}{suffix}/current.png"] = png
             files[f"site/{product}{suffix}/metadata.json"] = meta
             if suffix != "_global":  # matches the real artifact: no global legend
@@ -3710,14 +3710,14 @@ class FastOutputPersistenceTests(unittest.TestCase):
 
     def test_exact_generated_paths_planned(self):
         planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
-        self.assertEqual(len(planned), 15)
+        self.assertEqual(len(planned), 12)
         self.assertIn(f"site/{self.PRODUCT}_global/metadata.json", planned)
         self.assertIn(f"output/state/{self.PRODUCT}.json", planned)
         self.assertIn(f"kml/{self.KML}", planned)
 
-    def test_all_eight_precipitation_records_covered(self):
+    def test_all_six_precipitation_records_covered(self):
         planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
-        for suffix in ("", "_basin", "_continental", "_global"):
+        for suffix in ("", "_basin", "_global"):
             for name in ("current.png", "metadata.json"):
                 self.assertIn(f"site/{self.PRODUCT}{suffix}/{name}", planned)
 
@@ -3851,8 +3851,8 @@ class FastOutputPersistenceTests(unittest.TestCase):
             work, planned, "msg", push=False, state_path=state)
         self.assertTrue(commit)
 
-    def test_all_eight_variant_comparisons_are_checked(self):
-        dirs = [f"precipitation_na{s}" for s in ("", "_basin", "_continental", "_global")]
+    def test_all_six_variant_comparisons_are_checked(self):
+        dirs = [f"precipitation_na{s}" for s in ("", "_basin", "_global")]
         stale = {d: {"source_version": "na-precip-20261214-0000-r13",
                      "version_epoch": 1797206400, "processing_epoch": 1797206520}
                  for d in dirs}
@@ -3861,7 +3861,7 @@ class FastOutputPersistenceTests(unittest.TestCase):
                  for d in dirs}
         problems = persist_fast_outputs.high_water_problems(
             stale, {"deployed": fresh, "high_water": fresh})
-        self.assertEqual(len(problems), 8)
+        self.assertEqual(len(problems), 6)
         self.assertEqual(persist_fast_outputs.high_water_problems(
             fresh, {"deployed": fresh, "high_water": fresh}), [])
 

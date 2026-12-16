@@ -32,9 +32,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Root product -> the coverage variants plus the KML published with it.
 FAMILIES = {
-    "cloud_cover_na": ("cloud_cover_na_basin", "cloud_cover_na_continental",
+    "cloud_cover_na": ("cloud_cover_na_basin",
                        "cloud_cover_na_global", "North_America_Live_Cloud_Cover.kml"),
-    "precipitation_na": ("precipitation_na_basin", "precipitation_na_continental",
+    "precipitation_na": ("precipitation_na_basin",
                          "precipitation_na_global", "North_America_Live_Precipitation.kml"),
 }
 
@@ -87,13 +87,13 @@ def stage_family(base, root, members, timeout=60):
         raise RuntimeError(f"[{root}] live metadata has no parseable timestamp")
 
     staged = {}
-    for directory in (root,) + tuple(members[:3]):
+    for directory in (root,) + tuple(members[:-1]):
         for filename in _sync_files_for_directory(root, directory):
             url = f"{base}{directory}/{filename}"
             staged[f"{directory}/{filename}"] = _validate(
                 filename, _fetch_required(url, timeout), url)
 
-    kml_name = members[3]
+    kml_name = members[-1]
     for subdir in ("kml", "kml/live"):
         url = f"{base}{subdir}/{kml_name}"
         staged[f"{subdir}/{kml_name}"] = _validate(

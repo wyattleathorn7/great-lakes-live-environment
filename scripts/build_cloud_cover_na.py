@@ -350,7 +350,7 @@ def _build(bounds, W, H):
                     for m in COVERAGE_DISPLAY}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
-    VARIANT_BOUNDS = {"basin": bounds, "landonly": gbounds, "global": gbounds,
+    VARIANT_BOUNDS = {"basin": bounds, "global": gbounds,
                       "extended200": gbounds}
     data_time = now_det_str()
     scale_html = ("Cloud cover (%, OBSERVED neighborhood fraction from "
@@ -365,11 +365,11 @@ def _build(bounds, W, H):
     src_id = f"na-cloud-{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M}"
     token = source_token(src_id + json.dumps(prov, sort_keys=True))
 
-    # Per-coverage rasters: basin on NA canvas; continental + global on
-    # worldwide canvas (continental gated to worldwide land).
+    # Per-coverage rasters: basin on the Great Lakes canvas; global on
+    # the worldwide canvas.
     for mode in COVERAGE_DISPLAY:
-        src_field = gfield_merged if mode in ("global", "landonly") else field
-        src_sat = gsat_valid if mode in ("global", "landonly") else sat_valid
+        src_field = gfield_merged if mode == "global" else field
+        src_sat = gsat_valid if mode == "global" else sat_valid
         field_m = gate_field_to_coverage(src_field, mode)
         n_mod = int(np.isfinite(field_m).sum()
                     - (np.isfinite(field_m) & src_sat).sum())
@@ -407,8 +407,8 @@ def _build(bounds, W, H):
             f"<b>Provenance:</b> {prov}</p>") + coverage_selector_html(mode)
         write_metadata(vdir, vmeta)
 
-    src_field = gfield_merged if default_cover in ("global", "landonly") else field
-    src_sat = gsat_valid if default_cover in ("global", "landonly") else sat_valid
+    src_field = gfield_merged if default_cover == "global" else field
+    src_sat = gsat_valid if default_cover == "global" else sat_valid
     field = gate_field_to_coverage(src_field, default_cover)
     n_mod = int(np.isfinite(field).sum() - (np.isfinite(field) & src_sat).sum())
     n_sat = int(src_sat.sum())
@@ -475,15 +475,14 @@ def _build(bounds, W, H):
 def _build_mosaic():
     """Production white-IR mosaic (multi-satellite; see sat_ir.py).
 
-    One scan set is selected first and rendered to all three canvases, so
-    basin/continental/global always show the same observations. Basin uses
-    the true Great Lakes bounds (1800x1175); continental the NA canvas;
-    global the worldwide canvas. Validity-driven transparency (no masks).
+    One scan set is selected first and rendered to both canvases, so
+    basin/global always show the same observations. Basin uses the true
+    Great Lakes bounds (1800x1175); global the worldwide canvas. Validity-driven transparency (no masks).
     Timestamps: observation_time_utc comes from the scans; processing and
     publication times are recorded separately; unchanged scans skip the
     rebuild without minting a new observation time or version token.
 
-    Detail scale: the continental + global canvases render at
+    Detail scale: the global canvas renders at
     CLOUD_DETAIL_SCALE x the shared NA/global JSON canvases per axis
     (extents unchanged). KML GroundOverlays are pinned by LatLonBox, so
     pixel pitch does not affect geographic placement or alignment with
@@ -526,8 +525,7 @@ def _build_mosaic():
     prev = read_state(PRODUCT)
     outputs_exist = all(
         os.path.exists(os.path.join(SITE_DIR, d, "current.png"))
-        for d in [PRODUCT, f"{PRODUCT}_basin", f"{PRODUCT}_continental",
-                  f"{PRODUCT}_global"]
+        for d in [PRODUCT, f"{PRODUCT}_basin", f"{PRODUCT}_global"]
     ) and os.path.exists(os.path.join(SITE_DIR, "kml", "live", KML_FILE))
     if (prev.get("source_id") == src_id and outputs_exist):
         print(f"[{PRODUCT}] scans unchanged ({src_id}); keeping rasters.")
@@ -540,7 +538,7 @@ def _build_mosaic():
     proc_time = _now()
     CANVASES = {
         # mode -> (bounds, variant dir suffix canvas)
-        "basin": bounds_gl, "landonly": bounds_na, "global": gbounds,
+        "basin": bounds_gl, "global": gbounds,
     }
     rendered = {}
     for mode in COVERAGE_DISPLAY:
@@ -596,8 +594,8 @@ def _build_mosaic():
                     for m in COVERAGE_DISPLAY}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
-    VARIANT_BOUNDS = {"basin": bounds_gl, "landonly": bounds_na,
-                      "global": gbounds, "extended200": gbounds}
+    VARIANT_BOUNDS = {"basin": bounds_gl, "global": gbounds,
+                      "extended200": gbounds}
 
     # Shared white-cloud legend, drawn once and copied to every variant so
     # no stale percentage legend can survive from a previous rendering.
@@ -615,19 +613,6 @@ def _build_mosaic():
     for mode in COVERAGE_DISPLAY:
         res = rendered[mode]
         rgba_m, n_px = _render_white(res)
-        if mode == "landonly":
-            # Continental Coverage contract (same as the sibling wind /
-            # air-temperature landonly variants): cloud over LAND only,
-            # seas transparent (worldwide cloud is the Global variant's
-            # job -- a duplicated worldwide raster confused the three
-            # coverages). Interpolated clip: smooth coasts, no 0.1-deg
-            # blocks.
-            lm = sat_ir.land_clip_mask(rgba_m.shape[:2],
-                                       CANVASES["landonly"])
-            rgba_m[:, :, 3] = np.round(
-                rgba_m[:, :, 3].astype(np.float32) * lm).astype(np.uint8)
-            from geospatial_utils import bleed_rgb_into_transparent
-            rgba_m = bleed_rgb_into_transparent(rgba_m)
         # Validity-driven transparency only: every valid pixel paints
         # (oceans included); no land/ocean masks on a cloud layer.
         vprod, vtitle = variant_dirs[mode], variant_titles[mode]
@@ -788,8 +773,8 @@ def _refresh_kml_mosaic():
     from na_bounds import load_global_bounds as _glb
     from geospatial_utils import load_bounds as _bnd
     gbounds = _glb()
-    VARIANT_BOUNDS = {"basin": _bnd(), "landonly": load_na_bounds(),
-                      "global": gbounds, "extended200": gbounds}
+    VARIANT_BOUNDS = {"basin": _bnd(), "global": gbounds,
+                      "extended200": gbounds}
     variant_dirs = {m: f"{PRODUCT}_{COVERAGE_DIR_SUFFIX[m]}"
                     for m in COVERAGE_DISPLAY}
     token = meta.get("source_version") or source_token(

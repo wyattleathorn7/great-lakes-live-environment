@@ -2,8 +2,8 @@
 """Verify the complete deployable site tree before it is published.
 
 Unlike ``validate_outputs.py`` (which checks the root product contract), this
-gate walks *every* file under ``site/`` -- including the ``_basin``,
-``_continental`` and ``_global`` coverage variants -- and verifies:
+gate walks *every* file under ``site/`` -- including the ``_basin``
+and ``_global`` coverage variants -- and verifies:
 
 * no symlinks are present (the project has never needed them, and the Pages
   artifact would contain the link, not the bytes we validated);
