@@ -72,20 +72,27 @@ def _kml_token_problems(product, root, files, kml):
     committing a KML that points Google Earth at older image URLs.
     """
     problems = []
-    for base in ("site/kml", "site/kml/live"):
-        rel = f"{base}/{kml}"
-        if rel not in files:
-            continue
+    rel = f"site/kml/live/{kml}"
+    if rel in files:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
-        tokens = set(re.findall(r"[?&]v=([^&<\"]+)", text))
+        tokens = set()
+        for block in re.findall(r"<GroundOverlay>(.*?)</GroundOverlay>",
+                                text, re.S):
+            href = re.search(r"<href>(.*?)</href>", block, re.S)
+            if href:
+                tokens.update(re.findall(r"[?&]v=([^&<\"]+)", href.group(1)))
         if not tokens:
-            problems.append(f"{rel}: no ?v= cache token")
-            continue
+            problems.append(f"{rel}: no GroundOverlay ?v= cache token")
+            return problems
         for suffix in COVERAGE:
             meta_rel = f"site/{product}{suffix}/metadata.json"
             if meta_rel not in files:
                 continue
-            meta = json.loads((root / meta_rel).read_text(encoding="utf-8"))
+            try:
+                meta = json.loads((root / meta_rel).read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                problems.append(f"{meta_rel}: unreadable metadata ({exc})")
+                continue
             token = meta.get("source_version")
             if not token:
                 problems.append(f"{meta_rel}: no source_version")

@@ -58,6 +58,13 @@ META = {
 VALID_KML = (b'<?xml version="1.0" encoding="utf-8"?>'
              b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
              b'<name>Example</name></Document></kml>')
+# Persist-lane fixture: the live KML must carry the same token as the
+# coverage metadata (META["source_version"]).
+TOKENIZED_KML = (b'<?xml version="1.0" encoding="utf-8"?>'
+                 b'<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+                 b'<name>Example</name><GroundOverlay><name>Global Coverage</name>'
+                 b'<Icon><href>https://example.invalid/precipitation_na/current.png?v=v1</href></Icon>'
+                 b'</GroundOverlay></Document></kml>')
 
 
 def make_png(color=(20, 120, 200, 180), size=(8, 8)):
@@ -3678,7 +3685,8 @@ class FastOutputPersistenceTests(unittest.TestCase):
             if suffix != "_global":  # matches the real artifact: no global legend
                 files[f"site/{product}{suffix}/legend.png"] = make_png()
         for base in ("site/kml", "site/kml/live", "kml"):
-            files[f"{base}/{self.KML}"] = VALID_KML
+            files[f"{base}/{self.KML}"] = (
+                TOKENIZED_KML if base == "site/kml/live" else VALID_KML)
         files[f"output/state/{product}.json"] = b'{"ok": 1}'
         if omit:
             files.pop(omit)
