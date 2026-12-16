@@ -46,13 +46,13 @@
    "version_epoch": 1797462060
   },
   "aurora_global": {
-   "current_png_sha256": "82e46675151bf2671ab646835eba731fcfe68b2e1bb77d54d9241e6c650ddcd0",
-   "legend_png_sha256": "68c3e3b9a3b57b2d41c0b8c1c80469d156a251304e9b3d469b98352abaaee536",
-   "metadata_sha256": "ae681095d8e36b010e38096f4c77aca66a7e3eb321861e8c67f8bf81996472ff",
-   "processing_epoch": 1797459000,
-   "processing_time_utc": "2026-12-16 05:10 PM EST",
-   "source_version": "ovation-global-2026-12-16T22-02-00Z-fcst-2026-12-16T23-10-00Z-r13-aurglobal-tx6",
-   "version_epoch": 1797458520
+   "current_png_sha256": "42b874a3554f3cce5935ee5bedd68f5a302169d02a0b398a5f3e9724c77aa9f5",
+   "legend_png_sha256": "780c9d92de75767a8b4f8cc166f63709e4b573436372f5f93d2d567e798d1204",
+   "metadata_sha256": "8eacda50531978e2fefc72da79f2e85c086eca6712dbdadb5f68e182c44928a9",
+   "processing_epoch": 1797462600,
+   "processing_time_utc": "2026-12-16 06:10 PM EST",
+   "source_version": "ovation-global-2026-12-16T23-02-00Z-fcst-2026-12-17T00-09-00Z-r13-aurglobal-tx6",
+   "version_epoch": 1797462120
   },
   "bacteria": {
    "current_png_sha256": "d6645a668980d8888881fd5fcb511e597c77f49dc3b5e594df31cc5df3decd37",
@@ -361,12 +361,12 @@
    "version_epoch": 1797455400
   },
   "snow_coverage": {
-   "current_png_sha256": "ff43a45e9101328118f269bea75da5bcca39e7fb0037545ef0c11e9815616433",
-   "legend_png_sha256": "51e8e4bd5f8f256585643cd79160d16362770c3544ab5c03f63bd6b14d3226c8",
-   "metadata_sha256": "669098c31d60140bf5c3a86a8b5b8c6414ac98d8b5c31314af6925547d9c5b6c",
-   "processing_epoch": 1797459000,
-   "processing_time_utc": "2026-12-16 05:10 PM EST",
-   "source_version": "hrrr-hrrr.20261216-t21z-r13",
+   "current_png_sha256": "37be8361ef648267e3870e2fd0251b3d2911a6ea8a94292f00a04f5721e88593",
+   "legend_png_sha256": "11df1a3afce9dc579328bb84819310a972c15cb804cbce62f8ed3ed1f1ff79b9",
+   "metadata_sha256": "34a80f29be97ab8863d56e1a6f83f8ddfe5fd1a4ca5798248cc6beb1aeeac89a",
+   "processing_epoch": 1797462600,
+   "processing_time_utc": "2026-12-16 06:10 PM EST",
+   "source_version": "hrrr-hrrr.20261216-t22z-r13",
    "version_epoch": null
   },
   "solar_radiation": {
@@ -469,13 +469,13 @@
    "version_epoch": 1797447600
   },
   "wave_height": {
-   "current_png_sha256": "3f25fd7fb483b512ec9702bfd2a0915123c213437d87c8259aa44409ae34c5ac",
-   "legend_png_sha256": "99bafcc566de25d5671e893725cb53b09cb728c5d1df1e0a3408f82135fe8568",
-   "metadata_sha256": "42bd8b366d779a42fa0641c8d6b3d5756b9751f0597738f196c3235b24b81588",
-   "processing_epoch": 1797459000,
-   "processing_time_utc": "2026-12-16 05:10 PM EST",
-   "source_version": "glwu-20261216-2200Z-r13",
-   "version_epoch": 1797458400
+   "current_png_sha256": "1dae33d5684dfb0aae29e2541f3bdd96991c5681eda4c4fe40c9c4e75130ec1e",
+   "legend_png_sha256": "05c75849bd6cd6b38d54b9be1562e04f3d689f9b5fd54b328c5e0f8e3e69a3e1",
+   "metadata_sha256": "0f35ec77d446969864810f9d8ba7ed5d7640e00f19e7817905508e3aeeba5a8c",
+   "processing_epoch": 1797462600,
+   "processing_time_utc": "2026-12-16 06:10 PM EST",
+   "source_version": "glwu-20261216-2300Z-r13",
+   "version_epoch": 1797462000
   },
   "wind_na": {
    "current_png_sha256": "9c6e989a87be6e344a91dab7d145acc9fee5cfa6cb7d9b6ea4522508a1f4cf77",
@@ -515,5 +515,5 @@
   }
  },
  "schema": 1,
- "updated_utc": "2026-12-16T23:06:39Z"
+ "updated_utc": "2026-12-16T23:11:47Z"
 }
