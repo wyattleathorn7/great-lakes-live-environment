@@ -59,8 +59,12 @@ def _resize_field(field, size):
     return out
 
 
-def _box_downsample_rgba(layer, size):
-    """Area-downsample an RGBA layer, alpha-weighted (premultiplied)."""
+def _box_downsample_rgba(layer, size, gamma=1.0):
+    """Area-downsample an RGBA layer, alpha-weighted (premultiplied).
+
+    gamma < 1 lifts the low alphas that area-averaging leaves behind, so a
+    mark keeps the reference's visible core at the corrected size instead
+    of collapsing into a near-transparent smudge."""
     a = layer[:, :, 3].astype(np.float32) / 255.0
     pre = []
     for i in range(3):
@@ -68,6 +72,7 @@ def _box_downsample_rgba(layer, size):
         pre.append(np.array(Image.fromarray(chan, "F").resize(
             size, Image.BOX)))
     ra = np.array(Image.fromarray(a, "F").resize(size, Image.BOX))
+    ra = np.clip(ra, 0.0, 1.0) ** gamma
     rgb = np.stack([np.divide(p, ra, out=np.zeros_like(p), where=ra > 0)
                     for p in pre], axis=2)
     return np.dstack([np.clip(rgb, 0, 255),
@@ -685,7 +690,7 @@ def _build(bounds, W, H):
             changed = np.any(painted != ref_base, axis=2)
             layer = painted.copy()
             layer[~changed] = 0
-            small = _box_downsample_rgba(layer, (c1 - c0, r1 - r0))
+            small = _box_downsample_rgba(layer, (c1 - c0, r1 - r0), gamma=0.5)
             rgba_m[r0:r1, c0:c1] = np.array(Image.alpha_composite(
                 Image.fromarray(rgba_m[r0:r1, c0:c1]),
                 Image.fromarray(small)))
@@ -700,7 +705,7 @@ def _build(bounds, W, H):
                 _ref_layer = draw_value_labels(
                     np.zeros((REFERENCE_H, REFERENCE_W, 4), np.uint8),
                     _ref_labs)
-                _small = _box_downsample_rgba(_ref_layer, (c1 - c0, r1 - r0))
+                _small = _box_downsample_rgba(_ref_layer, (c1 - c0, r1 - r0), gamma=0.5)
                 rgba_m[r0:r1, c0:c1] = np.array(Image.alpha_composite(
                     Image.fromarray(rgba_m[r0:r1, c0:c1]),
                     Image.fromarray(_small)))
