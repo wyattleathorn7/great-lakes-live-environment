@@ -41,83 +41,9 @@ from value_labels import (density_cap, draw_value_labels, place_value_labels)
 
 def _kt_text(v):
     """Wind label with its unit, matching the snow label typography."""
+    if not np.isfinite(v):
+        return None
     return f"{round(v)} kt"
-
-
-REFERENCE_W, REFERENCE_H = 1800, 1175  # LIVE WAVE combined canvas
-
-
-def _resize_field(field, size):
-    """Bilinear resample of a NaN-aware 2D field to (width, height)."""
-    m = np.isfinite(field)
-    v = np.where(m, field, 0.0).astype(np.float32)
-    vi = np.array(Image.fromarray(v, "F").resize(size, Image.BILINEAR))
-    mi = np.array(Image.fromarray(m.astype(np.float32), "F").resize(
-        size, Image.BILINEAR))
-    out = vi / np.maximum(mi, 1e-6)
-    out[mi < 0.5] = np.nan
-    return out
-
-
-def _box_downsample_rgba(layer, size, gamma=1.0):
-    """Area-downsample an RGBA layer, alpha-weighted (premultiplied).
-
-    gamma < 1 lifts the low alphas that area-averaging leaves behind, so a
-    mark keeps the reference's visible core at the corrected size instead
-    of collapsing into a near-transparent smudge."""
-    a = layer[:, :, 3].astype(np.float32) / 255.0
-    pre = []
-    for i in range(3):
-        chan = layer[:, :, i].astype(np.float32) * a
-        pre.append(np.array(Image.fromarray(chan, "F").resize(
-            size, Image.BOX)))
-    ra = np.array(Image.fromarray(a, "F").resize(size, Image.BOX))
-    ra = np.clip(ra, 0.0, 1.0) ** gamma
-    rgb = np.stack([np.divide(p, ra, out=np.zeros_like(p), where=ra > 0)
-                    for p in pre], axis=2)
-    return np.dstack([np.clip(rgb, 0, 255),
-                      np.clip(ra * 255.0, 0, 255)]).astype(np.uint8)
-
-
-def paint_reference_arrows(rgba, field_deg, step=16):
-    """VERBATIM copy of build_wave_combined.paint_arrows (itself the
-    verbatim copy of build_wave_direction.paint_arrows): toward-travel
-    arrows from filed compass degrees (FROM + 180), white shaft with dark
-    outline. Same L, widths, head geometry and lattice spacing."""
-    from PIL import ImageDraw
-    H, W = field_deg.shape
-    img = Image.fromarray(rgba, mode="RGBA")
-    d = ImageDraw.Draw(img)
-    n = 0
-    positions = []
-    for r in range(step // 2, H, step):
-        for c in range(step // 2, W, step):
-            if not np.isfinite(field_deg[r, c]):
-                continue
-            if rgba[r, c, 3] == 0:
-                continue
-            toward = (float(field_deg[r, c]) + 180.0) % 360.0
-            rad = math.radians(toward)
-            dx, dy = math.sin(rad), -math.cos(rad)  # east+, north-up
-            L = 10.0
-            x0, y0 = c - dx * L / 2, r - dy * L / 2
-            x1, y1 = c + dx * L / 2, r + dy * L / 2
-            if not (8 <= x0 < W - 8 and 8 <= y0 < H - 8
-                    and 8 <= x1 < W - 8 and 8 <= y1 < H - 8):
-                continue
-            ang = math.atan2(dy, dx)
-            for ext, w, col in ((2, 3, (20, 20, 20, 235)),
-                                (0, 1, (255, 255, 255, 240))):
-                d.line([(x0, y0), (x1, y1)], fill=col, width=2 + ext)
-                for s in (1, -1):
-                    ha = ang + s * (math.pi - 0.5)
-                    d.line([(x1, y1),
-                            (x1 + math.cos(ha) * 5, y1 + math.sin(ha) * 5)],
-                           fill=col, width=2 + ext)
-            n += 1
-            positions.append((r, c))
-    del d
-    return np.array(img), n, positions
 
 
 PRODUCT = "wind_na"
@@ -507,14 +433,18 @@ def _build(bounds, W, H):
     stage_prod = os.path.join(stage, "site", PRODUCT)
     os.makedirs(stage_prod, exist_ok=True)
     # Global canvas (former extended200 variant's replacement): worldwide
-    # 3600x1800, 0.10 deg/px — same grid as aurora_global. Basin + NA
-    # variants stay on the NA canvas untouched.
+    # 3600x1800, 0.10 deg/px — same grid as aurora_global. The basin
+    # variant uses the Great Lakes reference canvas instead.
     from na_bounds import load_global_bounds
     gbounds = load_global_bounds()
     GW, GH = gbounds["canvas_width"], gbounds["canvas_height"]
+    from geospatial_utils import load_bounds as _load_gl_bounds
+    glbounds = _load_gl_bounds()
+    GLW, GLH = glbounds["canvas_width"], glbounds["canvas_height"]
     prov = {}
     ulayers, vlayers = [], []  # (grid, joint-valid) in precedence order
     gulayers, gvlayers = [], []  # same precedence on the global canvas
+    llayers, mlayers = [], []  # same precedence on the Great Lakes canvas
     raw_sources = []  # (label, u, v, la, lo, smooth_coarse) for global re-bin
 
     def _bin_uv(label, u, v, la, lo, target_bounds, smooth_coarse):
@@ -538,8 +468,12 @@ def _build(bounds, W, H):
         ggu, ggv, gjoint = _bin_uv(label, u, v, la, lo, gbounds, smooth_coarse)
         gulayers.append((ggu, gjoint))
         gvlayers.append((ggv, gjoint))
+        lu, lv, ljoint = _bin_uv(label, u, v, la, lo, glbounds, smooth_coarse)
+        llayers.append((lu, ljoint))
+        mlayers.append((lv, ljoint))
         raw_sources.append((label, u, v, la, lo, smooth_coarse))
-        prov[label] = f"n={int(joint.sum())}/g={int(gjoint.sum())}"
+        prov[label] = (f"n={int(joint.sum())}/g={int(gjoint.sum())}"
+                       f"/b={int(ljoint.sum())}")
 
     # Precedence order: GLWU > HRRR > RRFS.
     try:
@@ -585,7 +519,11 @@ def _build(bounds, W, H):
         ggu, ggv, gjoint = _gdps_uv(gbounds, RAW_DIR)
         gulayers.append((ggu, gjoint))
         gvlayers.append((ggv, gjoint))
-        prov["gdps"] = f"GDPS_15km_Wind_10m n={int(joint.sum())}/g={int(gjoint.sum())}"
+        lgu, lgv, lgjoint = _gdps_uv(glbounds, RAW_DIR)
+        llayers.append((lgu, lgjoint))
+        mlayers.append((lgv, lgjoint))
+        prov["gdps"] = (f"GDPS_15km_Wind_10m n={int(joint.sum())}"
+                        f"/g={int(gjoint.sum())}/b={int(lgjoint.sum())}")
     except Exception as e:
         prov["gdps"] = f"unavailable: {type(e).__name__}: {e}"
     if not ulayers:
@@ -599,6 +537,8 @@ def _build(bounds, W, H):
     # otherwise print); GLWU/HRRR render raw like the original.
     U, _ = feather_merge(ulayers, feather_px=12)
     V, _ = feather_merge(vlayers, feather_px=12)
+    LU, _ = feather_merge(llayers, feather_px=12)
+    LV, _ = feather_merge(mlayers, feather_px=12)
     from na_common import blend_antimeridian
     UG, _ = feather_merge(gulayers, feather_px=12)
     VG, _ = feather_merge(gvlayers, feather_px=12)
@@ -615,11 +555,11 @@ def _build(bounds, W, H):
                     for m in COVERAGE_DISPLAY}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
-    # Per-variant canvas: basin stays on the NA canvas; landonly is now
-    # Continental Coverage on the worldwide canvas; global renders
-    # worldwide (no mask, no lake cut beyond NA lakes).
-    VARIANT_BOUNDS = {"basin": bounds, "landonly": gbounds, "global": gbounds,
-                      "extended200": gbounds}
+    # Per-variant canvas: basin uses the Great Lakes reference canvas;
+    # landonly is Continental Coverage on the worldwide canvas; global
+    # renders worldwide (no mask, no lake cut beyond NA lakes).
+    VARIANT_BOUNDS = {"basin": glbounds, "landonly": gbounds,
+                      "global": gbounds, "extended200": gbounds}
     variant_titles = {m: gradient_title(CONFIG_NA["title"], m)
                       for m in COVERAGE_DISPLAY}
 
@@ -638,97 +578,70 @@ def _build(bounds, W, H):
     from na_common import apply_coverage_mask
 
     def _render_variant(mode):
-        """Gate the merged field to one coverage, paint the original
-        finish (exact Beaufort colors, dual opacity, streamlets, kt
-        labels). Returns (rgba, kt_gated, stats)."""
+        """One coverage: basin on the Great Lakes reference canvas, the
+        other two on the worldwide canvas."""
+        if mode == "basin":
+            Ug, Vg = LU, LV
+            spd_m = np.hypot(Ug, Vg)
+            kt_m = spd_m * MS_TO_KT
+            m_m = np.isfinite(kt_m)
+            forces_m = np.array([force_from_kt(x) for x in kt_m[m_m]])
+            pal_m = np.array([force_rgb(f) for f in forces_m], dtype=np.uint8)
+            rgba_m = np.zeros((GLH, GLW, 4), dtype=np.uint8)
+            rgba_m[m_m, :3] = pal_m  # one Beaufort color, land and water
+            rgba_m[m_m, 3] = WIND_ALPHA
+
+            # LIVE WAVE's own drawing code, imported unchanged and run in
+            # the same order on this product's final canvas.
+            from build_wave_combined import (paint_arrows,
+                                             paint_wave_streamlets,
+                                             wave_travel_uv)
+            # Wave reads filed FROM degrees; wind U/V is TOWARD motion.
+            d_from = np.where(
+                m_m, (np.degrees(np.arctan2(-Ug, -Vg)) + 360.0) % 360.0,
+                np.nan)
+            # Wave's period field becomes wind speed. Both streamlines
+            # and value labels use the full basin canvas (land and water).
+            p_all = np.where(np.isfinite(kt_m), kt_m, np.nan)
+
+            direction_style = "stream"  # same branch as the published wave
+            n_lines = n_heads = 0
+            if direction_style == "stream":
+                # Circular-safe smoothing, same logic as the wave branch.
+                _rad = np.radians(d_from)
+                _okd = np.isfinite(d_from)
+                _sinf = smooth_field(fill_pinholes(
+                    np.where(_okd, np.sin(_rad), np.nan), radius=3),
+                    size=5, passes=2)
+                _cosf = smooth_field(fill_pinholes(
+                    np.where(_okd, np.cos(_rad), np.nan), radius=3),
+                    size=5, passes=2)
+                _dsm = np.degrees(np.arctan2(_sinf, _cosf)) % 360.0
+                _dsm[~np.isfinite(_sinf) | ~np.isfinite(_cosf)] = np.nan
+                _dw_s = np.where(np.isfinite(_dsm), _dsm, np.nan)
+                uu, vv = wave_travel_uv(_dw_s, p_all)
+                rgba_m, n_lines, n_heads = paint_wave_streamlets(
+                    rgba_m, uu, vv, p_all)
+                n_arrows = n_heads
+            else:
+                rgba_m, n_arrows, _arrow_pos = paint_arrows(
+                    rgba_m, d_from, step=16)
+
+            # Same placement call and settings as LIVE AIR TEMPERATURE,
+            # fed the full-canvas wind speed field.
+            _labs = place_value_labels(
+                p_all, _kt_text, max_labels=132, spacing_px=60,
+                min_region_px=1200, support_tol=1.0)
+            if _labs:
+                rgba_m = draw_value_labels(rgba_m, _labs)
+            n_lab, n_extra = len(_labs), 0
+            return rgba_m, kt_m, {"valid_pixels": int(m_m.sum()),
+                                  "streamlets": n_lines, "heads": n_heads,
+                                  "arrows_drawn": n_arrows,
+                                  "labels": n_lab, "extra_labels": n_extra}
         if mode == "global":
             return _render_global()
-        if mode == "landonly":
-            return _render_continental()
-        Ug = gate_field_to_coverage(U, mode)
-        Vg = gate_field_to_coverage(V, mode)
-        spd_m = np.hypot(Ug, Vg)
-        kt_m = spd_m * MS_TO_KT
-        m_m = np.isfinite(kt_m)
-        forces_m = np.array([force_from_kt(x) for x in kt_m[m_m]])
-        pal_m = np.array([force_rgb(f) for f in forces_m], dtype=np.uint8)
-        rgba_m = np.zeros((H, W, 4), dtype=np.uint8)
-        rgba_m[m_m, :3] = pal_m  # one Beaufort color, land and water
-        rgba_m[m_m, 3] = WIND_ALPHA
-        if mode == "basin":
-            # Draw the wave product's arrow glyphs on the wave product's own
-            # 1800x1175 canvas, then move that finished layer into the basin
-            # window. Same glyph geometry as LIVE WAVE; the lattice is
-            # thinned on water so the drawn-arrow density also matches the
-            # reference (wave direction data is sparse; wind is valid
-            # everywhere, which otherwise paints a solid carpet).
-            from geospatial_utils import (load_bounds as _glb,
-                                          load_watermask as _lwm)
-            glb = _glb()
-            c0 = int((glb["lon_min"] - bounds["lon_min"])
-                     / (bounds["lon_max"] - bounds["lon_min"]) * W)
-            c1 = int((glb["lon_max"] - bounds["lon_min"])
-                     / (bounds["lon_max"] - bounds["lon_min"]) * W)
-            r0 = int((bounds["lat_max"] - glb["lat_max"])
-                     / (bounds["lat_max"] - bounds["lat_min"]) * H)
-            r1 = int((bounds["lat_max"] - glb["lat_min"])
-                     / (bounds["lat_max"] - bounds["lat_min"]) * H)
-            uref = _resize_field(Ug[r0:r1, c0:c1], (REFERENCE_W, REFERENCE_H))
-            vref = _resize_field(Vg[r0:r1, c0:c1], (REFERENCE_W, REFERENCE_H))
-            mref = (np.isfinite(uref) & np.isfinite(vref)
-                    & (np.hypot(uref, vref) >= 0.5))
-            from_deg = np.where(
-                mref, (np.degrees(np.arctan2(-uref, -vref)) + 360.0) % 360.0,
-                np.nan)
-            _rr, _cc = np.mgrid[0:REFERENCE_H, 0:REFERENCE_W]
-            _keep = (((_rr // 16) + (_cc // 16)) % 7) == 0
-            from_deg[~((_lwm() > 0.5) & _keep)] = np.nan
-            ref_base = np.zeros((REFERENCE_H, REFERENCE_W, 4), np.uint8)
-            ref_base[mref, 3] = 255
-            painted, n_arrows, _pos = paint_reference_arrows(
-                ref_base, from_deg, step=16)
-            changed = np.any(painted != ref_base, axis=2)
-            layer = painted.copy()
-            layer[~changed] = 0
-            small = _box_downsample_rgba(layer, (c1 - c0, r1 - r0), gamma=0.5)
-            rgba_m[r0:r1, c0:c1] = np.array(Image.alpha_composite(
-                Image.fromarray(rgba_m[r0:r1, c0:c1]),
-                Image.fromarray(small)))
-            # Values use the same reference-scale rendering as the
-            # completed value-bearing gradients.
-            ref_kt = _resize_field(kt_m[r0:r1, c0:c1],
-                                   (REFERENCE_W, REFERENCE_H))
-            _ref_labs = place_value_labels(
-                ref_kt, _kt_text, max_labels=132, spacing_px=60,
-                min_region_px=1200, support_tol=2.0)
-            if _ref_labs:
-                _ref_layer = draw_value_labels(
-                    np.zeros((REFERENCE_H, REFERENCE_W, 4), np.uint8),
-                    _ref_labs)
-                _small = _box_downsample_rgba(_ref_layer, (c1 - c0, r1 - r0), gamma=0.5)
-                rgba_m[r0:r1, c0:c1] = np.array(Image.alpha_composite(
-                    Image.fromarray(rgba_m[r0:r1, c0:c1]),
-                    Image.fromarray(_small)))
-            rgba_m = apply_coverage_mask(rgba_m, mode)
-            return rgba_m, kt_m, {"valid_pixels": int(m_m.sum()),
-                                  "streamlets": 0, "heads": 0,
-                                  "arrows_drawn": n_arrows,
-                                  "labels": len(_ref_labs),
-                                  "extra_labels": 0}
-        rgba_m, n_stream, n_heads = paint_wind_streamlets(
-            rgba_m, np.where(m_m, Ug, np.nan), np.where(m_m, Vg, np.nan),
-            np.where(m_m, kt_m, np.nan),
-            seed_step=12, ds=3.0, max_steps=14, min_speed=0.5)
-        _labs = place_value_labels(
-            np.where(m_m, kt_m, np.nan), _kt_text,
-            max_labels=density_cap(W, H), support_tol=2.0)
-        if _labs:
-            rgba_m = draw_value_labels(rgba_m, _labs)
-        rgba_m = apply_coverage_mask(rgba_m, mode)
-        return rgba_m, kt_m, {"valid_pixels": int(m_m.sum()),
-                              "streamlets": n_stream, "heads": n_heads,
-                              "arrows_drawn": 0,
-                              "labels": len(_labs), "extra_labels": 0}
+        return _render_continental()
 
     def _render_global():
         """Worldwide variant on the 3600x1800 global canvas: same
