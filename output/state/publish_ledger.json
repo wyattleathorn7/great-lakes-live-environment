@@ -46,13 +46,13 @@
    "version_epoch": 1797490860
   },
   "aurora_global": {
-   "current_png_sha256": "acdd3063f2f81cbe37ee3df10223a0c8fb99bede3c1d1f7e281c808a7ab8714d",
-   "legend_png_sha256": "fa36374205b99541d8c5416d408d4a50e073f2246cad2cd7d8f84a4e8901c26c",
-   "metadata_sha256": "97ce0671d5aadea619b78e2abf2d502a3f241ad8a5c645649f5eecb32162c394",
-   "processing_epoch": 1797487860,
-   "processing_time_utc": "2026-12-17 01:11 AM EST",
-   "source_version": "ovation-global-2026-12-17T06-01-00Z-fcst-2026-12-17T07-13-00Z-r13-aurglobal-tx6",
-   "version_epoch": 1797487260
+   "current_png_sha256": "7b882443b773361ce18a46c479ac42859d0d73600c68ff29ecb67cd51a112665",
+   "legend_png_sha256": "2677970de80d27667d8b63f151a012ccccdeb5ba8b287e5b2345c45d5b71cf16",
+   "metadata_sha256": "078ab90481f16b925f5071e95c3cb682103f8dfd6e52b4e29bc66f32295ede37",
+   "processing_epoch": 1797491400,
+   "processing_time_utc": "2026-12-17 02:10 AM EST",
+   "source_version": "ovation-global-2026-12-17T07-01-00Z-fcst-2026-12-17T08-13-00Z-r13-aurglobal-tx6",
+   "version_epoch": 1797490860
   },
   "bacteria": {
    "current_png_sha256": "d6645a668980d8888881fd5fcb511e597c77f49dc3b5e594df31cc5df3decd37",
@@ -361,12 +361,12 @@
    "version_epoch": 1797455400
   },
   "snow_coverage": {
-   "current_png_sha256": "fc5f43ad0a86e6d36d28b8c04022bc6da201b6fcd63d1c45bbae142cec74d4be",
-   "legend_png_sha256": "9d45c0a0c5488ccd2603dcf0308cb37d94139eb3d7d0c19487656df0fb631c9f",
-   "metadata_sha256": "1d015d9a6b67cd7fea6156d88b6f313826bb7ed2988260c37e7a9b0744c3c3e2",
-   "processing_epoch": 1797487860,
-   "processing_time_utc": "2026-12-17 01:11 AM EST",
-   "source_version": "hrrr-hrrr.20261217-t05z-r13",
+   "current_png_sha256": "2ebb0a6bd7d266bc27ad1c4b02ac9f2ae67691b33314c43520be9d018bfb5712",
+   "legend_png_sha256": "9825b7101eb826b990d619fa5849ce5817144eed6308cb5cfa7909f99d193bb3",
+   "metadata_sha256": "09311527ca07fe01d1cc018a12ce1b13c1efdd5c70e235d748c50a9b9c23d266",
+   "processing_epoch": 1797491400,
+   "processing_time_utc": "2026-12-17 02:10 AM EST",
+   "source_version": "hrrr-hrrr.20261217-t06z-r13",
    "version_epoch": null
   },
   "solar_radiation": {
@@ -515,5 +515,5 @@
   }
  },
  "schema": 1,
- "updated_utc": "2026-12-17T07:05:20Z"
+ "updated_utc": "2026-12-17T07:12:27Z"
 }
