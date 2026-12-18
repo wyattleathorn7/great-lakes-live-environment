@@ -25,6 +25,18 @@ from pathlib import Path
 
 MIN_RASTER_SIZE = (1800, 1175)
 PRODUCT_ASSETS = ("current.png", "legend.png", "metadata.json")
+# Optional assets a product directory may carry on top of PRODUCT_ASSETS.
+# ``provenance.png`` is written by the multi-satellite cloud mosaic as a
+# per-pixel diagnostic: never referenced by KML, but a legitimate product
+# asset that must survive persistence (it is validated like any other PNG).
+OPTIONAL_PRODUCT_ASSETS = ("provenance.png",)
+
+# Coverage directory suffixes published for the North American live
+# gradients: the base directory plus the basin and global variants.
+# Continental coverage was retired; its directories are legacy and must not
+# re-enter the publishing contract.  build_kml owns the display set and the
+# regression tests assert these two definitions agree.
+NA_LIVE_COVERAGE_SUFFIXES = ("", "_basin", "_global")
 
 
 def check_contract(site_root, seen, png_sizes, metadata):

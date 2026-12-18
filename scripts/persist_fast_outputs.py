@@ -24,10 +24,19 @@ import publish_ledger
 from remote_content import (InvalidRemoteContent, validate_json_bytes,
                             validate_kml_bytes, validate_metadata_json_bytes,
                             validate_png_bytes)
+from site_asset_contract import (NA_LIVE_COVERAGE_SUFFIXES,
+                                 OPTIONAL_PRODUCT_ASSETS, PRODUCT_ASSETS)
+from version_token import source_token
 
-COVERAGE = ("", "_basin", "_global")
-SITE_FILES = ("current.png", "legend.png", "metadata.json")
+# One asset contract shared with the site integrity gate, so the persistence
+# allowlist cannot drift from what the published site is allowed to carry.
+COVERAGE = NA_LIVE_COVERAGE_SUFFIXES
+SITE_FILES = PRODUCT_ASSETS + OPTIONAL_PRODUCT_ASSETS
 REQUIRED_SITE_FILES = ("current.png", "metadata.json")
+# Exit code 3: at least one artifact was rejected, but every valid artifact
+# was persisted in one atomic commit.  Callers must treat it as a failure
+# while still being able to deploy the returned commit.
+PARTIAL_EXIT = 3
 
 
 class PersistError(RuntimeError):
@@ -93,58 +102,89 @@ def _kml_token_problems(product, root, files, kml):
             except (OSError, ValueError) as exc:
                 problems.append(f"{meta_rel}: unreadable metadata ({exc})")
                 continue
-            token = meta.get("source_version")
-            if not token:
+            raw_token = meta.get("source_version")
+            if not raw_token:
                 problems.append(f"{meta_rel}: no source_version")
-            elif token not in tokens:
-                problems.append(
-                    f"{meta_rel}: metadata token {token!r} is not in {rel} "
-                    f"tokens {sorted(tokens)!r}")
+            else:
+                # The KML carries the sanitized token form; compare like
+                # with like instead of the raw metadata string.
+                token = source_token(raw_token)
+                if token not in tokens:
+                    problems.append(
+                        f"{meta_rel}: metadata token {token!r} is not in "
+                        f"{rel} tokens {sorted(tokens)!r}")
     return problems
 
 
-def plan(artifact_roots):
-    """Return {relative path: source Path} for all validated artifacts."""
+def plan_artifact(product, root):
+    """Validate one artifact root; return {relative path: source Path}."""
+    root = Path(root)
+    if not root.is_dir():
+        raise PersistError(f"{product}: artifact directory missing: {root}")
+    files = []
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise PersistError(f"{product}: symlink in artifact: {path}")
+        if path.is_file():
+            files.append(path.relative_to(root).as_posix())
+    allowed, kml = expected_paths(product, files)
+    unexpected = sorted(set(files) - allowed)
+    if unexpected:
+        raise PersistError(f"{product}: unexpected artifact paths: {unexpected}")
+    missing = []
+    for suffix in COVERAGE:
+        for name in REQUIRED_SITE_FILES:
+            rel = f"site/{product}{suffix}/{name}"
+            if rel not in files:
+                missing.append(rel)
+    if f"site/kml/{kml}" not in files or f"site/kml/live/{kml}" not in files:
+        missing.append(f"site/kml[/live]/{kml}")
+    if missing:
+        raise PersistError(f"{product}: missing required outputs: {missing}")
+    token_problems = _kml_token_problems(product, root, files, kml)
+    if token_problems:
+        raise PersistError(
+            f"{product}: KML/metadata token mismatch: {token_problems}")
+    product_plan = {}
+    for rel in files:
+        try:
+            _validate_file(rel, root / rel)
+        except InvalidRemoteContent as exc:
+            raise PersistError(f"{product}: invalid artifact content: {exc}") from exc
+        product_plan[rel] = root / rel
+    print(f"{product}: {len(files)} validated files (kml {kml})")
+    return product_plan
+
+
+def plan_isolated(artifact_roots):
+    """Return ({relative path: source Path}, {product: rejection reason}).
+
+    Artifacts are validated independently, so one product's contract
+    violation cannot discard another product's valid outputs.  The caller
+    decides whether a partial result may be persisted (see ``main``).
+    """
     planned = {}
+    rejected = {}
     for product, root in sorted(artifact_roots.items()):
-        root = Path(root)
-        if not root.is_dir():
-            raise PersistError(f"{product}: artifact directory missing: {root}")
-        files = []
-        for path in root.rglob("*"):
-            if path.is_symlink():
-                raise PersistError(f"{product}: symlink in artifact: {path}")
-            if path.is_file():
-                files.append(path.relative_to(root).as_posix())
-        allowed, kml = expected_paths(product, files)
-        unexpected = sorted(set(files) - allowed)
-        if unexpected:
-            raise PersistError(f"{product}: unexpected artifact paths: {unexpected}")
-        missing = []
-        for suffix in COVERAGE:
-            for name in REQUIRED_SITE_FILES:
-                rel = f"site/{product}{suffix}/{name}"
-                if rel not in files:
-                    missing.append(rel)
-        if f"site/kml/{kml}" not in files or f"site/kml/live/{kml}" not in files:
-            missing.append(f"site/kml[/live]/{kml}")
-        if missing:
-            raise PersistError(f"{product}: missing required outputs: {missing}")
-        token_problems = _kml_token_problems(product, root, files, kml)
-        if token_problems:
-            raise PersistError(
-                f"{product}: KML/metadata token mismatch: {token_problems}")
-        for rel in files:
-            try:
-                _validate_file(rel, root / rel)
-            except InvalidRemoteContent as exc:
-                raise PersistError(f"{product}: invalid artifact content: {exc}") from exc
-            if rel in planned and planned[rel] != root / rel:
+        try:
+            product_plan = plan_artifact(product, root)
+        except PersistError as exc:
+            rejected[product] = str(exc)
+            print(f"REJECT {product}: {exc}", file=sys.stderr)
+            continue
+        for rel, source in product_plan.items():
+            if rel in planned and planned[rel] != source:
                 raise PersistError(f"duplicate generated path across artifacts: {rel}")
-            planned[rel] = root / rel
-        print(f"{product}: {len(files)} validated files (kml {kml})")
-    if not planned:
-        raise PersistError("no artifacts to persist")
+            planned[rel] = source
+    return planned, rejected
+
+
+def plan(artifact_roots):
+    """Strict single-shot plan: every artifact must validate or raise."""
+    planned, rejected = plan_isolated(artifact_roots)
+    if rejected:
+        raise PersistError("; ".join(
+            f"{product}: {reason}" for product, reason in sorted(rejected.items())))
     return planned
 
 
@@ -282,16 +322,28 @@ def main(argv=None):
         product, path = pair.split("=", 1)
         roots[product] = path
     try:
-        planned = plan(roots)
+        planned, rejected = plan_isolated(roots)
         if args.check_only:
+            if rejected:
+                print(f"check-only: {len(planned)} files would be persisted; "
+                      f"rejected: {sorted(rejected)}", file=sys.stderr)
+                return PARTIAL_EXIT
             print(f"check-only: {len(planned)} files would be persisted")
             return 0
+        if not planned:
+            raise PersistError(
+                "no artifacts to persist"
+                + (f" (rejected: {sorted(rejected)})" if rejected else ""))
         commit = apply_plan(args.checkout, planned, args.commit_message,
                             args.push, state_path=args.state)
     except (OSError, PersistError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1
     print(f"content_commit={commit}")
+    if rejected:
+        print(f"PARTIAL: rejected {sorted(rejected)}; persisted the remaining "
+              f"artifacts in {commit}", file=sys.stderr)
+        return PARTIAL_EXIT
     return 0
 
 

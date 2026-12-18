@@ -125,7 +125,6 @@ jobs:
           path: |
             site/precipitation_na
             site/precipitation_na_basin
-            site/precipitation_na_continental
             site/precipitation_na_global
             site/kml/North_America_Live_Precipitation.kml
             site/kml/live/North_America_Live_Precipitation.kml
@@ -196,7 +195,6 @@ jobs:
           path: |
             site/cloud_cover_na
             site/cloud_cover_na_basin
-            site/cloud_cover_na_continental
             site/cloud_cover_na_global
             site/kml/North_America_Live_Cloud_Cover.kml
             site/kml/live/North_America_Live_Cloud_Cover.kml
@@ -281,13 +279,23 @@ jobs:
           args=()
           [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
           [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
+          rc=0
           out=$(python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
             --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
-            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}")
+            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}") || rc=$?
           printf '%s\n' "$out"
           commit=$(printf '%s\n' "$out" | sed -n 's/^content_commit=//p' | tail -1)
           [ -n "$commit" ] || { echo "FAIL: persistence produced no commit"; exit 1; }
           echo "content_commit=$commit" >> "$GITHUB_OUTPUT"
+          # Exit 3 = at least one artifact was rejected while every valid
+          # artifact was committed. Keep going so the valid layers deploy,
+          # then fail the run loudly in the final step (never silently).
+          if [ "$rc" -eq 3 ]; then
+            echo "::error::Fast-lane persistence rejected at least one artifact; valid artifacts were committed as $commit."
+            echo "partial=1" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
       - name: Synchronize pages-recovery to persisted main
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -306,6 +314,13 @@ jobs:
             --target-sha "${{ steps.persist.outputs.content_commit }}" \
             --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
             --checkout .
+      - name: Fail when an artifact was rejected
+        # Runs after the valid artifacts were committed and dispatched: the
+        # run stays red so a rejected layer can never be forgotten.
+        if: ${{ steps.persist.outputs.partial == '1' }}
+        run: |
+          echo "::error::One or more fast-lane artifacts failed the persistence contract; see REJECT lines above." >&2
+          exit 1
 
   forward:
     if: ${{ github.ref == 'refs/heads/main' }}
