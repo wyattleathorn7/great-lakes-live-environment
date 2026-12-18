@@ -1513,29 +1513,6 @@
  },
  "history": [
   {
-   "commit": "0abcec4f16cb4e2588456490524c5f6d06935f0f",
-   "manifest_sha256": "67392eafc66802e6898a5ebb79cd6a7bf3df59dbb94ed78fcfc10535f95bc32a",
-   "note": null,
-   "page_url": "https://wyattleathorn7.github.io/great-lakes-live-environment/",
-   "recorded_utc": "2026-12-18T15:08:41Z",
-   "revision": 1280,
-   "run_id": "50322886440",
-   "status": "success",
-   "transport_artifact": {
-    "artifact_id": 17239025436,
-    "digest": "sha256:bbe0f5dfe03a915ea2cfb35ebd78bde61e13376e82c3260a272a18b2afbc3fc5",
-    "name": "github-pages",
-    "payload_manifest_sha256": "67392eafc66802e6898a5ebb79cd6a7bf3df59dbb94ed78fcfc10535f95bc32a",
-    "pending_revision": 1278,
-    "repository_id": "1380139473",
-    "retrieved_utc": "2026-12-18T15:08:33Z",
-    "run_head_sha": "0abcec4f16cb4e2588456490524c5f6d06935f0f",
-    "run_id": "50322886440",
-    "size_in_bytes": 102998477,
-    "source_commit_sha": "0abcec4f16cb4e2588456490524c5f6d06935f0f"
-   }
-  },
-  {
    "commit": "96f7428e29a058c5a961b568afd41dc0152cfaf0",
    "manifest_sha256": "215b82a78daedb2e0b46acbeb16626e6089de1e0b2b7e57622f298b212429dc9",
    "note": null,
@@ -1971,29 +1948,52 @@
     "size_in_bytes": 101834754,
     "source_commit_sha": "4ce60ba45de28b647808df78c080deb6ccf27868"
    }
+  },
+  {
+   "commit": "647b37ff7a41f14be454e77218d6eef43908abbd",
+   "manifest_sha256": "19c1f7c9d2c5ed685381944f3c14a232f2d947f97964c461d7312c465e0bc8a4",
+   "note": "deploy step outcome 'failure' cannot prove the Pages result; operator reconciliation required",
+   "page_url": null,
+   "recorded_utc": "2026-12-18T17:10:07Z",
+   "revision": 1340,
+   "run_id": "50346081955",
+   "status": "ambiguous",
+   "transport_artifact": {
+    "artifact_id": 17248956290,
+    "digest": "sha256:8e1d120802e127ae897465c0d4125b4b7391c6915a20d1df324dee10dc4d79cb",
+    "name": "github-pages",
+    "payload_manifest_sha256": "19c1f7c9d2c5ed685381944f3c14a232f2d947f97964c461d7312c465e0bc8a4",
+    "pending_revision": 1338,
+    "repository_id": "1380139473",
+    "retrieved_utc": "2026-12-18T17:10:04Z",
+    "run_head_sha": "647b37ff7a41f14be454e77218d6eef43908abbd",
+    "run_id": "50346081955",
+    "size_in_bytes": 101836663,
+    "source_commit_sha": "647b37ff7a41f14be454e77218d6eef43908abbd"
+   }
   }
  ],
  "last_deployment": {
-  "commit": "4ce60ba45de28b647808df78c080deb6ccf27868",
-  "manifest_sha256": "e916cd1c52bfac65ba668274dc50f95eab4205b4db58973c012a8a7f7fef0825",
-  "note": null,
-  "page_url": "https://wyattleathorn7.github.io/great-lakes-live-environment/",
-  "recorded_utc": "2026-12-18T17:08:55Z",
-  "revision": 1337,
-  "run_id": "50344388765",
-  "status": "success",
+  "commit": "647b37ff7a41f14be454e77218d6eef43908abbd",
+  "manifest_sha256": "19c1f7c9d2c5ed685381944f3c14a232f2d947f97964c461d7312c465e0bc8a4",
+  "note": "deploy step outcome 'failure' cannot prove the Pages result; operator reconciliation required",
+  "page_url": null,
+  "recorded_utc": "2026-12-18T17:10:07Z",
+  "revision": 1340,
+  "run_id": "50346081955",
+  "status": "ambiguous",
   "transport_artifact": {
-   "artifact_id": 17249056025,
-   "digest": "sha256:4fdb3abe516ec7cc520e0074adebf46bd05ebf17222fd836adc539351def092e",
+   "artifact_id": 17248956290,
+   "digest": "sha256:8e1d120802e127ae897465c0d4125b4b7391c6915a20d1df324dee10dc4d79cb",
    "name": "github-pages",
-   "payload_manifest_sha256": "e916cd1c52bfac65ba668274dc50f95eab4205b4db58973c012a8a7f7fef0825",
-   "pending_revision": 1335,
+   "payload_manifest_sha256": "19c1f7c9d2c5ed685381944f3c14a232f2d947f97964c461d7312c465e0bc8a4",
+   "pending_revision": 1338,
    "repository_id": "1380139473",
-   "retrieved_utc": "2026-12-18T17:08:47Z",
-   "run_head_sha": "8c2181eb9458af27605d3e9b069c5cdfbb278bb8",
-   "run_id": "50344388765",
-   "size_in_bytes": 101834754,
-   "source_commit_sha": "4ce60ba45de28b647808df78c080deb6ccf27868"
+   "retrieved_utc": "2026-12-18T17:10:04Z",
+   "run_head_sha": "647b37ff7a41f14be454e77218d6eef43908abbd",
+   "run_id": "50346081955",
+   "size_in_bytes": 101836663,
+   "source_commit_sha": "647b37ff7a41f14be454e77218d6eef43908abbd"
   }
  },
  "last_payload": {
@@ -2022,6 +2022,7 @@
   "created_utc": "2026-12-18T17:09:55Z",
   "job": "recovery_deploy",
   "manifest_sha256": "19c1f7c9d2c5ed685381944f3c14a232f2d947f97964c461d7312c465e0bc8a4",
+  "note": "deploy step outcome 'failure' cannot prove the Pages result; operator reconciliation required",
   "payload": {
    "files": [
     {
@@ -3831,7 +3832,7 @@
   "revision": 1338,
   "rollback": null,
   "run_id": "50346081955",
-  "state": "intent",
+  "state": "ambiguous",
   "transport_artifact": {
    "artifact_id": 17248956290,
    "digest": "sha256:8e1d120802e127ae897465c0d4125b4b7391c6915a20d1df324dee10dc4d79cb",
@@ -3879,7 +3880,7 @@
    "retired_utc": "2026-12-15T01:36:05Z"
   }
  },
- "revision": 1339,
+ "revision": 1340,
  "schema": 1,
- "updated_utc": "2026-12-18T17:10:04Z"
+ "updated_utc": "2026-12-18T17:10:07Z"
 }
