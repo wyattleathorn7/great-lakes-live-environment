@@ -6,9 +6,9 @@
   "product_name": "NOAA/NCEP GLWU v2.1 surface U/V (Great Lakes water) + HRRR 3km 10m U/V + RRFS North American 10m U/V + ECCC GDPS fallback",
   "variable": "UGRD/VGRD 10m/surface, m/s -> kt x1.94384 -> WMO Beaufort 0-12",
   "source_url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_glwu.pl",
-  "data_time_utc": "2026-12-18 04:33 PM EST",
-  "source_last_modified_utc": "{\"glwu 20261218/21\": \"n=16673/g=5274/b=367124\", \"hrrr hrrr.20261218/20\": \"n=708962/g=180460/b=2112441\", \"rrfs-na rrfs.20261218/00\": \"n=4168097/g=1338883/b=265703\", \"gdps\": \"unavailable: URLError: <urlopen error [Errno 110] Connection timed out>\"}",
-  "processing_time_utc": "2026-12-18 04:34 PM EST",
+  "data_time_utc": "2026-12-18 05:01 PM EST",
+  "source_last_modified_utc": "{\"glwu 20261218/21\": \"n=16673/g=5274/b=367124\", \"hrrr hrrr.20261218/21\": \"n=708962/g=180460/b=2112441\", \"rrfs-na rrfs.20261218/00\": \"n=4168097/g=1338883/b=265703\", \"gdps\": \"GDPS_15km_Wind_10m n=5280000/g=6480000/b=2080488\"}",
+  "processing_time_utc": "2026-12-18 05:02 PM EST",
   "units": "kt (Beaufort 0-12)",
   "spatial_resolution_source": "GLWU ~2.5km; HRRR 3km; RRFS 13km NA",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -106,8 +106,8 @@
       "color": "#3B0A54"
     }
   ],
-  "source_id": "na-wind-20261218-2133",
-  "source_version": "na-wind-20261218-2133-gdps-unavailable-URLError-urlopen-error-Errno-110-Connection-timed-out-glwu-20261218-21-n-16673-g-5274-b-367124-hrrr-hrrr.20261218-20-n-708962-g-180460-b-2112441-rrfs-na-rrfs.20261218-00-n-4168097-g-1338883-b-265703",
+  "source_id": "na-wind-20261218-2201",
+  "source_version": "na-wind-20261218-2201-gdps-GDPS_15km_Wind_10m-n-5280000-g-6480000-b-2080488-glwu-20261218-21-n-16673-g-5274-b-367124-hrrr-hrrr.20261218-21-n-708962-g-180460-b-2112441-rrfs-na-rrfs.20261218-00-n-4168097-g-1338883-b-265703",
   "na_bounds": {
     "crs": "EPSG:4326",
     "lon_min": -93.0,
@@ -121,12 +121,12 @@
   },
   "coverage_mode": "basin",
   "stats": {
-    "valid_pixels": 2113003,
-    "streamlets": 7744,
-    "heads": 2550,
-    "arrows_drawn": 2550,
+    "valid_pixels": 2114767,
+    "streamlets": 7930,
+    "heads": 2669,
+    "arrows_drawn": 2669,
     "labels": 132,
     "extra_labels": 0
   },
-  "folder_html": "<h2>LIVE WIND \u2014 BEAUFORT SCALE \u2014 Great Lakes Basin Coverage</h2><p><b>Coverage:</b> Great Lakes Basin Coverage<br><b>Precedence:</b> GLWU valid (Great Lakes water) > HRRR valid (its domain, GLWU not applicable) > RRFS-NA valid (elsewhere) > GDPS (verified gaps only) > transparent.<br><b>Provenance:</b> {'glwu 20261218/21': 'n=16673/g=5274/b=367124', 'hrrr hrrr.20261218/20': 'n=708962/g=180460/b=2112441', 'rrfs-na rrfs.20261218/00': 'n=4168097/g=1338883/b=265703', 'gdps': 'unavailable: URLError: <urlopen error [Errno 110] Connection timed out>'}</p><p><b>Coverage</b> \u2014 one at a time, switched right here in this folder:<br>\u25cb Global Coverage<br>\u25c9 <b>Great Lakes Basin Coverage</b> (shown)<br>Pro switches exclusively. Web/app: check exactly one box.</p>"
+  "folder_html": "<h2>LIVE WIND \u2014 BEAUFORT SCALE \u2014 Great Lakes Basin Coverage</h2><p><b>Coverage:</b> Great Lakes Basin Coverage<br><b>Precedence:</b> GLWU valid (Great Lakes water) > HRRR valid (its domain, GLWU not applicable) > RRFS-NA valid (elsewhere) > GDPS (verified gaps only) > transparent.<br><b>Provenance:</b> {'glwu 20261218/21': 'n=16673/g=5274/b=367124', 'hrrr hrrr.20261218/21': 'n=708962/g=180460/b=2112441', 'rrfs-na rrfs.20261218/00': 'n=4168097/g=1338883/b=265703', 'gdps': 'GDPS_15km_Wind_10m n=5280000/g=6480000/b=2080488'}</p><p><b>Coverage</b> \u2014 one at a time, switched right here in this folder:<br>\u25cb Global Coverage<br>\u25c9 <b>Great Lakes Basin Coverage</b> (shown)<br>Pro switches exclusively. Web/app: check exactly one box.</p>"
 }
