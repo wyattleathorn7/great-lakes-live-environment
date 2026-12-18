@@ -1,31 +1,31 @@
 {
  "products": {
   "air_quality": {
-   "current_png_sha256": "54de4ea8b88c2ac2845d979180a352f1abd7f0e72f2a3fccc157ba7c422fda85",
-   "legend_png_sha256": "27b2f15d0ecaaf9ff4687b838eb071dbb1a4b3f530eb67214787650ed0f17c0b",
-   "metadata_sha256": "d3de925f39421c260601531c9d8b83074b8f5ae160e69636d942e5b4f6bc48cb",
-   "processing_epoch": 1797611640,
-   "processing_time_utc": "2026-12-18 11:34 AM EST",
-   "source_version": "cams-pm25-2026-12-18T16-00-r13-g8",
-   "version_epoch": 1797609600
+   "current_png_sha256": "0d66490410e51803559ec95c1af101db95345198abdb460c3c0a04aca121a221",
+   "legend_png_sha256": "2ecc2ed80f72d41caa27c9bbb72d795a0326f845d7f26f40c5c00b3cc416c249",
+   "metadata_sha256": "db4dc720fc8c2e1729ebd75a77f48195b97dbfa77ba61b431c75d6168a613fdd",
+   "processing_epoch": 1797613320,
+   "processing_time_utc": "2026-12-18 12:02 PM EST",
+   "source_version": "cams-pm25-2026-12-18T17-00-r13-g8",
+   "version_epoch": 1797613200
   },
   "air_temperature_na": {
-   "current_png_sha256": "d55a924f1911a0ad0f672c4d2cf0296293ef5c947579756b8bf955455f17751a",
-   "legend_png_sha256": "314c15439a276be0f5fc532b6f8155d89bcb29eb5a2e9e5d9ec79c1899d824e0",
-   "metadata_sha256": "e2e66a6ca074e8df0a33bdf4f947108235148443141f50f37d716823040293cc",
-   "processing_epoch": 1797611460,
-   "processing_time_utc": "2026-12-18 11:31 AM EST",
-   "source_version": "na-tmp-20261218-1631-gdps-GDPS_15km_AirTemp_2m-n-5273396-g-6479996-b-2068712-hrrr-hrrr-hrrr.20261218-15-n-701862-g-176900-b-865005-rrfs_rrfs-ak-rrfs.20261218-12-n-678937-g-142730-b-0-rrfs_rrfs-conus-rrfs.20261218-12-n-576889-g-54111-b-172275-rrfs_rrfs-na-rrfs.20261218-12-n-573803-g-636144-b-10654",
-   "version_epoch": 1797611460
+   "current_png_sha256": "00d314fdc0f19abdaa0b0d5758a9dd7a59b96c5fb00eff1e841a110c733ec89b",
+   "legend_png_sha256": "52749dd80de9481df0220586eb09b2d2e6cd79eaa0d9139c00619ea5ffe1c511",
+   "metadata_sha256": "d8b8897d398493bfd3334beef14f4f8cc27a647412b723ae25b81eff2a136d7d",
+   "processing_epoch": 1797613560,
+   "processing_time_utc": "2026-12-18 12:06 PM EST",
+   "source_version": "na-tmp-20261218-1706-gdps-unavailable-TimeoutError-The-read-operation-timed-out-hrrr-hrrr-hrrr.20261218-16-n-701862-g-176900-b-865005-rrfs_rrfs-ak-rrfs.20261218-12-n-678937-g-142730-b-0-rrfs_rrfs-conus-rrfs.20261218-12-n-576889-g-54111-b-172275-rrfs_rrfs-na-rrfs.20261218-12-n-573803-g-636144-b-10654",
+   "version_epoch": 1797613560
   },
   "air_temperature_na_basin": {
-   "current_png_sha256": "5c3de463e947bc56a57f83ab05c5dfd95ad503985429cf235e241aae5ae440ad",
+   "current_png_sha256": "da209ba701a167ccd05eabedb9988ae6bc30484a2b6b8bc45972f7b4260f0f8f",
    "legend_png_sha256": "d6ed88c92b50cea2a823c5195144104451124f84745209dfb2e92a857474f1a5",
-   "metadata_sha256": "a596bd6b39560bbd2d51a70733f4f33a8157c4916a41a6c9f0ecfc1649cad7d1",
-   "processing_epoch": 1797611460,
-   "processing_time_utc": "2026-12-18 11:31 AM EST",
-   "source_version": "na-tmp-20261218-1631-gdps-GDPS_15km_AirTemp_2m-n-5273396-g-6479996-b-2068712-hrrr-hrrr-hrrr.20261218-15-n-701862-g-176900-b-865005-rrfs_rrfs-ak-rrfs.20261218-12-n-678937-g-142730-b-0-rrfs_rrfs-conus-rrfs.20261218-12-n-576889-g-54111-b-172275-rrfs_rrfs-na-rrfs.20261218-12-n-573803-g-636144-b-10654",
-   "version_epoch": 1797611460
+   "metadata_sha256": "f34e23707929b6000ea5dc76016e11ae9abe94d03c2e978f374c33d2b75139a6",
+   "processing_epoch": 1797613560,
+   "processing_time_utc": "2026-12-18 12:06 PM EST",
+   "source_version": "na-tmp-20261218-1706-gdps-unavailable-TimeoutError-The-read-operation-timed-out-hrrr-hrrr-hrrr.20261218-16-n-701862-g-176900-b-865005-rrfs_rrfs-ak-rrfs.20261218-12-n-678937-g-142730-b-0-rrfs_rrfs-conus-rrfs.20261218-12-n-576889-g-54111-b-172275-rrfs_rrfs-na-rrfs.20261218-12-n-573803-g-636144-b-10654",
+   "version_epoch": 1797613560
   },
   "air_temperature_na_continental": {
    "current_png_sha256": "ae598ac198f47037eec1ae00ecd17d7fc5543e502e9149418e2d683bbde41297",
@@ -37,13 +37,13 @@
    "version_epoch": 1797449460
   },
   "air_temperature_na_global": {
-   "current_png_sha256": "d55a924f1911a0ad0f672c4d2cf0296293ef5c947579756b8bf955455f17751a",
+   "current_png_sha256": "00d314fdc0f19abdaa0b0d5758a9dd7a59b96c5fb00eff1e841a110c733ec89b",
    "legend_png_sha256": null,
-   "metadata_sha256": "3191e6a2badeaebac78e805283a36abe9fae5954feaccbbb9974d6ddf3def6d9",
-   "processing_epoch": 1797611460,
-   "processing_time_utc": "2026-12-18 11:31 AM EST",
-   "source_version": "na-tmp-20261218-1631-gdps-GDPS_15km_AirTemp_2m-n-5273396-g-6479996-b-2068712-hrrr-hrrr-hrrr.20261218-15-n-701862-g-176900-b-865005-rrfs_rrfs-ak-rrfs.20261218-12-n-678937-g-142730-b-0-rrfs_rrfs-conus-rrfs.20261218-12-n-576889-g-54111-b-172275-rrfs_rrfs-na-rrfs.20261218-12-n-573803-g-636144-b-10654",
-   "version_epoch": 1797611460
+   "metadata_sha256": "35db9bebda69047f5e572ff101faef0ed83c62cef22918340dc0d9220dd6df35",
+   "processing_epoch": 1797613560,
+   "processing_time_utc": "2026-12-18 12:06 PM EST",
+   "source_version": "na-tmp-20261218-1706-gdps-unavailable-TimeoutError-The-read-operation-timed-out-hrrr-hrrr-hrrr.20261218-16-n-701862-g-176900-b-865005-rrfs_rrfs-ak-rrfs.20261218-12-n-678937-g-142730-b-0-rrfs_rrfs-conus-rrfs.20261218-12-n-576889-g-54111-b-172275-rrfs_rrfs-na-rrfs.20261218-12-n-573803-g-636144-b-10654",
+   "version_epoch": 1797613560
   },
   "aurora_global": {
    "current_png_sha256": "22b897d02a9f642e4439b32cd4dbabc6e13a18d4b11eedecef3fcd7801ba904d",
@@ -109,21 +109,21 @@
    "version_epoch": 1797609600
   },
   "dew_point": {
-   "current_png_sha256": "4772d1222fd20043d55c2960d27f70165fda4fb3ab059e205e65145164f56672",
-   "legend_png_sha256": "78852cd80bf232f555c30164cdb9a571cfde983ac2200f500f5621dcb6d7c8e9",
-   "metadata_sha256": "21a2939ba2911b81d634b42954577caac6895d582f36327cc613dfcdec0d4480",
-   "processing_epoch": 1797611400,
-   "processing_time_utc": "2026-12-18 11:30 AM EST",
-   "source_version": "hrrr-hrrr.20261218-t15z-dpt-anl-r13-g2",
+   "current_png_sha256": "230925bf3ec420cd54c48c9bcc4383aae46d57614c45b25d3caf9b2f537bc08c",
+   "legend_png_sha256": "a76a61c9318187bea6604ca0c57e127082adc1ee4870b6943202e2eb105be1d6",
+   "metadata_sha256": "ddec68b69c2e82425f1878e3f25e1eca8c6544e8d2f7ff9fac68d1a2eff6bf37",
+   "processing_epoch": 1797613260,
+   "processing_time_utc": "2026-12-18 12:01 PM EST",
+   "source_version": "hrrr-hrrr.20261218-t16z-dpt-anl-r13-g2",
    "version_epoch": null
   },
   "fog": {
-   "current_png_sha256": "a7087bd9f4116f34a2e4a8ffaae012aa7b805636377b11f17f6ca5556519f27f",
-   "legend_png_sha256": "a1be07087f264b1bd403e49d900d64313ff5e448aa0c753b62e6ced3b8ef9f7e",
-   "metadata_sha256": "1fddbdb7b798e8205aa48990dc008ac8efd1b539a5be2d380feaf61d162ba7b7",
-   "processing_epoch": 1797611460,
-   "processing_time_utc": "2026-12-18 11:31 AM EST",
-   "source_version": "hrrr-hrrr.20261218-t15z-fog-anl-r13-g5",
+   "current_png_sha256": "03fadcc2d981507517cda8b8ff948636522dc6696b8fc9265380d3d38404d94c",
+   "legend_png_sha256": "caed3611a207c4eaf0ab87c2a0296dd4addce60d5cfc0e24f4aecf48ad1a78e4",
+   "metadata_sha256": "a8b0dd890cecf9d2e28d948bf5cdd94cf43981201fd2ec932f2669b0950c32dd",
+   "processing_epoch": 1797613260,
+   "processing_time_utc": "2026-12-18 12:01 PM EST",
+   "source_version": "hrrr-hrrr.20261218-t16z-fog-anl-r13-g5",
    "version_epoch": null
   },
   "gamefish_brown_trout": {
@@ -271,12 +271,12 @@
    "version_epoch": null
   },
   "humidity": {
-   "current_png_sha256": "ba945c899adbd485daee8502fc095e5caafadd4ea1771057e92b85c700aa4f40",
-   "legend_png_sha256": "ff2488ce8a5714084ade9ba7cbdc57fbe3f0089de98c71209ad72bda8b7653a9",
-   "metadata_sha256": "56f01420478c31390faad22c82468e82c4cb57ed77f5da561734829d4ca1af15",
-   "processing_epoch": 1797611460,
-   "processing_time_utc": "2026-12-18 11:31 AM EST",
-   "source_version": "hrrr-hrrr.20261218-t15z-rh-anl-r13-g2",
+   "current_png_sha256": "67951849c75f2adcebe4dda92ce1a772b5f55cc22c8e43f01d188b35d7da4fa2",
+   "legend_png_sha256": "c96c55fe76c6a28b276ffc42d44eb8392321c0ece792cb0f7a81c9d26021d6b4",
+   "metadata_sha256": "7ff8553b0bebc71d9a6847e9fcac6abe1063dbfa95d907211dadfa89b0ab2af6",
+   "processing_epoch": 1797613260,
+   "processing_time_utc": "2026-12-18 12:01 PM EST",
+   "source_version": "hrrr-hrrr.20261218-t16z-rh-anl-r13-g2",
    "version_epoch": null
   },
   "ice_coverage": {
@@ -325,22 +325,22 @@
    "version_epoch": null
   },
   "precipitation_na": {
-   "current_png_sha256": "d4e8f21cf3d5426764f98368a1b446bcb61a07263d00f14f7c2b12c4bd0fc716",
-   "legend_png_sha256": "f5db6e064b656ca330c7e9bab674731b34245c62b1f6d9e25e050a84c5e0b068",
-   "metadata_sha256": "0ce8bc0ee2679f22ffbe14a25829bf140543b866c25a6d4d0cc184274b140de8",
-   "processing_epoch": 1797611520,
-   "processing_time_utc": "2026-12-18 11:32 AM EST",
-   "source_version": "na-precip-20261218-1630-r13",
-   "version_epoch": 1797611400
+   "current_png_sha256": "3d62c5d24374bf9ca0d13c8d7d1c2c977d55c32a4b0c7959ebccaab1ecc81c24",
+   "legend_png_sha256": "0d28ab7457f265ba9bed8810351855bdb620651e95aa9874db8585ae0a16daae",
+   "metadata_sha256": "19b748388f0be6ee12c03c9cb78ebe3f00d822b1819f46a0c02ff30b5d3b2181",
+   "processing_epoch": 1797612960,
+   "processing_time_utc": "2026-12-18 11:56 AM EST",
+   "source_version": "na-precip-20261218-1655-r13",
+   "version_epoch": 1797612900
   },
   "precipitation_na_basin": {
-   "current_png_sha256": "984dbee02a037a8f0fec7d3bfcedb517e21b544871608c95d6b0d6c9b18138f4",
+   "current_png_sha256": "df648785d43e80be6a14fcc1b42a6914bf695bcbee3b16ea2baf0bc9d9160fb3",
    "legend_png_sha256": "203913d51093321825a8b897e9c13f573d8b5376494254f302ba41da2d4324ef",
-   "metadata_sha256": "38f8378bf964068837fc64a85b6387ca14b0380b4d9b0d519f1250a0a4475a22",
-   "processing_epoch": 1797611520,
-   "processing_time_utc": "2026-12-18 11:32 AM EST",
-   "source_version": "na-precip-20261218-1630-r13",
-   "version_epoch": 1797611400
+   "metadata_sha256": "f9d3a5e98457f66abbe083caa4d0131d81824b1d2de2ffa2cc11ac73b869d34d",
+   "processing_epoch": 1797612960,
+   "processing_time_utc": "2026-12-18 11:56 AM EST",
+   "source_version": "na-precip-20261218-1655-r13",
+   "version_epoch": 1797612900
   },
   "precipitation_na_continental": {
    "current_png_sha256": "48d95e689eeead122d60e2c3053da288ada595a162dfd8e90f28f93c8399c5cc",
@@ -352,13 +352,13 @@
    "version_epoch": 1797450900
   },
   "precipitation_na_global": {
-   "current_png_sha256": "d4e8f21cf3d5426764f98368a1b446bcb61a07263d00f14f7c2b12c4bd0fc716",
+   "current_png_sha256": "3d62c5d24374bf9ca0d13c8d7d1c2c977d55c32a4b0c7959ebccaab1ecc81c24",
    "legend_png_sha256": null,
-   "metadata_sha256": "54d9bdcb4c0722dc29e42b55ee17dd2247a1bfb3b966c17ca22be3626843d2bf",
-   "processing_epoch": 1797611520,
-   "processing_time_utc": "2026-12-18 11:32 AM EST",
-   "source_version": "na-precip-20261218-1630-r13",
-   "version_epoch": 1797611400
+   "metadata_sha256": "53a041d9e7309a2b17dc000a71b35db1f965cb0069dfa660b237c4ad2cdd6f7f",
+   "processing_epoch": 1797612960,
+   "processing_time_utc": "2026-12-18 11:56 AM EST",
+   "source_version": "na-precip-20261218-1655-r13",
+   "version_epoch": 1797612900
   },
   "snow_coverage": {
    "current_png_sha256": "3e3d6600b151c6ed151a6a23b871abf5ee80e93dec01a231e730212bce470d31",
@@ -370,12 +370,12 @@
    "version_epoch": null
   },
   "solar_radiation": {
-   "current_png_sha256": "44b197aae0f0aaa28897567284836412db3f1b8005390da8c437d03ecc752733",
-   "legend_png_sha256": "2ce56966235b7c9c0a7f59e3e5fe574d521f767878af3bce363d695e5e39c122",
-   "metadata_sha256": "1b272b8c54b962cc7a32a0cc66f06568b3a3447ea1e455e1e06f9bfb76222bb4",
-   "processing_epoch": 1797609660,
-   "processing_time_utc": "2026-12-18 11:01 AM EST",
-   "source_version": "rap-20261218-t15z-f01-r13",
+   "current_png_sha256": "c44f7db39e69710d4de830a9af86852b269d55f0813ad652473ea1dd1bb168a3",
+   "legend_png_sha256": "8e2100e9cb337af1a269b9d13c0dd18883614feafe88e856971f04c32a6f5d8c",
+   "metadata_sha256": "b7254d237362a4ff4d6a35d9db45a7b9d779cba0733382223256915ba6c2d080",
+   "processing_epoch": 1797613260,
+   "processing_time_utc": "2026-12-18 12:01 PM EST",
+   "source_version": "rap-20261218-t16z-f01-r13",
    "version_epoch": null
   },
   "surface_currents": {
@@ -388,12 +388,12 @@
    "version_epoch": null
   },
   "surface_pressure": {
-   "current_png_sha256": "9755aa882292eb6dc904829ec3368ef5f9d1b9179fa3d4cc45a82283b1697459",
-   "legend_png_sha256": "afe8182b02a5f0ca9a2d983e1b0fc1ad7927a1696ea5d8ec89bd4527aa9348af",
-   "metadata_sha256": "d3e30586040b80409af0049562bc2a226328aef26473135a9b78c0a79baaa1da",
-   "processing_epoch": 1797609660,
-   "processing_time_utc": "2026-12-18 11:01 AM EST",
-   "source_version": "hrrr-hrrr.20261218-t15z-mslma-anl-r13",
+   "current_png_sha256": "f571b1e8b1ad70e1ea9f14a3d4f636c78647833211534614a11abb8ea493d7af",
+   "legend_png_sha256": "e7ff6c4b9adad584bacfec74d36e6c0a83f6076967e694e958ec0090307cd6b2",
+   "metadata_sha256": "75759a65e9780bf3d71f50e2fde7b4e85c9e06cb342b872a9244ac2d6ca3fae4",
+   "processing_epoch": 1797613260,
+   "processing_time_utc": "2026-12-18 12:01 PM EST",
+   "source_version": "hrrr-hrrr.20261218-t16z-mslma-anl-r13",
    "version_epoch": null
   },
   "uv_index": {
@@ -406,12 +406,12 @@
    "version_epoch": null
   },
   "visibility": {
-   "current_png_sha256": "147223cc81917336f9584145f9795077bfaedc5d96fa85856c5f225470a3e6b8",
-   "legend_png_sha256": "ec54fa5556b31e8bfe6ea7cbe17b36f4cb66fc93fee03964ad880f5a06ca5363",
-   "metadata_sha256": "3653f4f643f2608c5c3db82956229e9b5de89502a9c28ee8e7825b5655bf0b6f",
-   "processing_epoch": 1797611460,
-   "processing_time_utc": "2026-12-18 11:31 AM EST",
-   "source_version": "hrrr-hrrr.20261218-t15z-vis-anl-r13-g8",
+   "current_png_sha256": "6272d4f70b0173227fcb67cebd86a0e1e917ab7b852862eae7df8aeec34291d9",
+   "legend_png_sha256": "95a5dc63d27afbe0c81bd1093d196d2dc42a492e0636c18f40189ecc8d59852f",
+   "metadata_sha256": "06fbeec52d79716966c543742fb27f2d7239994c415799a696793a348b559eb8",
+   "processing_epoch": 1797613260,
+   "processing_time_utc": "2026-12-18 12:01 PM EST",
+   "source_version": "hrrr-hrrr.20261218-t16z-vis-anl-r13-g8",
    "version_epoch": null
   },
   "water_clarity": {
@@ -478,22 +478,22 @@
    "version_epoch": 1797602400
   },
   "wind_na": {
-   "current_png_sha256": "71b37b8e9dded1508d59c34f68c28d32b3fd01be00862cd419c2c4723d24d7d0",
+   "current_png_sha256": "f0fab2d8045af1410d4934958a68087f32341ef5320731a741ef6c83c185db60",
    "legend_png_sha256": "4f26d5ac2d356f45ceab21f81294b5eb4cf935d49a4eb9da567a7928bc2af748",
-   "metadata_sha256": "9cf87f33f62fb6ce266eeeb9251a5b9fc594fac0904a6df4d8ace71c0d444c1f",
-   "processing_epoch": 1797611580,
-   "processing_time_utc": "2026-12-18 11:33 AM EST",
-   "source_version": "na-wind-20261218-1631-gdps-GDPS_15km_Wind_10m-n-5273396-g-6479996-b-2068712-glwu-20261218-16-n-13879-g-4059-b-209207-hrrr-hrrr.20261218-15-n-701862-g-176900-b-865005-rrfs-na-rrfs.20261218-00-n-2632946-g-1195390-b-53215",
-   "version_epoch": 1797611460
+   "metadata_sha256": "48aff7a3708ce34185dd375a170ee778117be6815f55873a4575ed57626b3bf1",
+   "processing_epoch": 1797613620,
+   "processing_time_utc": "2026-12-18 12:07 PM EST",
+   "source_version": "na-wind-20261218-1706-gdps-unavailable-TimeoutError-The-read-operation-timed-out-glwu-20261218-16-n-13879-g-4059-b-209207-hrrr-hrrr.20261218-16-n-701862-g-176900-b-865005-rrfs-na-rrfs.20261218-00-n-2632946-g-1195390-b-53215",
+   "version_epoch": 1797613560
   },
   "wind_na_basin": {
-   "current_png_sha256": "cd1712c29540d09649845cb143056f5cac2239e66ce80f54927dc9e745ed688d",
+   "current_png_sha256": "09cd8368000594ff08ee2f7d72bed318690a1c41235af840a870b35578d1ce55",
    "legend_png_sha256": "a96622ba243024a3d7288f8f6adc40c2e2aab66ba10964014b394e9c295e1b63",
-   "metadata_sha256": "acfbdd11253c44f6fb3d9f283685c6ab0405744fec515068d9fd96bd2d8f0f65",
-   "processing_epoch": 1797611580,
-   "processing_time_utc": "2026-12-18 11:33 AM EST",
-   "source_version": "na-wind-20261218-1631-gdps-GDPS_15km_Wind_10m-n-5273396-g-6479996-b-2068712-glwu-20261218-16-n-13879-g-4059-b-209207-hrrr-hrrr.20261218-15-n-701862-g-176900-b-865005-rrfs-na-rrfs.20261218-00-n-2632946-g-1195390-b-53215",
-   "version_epoch": 1797611460
+   "metadata_sha256": "60b96e72fef86b9820e5fca45f45d459d3de66a686edced1a438ac0a123e6dd5",
+   "processing_epoch": 1797613620,
+   "processing_time_utc": "2026-12-18 12:07 PM EST",
+   "source_version": "na-wind-20261218-1706-gdps-unavailable-TimeoutError-The-read-operation-timed-out-glwu-20261218-16-n-13879-g-4059-b-209207-hrrr-hrrr.20261218-16-n-701862-g-176900-b-865005-rrfs-na-rrfs.20261218-00-n-2632946-g-1195390-b-53215",
+   "version_epoch": 1797613560
   },
   "wind_na_continental": {
    "current_png_sha256": "2a98133b6d3d853ad90b1cc973824ea55463cd0ba6c3194fa45bc7e7f65c207d",
@@ -505,15 +505,15 @@
    "version_epoch": 1797449580
   },
   "wind_na_global": {
-   "current_png_sha256": "71b37b8e9dded1508d59c34f68c28d32b3fd01be00862cd419c2c4723d24d7d0",
+   "current_png_sha256": "f0fab2d8045af1410d4934958a68087f32341ef5320731a741ef6c83c185db60",
    "legend_png_sha256": null,
-   "metadata_sha256": "2abd8e1be26cefcea8d7395a76ed51bd0133db71c173f3a62e9368eec9d40387",
-   "processing_epoch": 1797611520,
-   "processing_time_utc": "2026-12-18 11:32 AM EST",
-   "source_version": "na-wind-20261218-1631-gdps-GDPS_15km_Wind_10m-n-5273396-g-6479996-b-2068712-glwu-20261218-16-n-13879-g-4059-b-209207-hrrr-hrrr.20261218-15-n-701862-g-176900-b-865005-rrfs-na-rrfs.20261218-00-n-2632946-g-1195390-b-53215",
-   "version_epoch": 1797611460
+   "metadata_sha256": "7399552bfe8ed7786069aaf9a4a4e051b339ec009adfe5deed7f567d0d93b097",
+   "processing_epoch": 1797613620,
+   "processing_time_utc": "2026-12-18 12:07 PM EST",
+   "source_version": "na-wind-20261218-1706-gdps-unavailable-TimeoutError-The-read-operation-timed-out-glwu-20261218-16-n-13879-g-4059-b-209207-hrrr-hrrr.20261218-16-n-701862-g-176900-b-865005-rrfs-na-rrfs.20261218-00-n-2632946-g-1195390-b-53215",
+   "version_epoch": 1797613560
   }
  },
  "schema": 1,
- "updated_utc": "2026-12-18T16:35:35Z"
+ "updated_utc": "2026-12-18T17:08:24Z"
 }
