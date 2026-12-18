@@ -105,11 +105,14 @@ def fill_pinholes(grid, radius=2):
     stay NaN (never extrapolated, never fabricated).
     """
     out = grid.copy()
-    valid = np.isfinite(out)
-    if valid.all() or not valid.any():
+    if np.isfinite(out).all() or not np.isfinite(out).any():
         return out
     for _ in range(radius):
-        missing = ~np.isfinite(out)
+        # Refresh each pass: cells filled in the previous iteration must be
+        # usable neighbours, otherwise every pass after the first is a no-op
+        # and gaps wider than one cell survive.
+        valid = np.isfinite(out)
+        missing = ~valid
         # neighbor-mean over currently-valid cells (4-neighbourhood)
         acc = np.zeros_like(out)
         cnt = np.zeros_like(out)

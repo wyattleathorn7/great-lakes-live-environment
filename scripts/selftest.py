@@ -1338,6 +1338,30 @@ def main():
                and np.array_equal(_gsnow, [False, True, False, False, False])),
           (_grain.tolist(), _gsnow.tolist()))
 
+    # ---- NA pinhole fill: every pass must see the previous pass ----
+    # A coarse model splatted on a fine canvas leaves a lattice of holes.
+    # fill_pinholes is documented to fill up to `radius` cells from valid
+    # data; a stale validity mask made every pass after the first a no-op,
+    # leaving ~half the canvas transparent whenever a fallback source (GDPS)
+    # was unavailable.
+    from na_common import fill_pinholes as _fill
+    _lattice = np.full((60, 60), np.nan)
+    _lattice[::3, ::3] = 1.0
+    _one = int(np.isfinite(_fill(_lattice, radius=1)).sum())
+    _three = np.isfinite(_fill(_lattice, radius=3))
+    check("na-pinhole-fill-is-iterative", int(_three.sum()) > _one,
+          (_one, int(_three.sum())))
+    check("na-pinhole-fill-covers-lattice", float(_three.mean()) > 0.99,
+          round(float(_three.mean()), 3))
+    # ... and it never extrapolates further than `radius` past a domain edge.
+    _edge = np.full((20, 20), np.nan)
+    _edge[10:, 10:] = 5.0
+    _filled = _fill(_edge, radius=2)
+    check("na-pinhole-fill-respects-domain-edge",
+          bool(np.isnan(_filled[7, 15]) and np.isfinite(_filled[8, 15])
+               and np.isnan(_filled[15, 7]) and np.isfinite(_filled[15, 8])),
+          (_filled[7, 15], _filled[8, 15], _filled[15, 7], _filled[15, 8]))
+
     # ---- gradient title contract ----
     # Titles are display text only: worldwide wording is omitted while the
     # KML coverage layer names (e.g. "Global Coverage") stay intact.
