@@ -5,10 +5,10 @@
   "noaa_source": "NOAA/NCEP Great Lakes Wave Unstructured v2.1 \u2014 2.5 km hourly short-range (WAVEWATCH III)",
   "product_name": "NOAA/NCEP Great Lakes Wave Unstructured v2.1 \u2014 2.5 km hourly short-range (WAVEWATCH III)",
   "variable": "HTSGW (significant height of combined wind waves and swell, analysis step)",
-  "source_url": "https://nomads.ncep.noaa.gov/pub/data/nccf/com/glwu/prod/glwu.20261218/glwu.grlc_2p5km_sr.t11z.grib2",
-  "data_time_utc": "2026-12-18 06:00 AM EST",
-  "source_last_modified_utc": "Fri, 18 Dec 2026 11:02:29 GMT",
-  "processing_time_utc": "2026-12-18 06:10 AM EST",
+  "source_url": "https://nomads.ncep.noaa.gov/pub/data/nccf/com/glwu/prod/glwu.20261218/glwu.grlc_2p5km_sr.t12z.grib2",
+  "data_time_utc": "2026-12-18 07:00 AM EST",
+  "source_last_modified_utc": "Fri, 18 Dec 2026 12:02:44 GMT",
+  "processing_time_utc": "2026-12-18 07:10 AM EST",
   "units": "ft (display); source m",
   "spatial_resolution_source": "~2.5 km NCEP GLWU Lambert grid (581x361)",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -25,13 +25,13 @@
   "missing_data_treatment": "GRIB2 missing value 9999 and off-water grid points rendered fully transparent; never zero-filled.",
   "shoreline_mask": "assets/great_lakes_watermask.png \u2014 shared NOAA medium-resolution shoreline water mask (nautical-chart compilation, mean-high-water datum; snapped + polygonized once, full vertex precision, antialiased). Overlay alpha is multiplied by this mask and edge RGB is bled into transparent pixels (anti-fringe for bilinear clients), so every product shares one shoreline.",
   "attribution": "Data: US NOAA. This project is not endorsed by NOAA. See DATA_SOURCES.md for exact products and endpoints.",
-  "model_cycle": "20261218 t11z",
-  "source_id": "glwu-20261218-1100Z",
-  "source_version": "glwu-20261218-1100Z-r13",
+  "model_cycle": "20261218 t12z",
+  "source_id": "glwu-20261218-1200Z",
+  "source_version": "glwu-20261218-1200Z-r13",
   "stats": {
     "valid_cells": 44808,
     "max_ft": 8.1,
-    "mean_ft": 3.38,
+    "mean_ft": 3.366,
     "p99_5_ft": 7.32
   },
   "legend_size": [
@@ -76,8 +76,8 @@
     },
     "45012": {
       "obs_ft": 2.62,
-      "grid_ft": 2.3184602666666665,
-      "absdiff_ft": 0.31,
+      "grid_ft": 2.5262468000000005,
+      "absdiff_ft": 0.1,
       "verdict": "OK",
       "obs_time": "2026-11-25 16:50 UTC"
     },
