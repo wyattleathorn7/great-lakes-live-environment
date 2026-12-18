@@ -6,9 +6,9 @@
   "product_name": "NOAA/NCEP GLWU v2.1 surface U/V (Great Lakes water) + HRRR 3km 10m U/V + RRFS North American 10m U/V + ECCC GDPS fallback",
   "variable": "UGRD/VGRD 10m/surface, m/s -> kt x1.94384 -> WMO Beaufort 0-12",
   "source_url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_glwu.pl",
-  "data_time_utc": "2026-12-18 02:01 PM EST",
+  "data_time_utc": "2026-12-18 02:31 PM EST",
   "source_last_modified_utc": "{\"glwu 20261218/18\": \"n=16673/g=5274/b=367124\", \"hrrr hrrr.20261218/18\": \"n=708962/g=180460/b=2112441\", \"rrfs-na rrfs.20261218/00\": \"n=4168097/g=1338883/b=265703\", \"gdps\": \"GDPS_15km_Wind_10m n=5280000/g=6480000/b=2080488\"}",
-  "processing_time_utc": "2026-12-18 02:03 PM EST",
+  "processing_time_utc": "2026-12-18 02:32 PM EST",
   "units": "kt (Beaufort 0-12)",
   "spatial_resolution_source": "GLWU ~2.5km; HRRR 3km; RRFS 13km NA",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -106,8 +106,8 @@
       "color": "#3B0A54"
     }
   ],
-  "source_id": "na-wind-20261218-1901",
-  "source_version": "na-wind-20261218-1901-gdps-GDPS_15km_Wind_10m-n-5280000-g-6480000-b-2080488-glwu-20261218-18-n-16673-g-5274-b-367124-hrrr-hrrr.20261218-18-n-708962-g-180460-b-2112441-rrfs-na-rrfs.20261218-00-n-4168097-g-1338883-b-265703",
+  "source_id": "na-wind-20261218-1931",
+  "source_version": "na-wind-20261218-1931-gdps-GDPS_15km_Wind_10m-n-5280000-g-6480000-b-2080488-glwu-20261218-18-n-16673-g-5274-b-367124-hrrr-hrrr.20261218-18-n-708962-g-180460-b-2112441-rrfs-na-rrfs.20261218-00-n-4168097-g-1338883-b-265703",
   "na_bounds": {
     "crs": "EPSG:4326",
     "lon_min": -93.0,
@@ -122,9 +122,9 @@
   "coverage_mode": "basin",
   "stats": {
     "valid_pixels": 2114767,
-    "streamlets": 8110,
-    "heads": 2737,
-    "arrows_drawn": 2737,
+    "streamlets": 8235,
+    "heads": 2772,
+    "arrows_drawn": 2772,
     "labels": 132,
     "extra_labels": 0
   },
