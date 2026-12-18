@@ -19,6 +19,10 @@ from email.utils import parsedate_to_datetime
 import numpy as np
 from PIL import Image, ImageDraw
 
+# Re-exported: the token normalization lives in a dependency-free module so
+# persistence validation can share it without importing the rendering stack.
+from version_token import source_token  # noqa: F401
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(REPO_ROOT, "config")
 SITE_DIR = os.path.join(REPO_ROOT, "site")
@@ -778,17 +782,7 @@ def base_metadata(product, title, freshness_label, source_name, source_url,
 
 
 # ------------------------------------------------- source-version tokens
-def source_token(raw):
-    """Deterministic cache-buster for raster/KML URLs.
-
-    Sanitized to [A-Za-z0-9._-]; everything else becomes '-'. The token
-    MUST change if and only if the underlying source observation/cycle
-    changes -- pass source ids (model cycle, observation date, content
-    hash), never processing timestamps or random values.
-    """
-    import re
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", str(raw or "unknown")).strip("-") \
-        or "unknown"
+# source_token is re-exported at the top of this module from version_token.
 
 
 def product_freshness_problem(source_id, now, max_age_min=20):
