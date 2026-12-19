@@ -1,0 +1,71 @@
+name: Shadow payload audit (artifact parity)
+
+# Isolated migration verification for artifact-authoritative publishing.
+# Composes the Pages payload of an existing run from its builder artifacts
+# and byte-compares it with the commit the publisher actually produced.
+#
+# Read-only: contents: read + actions: read, no writes, no deployments, no
+# schedule. Dispatch manually with a run id and the commit it published.
+# This workflow is not part of the live publishing path.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run id whose site-* artifacts are composed"
+        required: true
+        type: string
+      expected_commit:
+        description: "Commit the run's publisher produced (compared against)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: shadow-payload-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      # fetch-depth 2 so the expected commit's parent (the compose base) exists.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.expected_commit }}
+          fetch-depth: 2
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install payload validation dependencies
+        run: pip install "pillow>=10.1"
+      - name: Compose payload from builder artifacts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/shadow_payload_audit.py compose \
+            --repo "${{ github.repository }}" \
+            --run-id "${{ inputs.run_id }}" \
+            --base "${{ inputs.expected_commit }}^" \
+            --out "$RUNNER_TEMP/shadow"
+      - name: Byte-compare against the published commit
+        run: |
+          python scripts/shadow_payload_audit.py compare \
+            --tree "$RUNNER_TEMP/shadow/tree" \
+            --expected "${{ inputs.expected_commit }}" \
+            --out "$RUNNER_TEMP/shadow/report.json"
+      - name: Run the deployable-site integrity gate on the payload
+        run: |
+          python scripts/shadow_payload_audit.py integrity \
+            --tree "$RUNNER_TEMP/shadow/tree" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: shadow-audit-${{ inputs.run_id }}
+          path: ${{ runner.temp }}/shadow/report.json
+          retention-days: 14
+          if-no-files-found: warn

@@ -3428,7 +3428,10 @@ class PublisherSourceRefTests(unittest.TestCase):
         self.assertEqual(names, {
             "cleanup_artifacts.yml", "deploy_pages_only.yml",
             "update_environment.yml", "update_fast_live.yml",
-            "validate_pipeline.yml", "sync-pages-recovery.yml"})
+            "validate_pipeline.yml", "sync-pages-recovery.yml",
+            # Isolated migration verification: dispatch-only, read-only
+            # (contents: read + actions: read), never deploys or commits.
+            "shadow_payload_audit.yml"})
 
 
 class DispatchForwardingTests(_ServerTestCase):
