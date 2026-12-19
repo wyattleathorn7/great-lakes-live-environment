@@ -32,11 +32,13 @@ jobs:
   audit:
     runs-on: ubuntu-24.04
     steps:
-      # fetch-depth 2 so the expected commit's parent (the compose base) exists.
+      # Tooling comes from the dispatched ref (main); the audited commit is
+      # fetched as data only, never checked out and never executed.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.expected_commit }}
-          fetch-depth: 2
+      - name: Fetch audited commit and its parent (data only)
+        run: |
+          git fetch --no-tags --depth=2 origin "${{ inputs.expected_commit }}"
+          git rev-parse --verify "${{ inputs.expected_commit }}^{commit}"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
