@@ -4,11 +4,11 @@
   "freshness": "LIVE / CURRENT MODEL (analysis)",
   "noaa_source": "NOAA/NCEP HRRR 3 km snow analysis (SNOD snow depth + SNOWC snow cover), hourly cycles",
   "product_name": "NOAA/NCEP HRRR 3 km snow analysis (SNOD snow depth + SNOWC snow cover), hourly cycles",
-  "variable": "SNOD snow depth (m) gated by SNOWC snow cover (%), analysis step: COLOR = confirmed snow on the ground; hrrr.20261219 t15z",
+  "variable": "SNOD snow depth (m) gated by SNOWC snow cover (%), analysis step: COLOR = confirmed snow on the ground; hrrr.20261219 t16z",
   "source_url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl",
-  "data_time_utc": "2026-12-19 10:00 AM EST",
+  "data_time_utc": "2026-12-19 11:00 AM EST",
   "source_last_modified_utc": "n/a (NOMADS)",
-  "processing_time_utc": "2026-12-19 11:10 AM EST",
+  "processing_time_utc": "2026-12-19 12:10 PM EST",
   "units": "in (display); source m",
   "spatial_resolution_source": "~3 km HRRR Lambert grid (1799x1059)",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -30,31 +30,31 @@
     230
   ],
   "legend_scale_html": "Snow depth on the ground (in), fixed absolute scale: <b>0.079</b> (silver-gray, source gate) \u2192 <b>12+</b> (white extreme). A given color always means the same depth. Shows snow currently on the ground. Falling snow, clouds, precipitation without confirmed ground snow, and uncertain observations are transparent.",
-  "model_cycle": "hrrr.20261219 t15z",
-  "data_valid_utc": "2026-12-19T15:00Z",
+  "model_cycle": "hrrr.20261219 t16z",
+  "data_valid_utc": "2026-12-19T16:00Z",
   "freshness_note": "latest HRRR analysis, about 1 hour behind real time",
-  "source_id": "hrrr-hrrr.20261219-t15z-r13",
-  "source_version": "hrrr-hrrr.20261219-t15z-r13",
+  "source_id": "hrrr-hrrr.20261219-t16z-r13",
+  "source_version": "hrrr-hrrr.20261219-t16z-r13",
   "historical": {
     "low": 0.0,
     "high": 24.0,
     "percentiles": {
-      "p5": 0.1181103,
-      "p25": 0.2362205982208252,
-      "p50": 0.787402,
-      "p75": 1.7716545,
-      "p95": 5.629924297332764,
-      "p99": 9.31759033713501
+      "p5": 0.1181102991104126,
+      "p25": 0.21653555,
+      "p50": 0.7874019742012024,
+      "p75": 1.8700797514457703,
+      "p95": 5.630580475480032,
+      "p99": 9.291474921741841
     },
-    "n_obs": 1904248,
+    "n_obs": 1924248,
     "provisional": true,
     "extends": []
   },
   "stats": {
-    "snow_pixels": 1104556,
+    "snow_pixels": 1088046,
     "current_min": 0.08858272500000001,
     "current_max": 13.8582752,
     "depth_labels": 132
   },
-  "folder_html": "<h2>\u2744\ufe0f LIVE SNOW COVERAGE</h2><p>Shows snow currently on the ground. Falling snow, clouds, precipitation without confirmed ground snow, and uncertain observations are transparent.</p><p><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/snow_coverage/legend.png?v=hrrr-hrrr.20261219-t15z-r13\" width=\"600\" alt=\"key\"></p><p>Snow depth on the ground (in), fixed absolute scale: <b>0.079</b> (silver-gray, source gate) \u2192 <b>12+</b> (white extreme). A given color always means the same depth. Shows snow currently on the ground. Falling snow, clouds, precipitation without confirmed ground snow, and uncertain observations are transparent.</p><p><b>Units:</b> in (source metres)<br/><b>Source:</b> NOAA/NCEP HRRR 3 km snow analysis (SNOD snow depth + SNOWC snow cover), hourly cycles<br/><b>Update:</b> hourly analysis cycles<br/><b>Data time:</b> 2026-12-19 10:00 AM EST (2026-12-19T15:00Z)<br/><b>Analysis:</b> latest HRRR, ~1 h behind real time<br/><b>Processed:</b> 2026-12-19 11:10 AM EST<br/><b>Provenance:</b> <a href=\"https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl\">NOMADS HRRR</a></p>"
+  "folder_html": "<h2>\u2744\ufe0f LIVE SNOW COVERAGE</h2><p>Shows snow currently on the ground. Falling snow, clouds, precipitation without confirmed ground snow, and uncertain observations are transparent.</p><p><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/snow_coverage/legend.png?v=hrrr-hrrr.20261219-t16z-r13\" width=\"600\" alt=\"key\"></p><p>Snow depth on the ground (in), fixed absolute scale: <b>0.079</b> (silver-gray, source gate) \u2192 <b>12+</b> (white extreme). A given color always means the same depth. Shows snow currently on the ground. Falling snow, clouds, precipitation without confirmed ground snow, and uncertain observations are transparent.</p><p><b>Units:</b> in (source metres)<br/><b>Source:</b> NOAA/NCEP HRRR 3 km snow analysis (SNOD snow depth + SNOWC snow cover), hourly cycles<br/><b>Update:</b> hourly analysis cycles<br/><b>Data time:</b> 2026-12-19 11:00 AM EST (2026-12-19T16:00Z)<br/><b>Analysis:</b> latest HRRR, ~1 h behind real time<br/><b>Processed:</b> 2026-12-19 12:10 PM EST<br/><b>Provenance:</b> <a href=\"https://nomads.ncep.noaa.gov/cgi-bin/filter_hrrr_2d.pl\">NOMADS HRRR</a></p>"
 }
