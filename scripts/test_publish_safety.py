@@ -3469,9 +3469,39 @@ class DispatchForwardingTests(_ServerTestCase):
             self._forward(source="refs/heads/feature")
         self.assertEqual(self.server.post_bodies, [])
 
-    def test_sha_mismatch_refuses_forwarding(self):
+    def test_sha_mismatch_diverged_refuses_forwarding(self):
         self.server.routes["/repos/o/r/git/ref/heads/pages-recovery"] = (
             200, json.dumps({"object": {"sha": "bbb"}}).encode(), "application/json")
+        self.server.routes["/repos/o/r/compare/bbb...aaa"] = (
+            200, json.dumps({"status": "diverged", "ahead_by": 1,
+                             "behind_by": 1}).encode(), "application/json")
+        with self.assertRaises(forward_dispatch.ForwardError):
+            self._forward()
+        self.assertEqual(self.server.patch_bodies, [])
+        self.assertEqual(self.server.post_bodies, [])
+
+    def test_behind_target_is_fast_forwarded_then_forwarded(self):
+        self.server.routes["/repos/o/r/git/ref/heads/pages-recovery"] = (
+            200, json.dumps({"object": {"sha": "bbb"}}).encode(), "application/json")
+        self.server.routes["/repos/o/r/compare/bbb...aaa"] = (
+            200, json.dumps({"status": "ahead", "ahead_by": 1,
+                             "behind_by": 0}).encode(), "application/json")
+        self.server.routes["/repos/o/r/git/refs/heads/pages-recovery"] = (
+            200, json.dumps({"object": {"sha": "aaa"}}).encode(), "application/json")
+        self.assertEqual(self._forward(), 204)
+        self.assertEqual(json.loads(self.server.patch_bodies[-1]),
+                         {"sha": "aaa", "force": False})
+        self.assertEqual(
+            json.loads(self.server.post_bodies[-1])["ref"], "pages-recovery")
+
+    def test_fast_forward_rejection_fails_closed(self):
+        self.server.routes["/repos/o/r/git/ref/heads/pages-recovery"] = (
+            200, json.dumps({"object": {"sha": "bbb"}}).encode(), "application/json")
+        self.server.routes["/repos/o/r/compare/bbb...aaa"] = (
+            200, json.dumps({"status": "ahead", "ahead_by": 1,
+                             "behind_by": 0}).encode(), "application/json")
+        self.server.routes["/repos/o/r/git/refs/heads/pages-recovery"] = (
+            422, b'{"message": "not a fast forward"}', "application/json")
         with self.assertRaises(forward_dispatch.ForwardError):
             self._forward()
         self.assertEqual(self.server.post_bodies, [])
@@ -3614,10 +3644,23 @@ class DispatchForwardingWorkflowTests(unittest.TestCase):
             forward = self.jobs(self._text(name))["forward"]
             self.assertIn("if: ${{ github.ref == 'refs/heads/main' }}", forward)
             self.assertIn("actions: write", forward)
+            # Fast-forwarding a strictly-behind pages-recovery needs write;
+            # the forwarder itself never forces (force=false in the body).
+            self.assertIn("contents: write", forward)
             self.assertIn(f"--workflow {name}", forward)
             self.assertIn(f'--input "{input_name}=$FORWARD_VALUE"', forward)
             self.assertIn(f"--expected-input {input_name}", forward)
             self.assertIn("GITHUB_TOKEN: ${{ github.token }}", forward)
+
+    def test_fast_sync_runs_even_after_persist_failure(self):
+        text = self._text("update_fast_live.yml")
+        block = text.split(
+            "Synchronize pages-recovery to persisted main", 1)[1]
+        block = block.split("- name:", 1)[0]
+        self.assertIn("if: ${{ always() }}", block)
+
+    def test_sync_workflow_is_manually_dispatchable(self):
+        self.assertIn("workflow_dispatch:", self._text("sync-pages-recovery.yml"))
 
     def test_every_real_job_is_guarded_to_pages_recovery(self):
         for name in self.WORKFLOWS:
@@ -4140,12 +4183,15 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertNotIn("upload-pages-artifact", fast)
         self.assertNotIn("deploy-pages", fast)
 
-    def test_only_publish_jobs_get_write_permission(self):
+    def test_only_publish_and_forward_jobs_get_write_permission(self):
         text = self.read("update_fast_live.yml")
-        # Only the persist job writes (plus the narrow forward permission);
-        # builders stay read-only.
-        self.assertEqual(text.count("contents: write"), 1)
+        # Two writers only: the persist job and the forwarder, which
+        # fast-forwards a strictly-behind pages-recovery (never force).
+        # Builders stay read-only.
+        self.assertEqual(text.count("contents: write"), 2)
         self.assertIn("contents: read", text)
+        self.assertEqual(
+            self.read("update_environment.yml").count("contents: write"), 2)
         self.assertEqual(self.read("deploy_pages_only.yml").count("contents: write"), 1)
 
     def test_state_ref_push_is_compare_and_swap(self):

@@ -4,7 +4,11 @@
 The github-pages environment authorizes only pages-recovery. External cron
 dispatches still target main, so a dedicated forwarding job re-dispatches the
 same workflow on pages-recovery after proving both refs point at the same
-commit. The token is read from the environment and never logged.
+commit. When pages-recovery is strictly behind main (main is a descendant),
+the target is fast-forwarded first -- never forced -- so a persist job that
+pushed to main but failed before synchronizing cannot deadlock every cadence.
+A diverged pair still refuses. The token is read from the environment and
+never logged.
 """
 
 from __future__ import annotations
@@ -83,6 +87,29 @@ def ref_sha(api_url, repo, token, ref_name, **kwargs):
     return sha
 
 
+def compare_refs(api_url, repo, token, base_sha, head_sha, **kwargs):
+    """Return the GitHub compare payload for base...head."""
+    status, data = _request(
+        _api(api_url, f"/repos/{repo}/compare/{base_sha}...{head_sha}"),
+        token, **kwargs)
+    if status != 200 or not isinstance(data, dict):
+        raise ForwardError(
+            f"cannot compare {base_sha}...{head_sha}: HTTP {status}")
+    return data
+
+
+def fast_forward_ref(api_url, repo, token, ref_name, sha, **kwargs):
+    """Fast-forward ref_name to sha with force=false; never forces."""
+    status, data = _request(
+        _api(api_url, f"/repos/{repo}/git/refs/heads/{ref_name}"),
+        token, method="PATCH", body={"sha": sha, "force": False}, **kwargs)
+    if status != 200:
+        raise ForwardError(
+            f"fast-forward of {ref_name} to {sha} rejected with HTTP {status}")
+    updated = ((data or {}).get("object") or {}).get("sha")
+    return updated or ref_sha(api_url, repo, token, ref_name, **kwargs)
+
+
 def parse_inputs(pairs, expected):
     inputs = {}
     for pair in pairs or []:
@@ -111,8 +138,27 @@ def forward(*, api_url, repo, workflow, source_ref, target_ref, inputs,
     source_sha = ref_sha(api_url, repo, token, "main", **request_kwargs)
     target_sha = ref_sha(api_url, repo, token, "pages-recovery", **request_kwargs)
     if source_sha != target_sha:
-        raise ForwardError(
-            f"main {source_sha} != pages-recovery {target_sha}; refusing to forward")
+        # Self-heal only a strictly-behind target: main must be a
+        # descendant of pages-recovery (compare status "ahead",
+        # behind_by 0). A diverged pair still refuses.
+        compare = compare_refs(api_url, repo, token,
+                               target_sha, source_sha, **request_kwargs)
+        status = compare.get("status")
+        ahead_by = compare.get("ahead_by") or 0
+        behind_by = compare.get("behind_by") or 0
+        if status != "ahead" or ahead_by <= 0 or behind_by != 0:
+            raise ForwardError(
+                f"main {source_sha} != pages-recovery {target_sha} "
+                f"(status={status}, ahead_by={ahead_by}, "
+                f"behind_by={behind_by}); refusing to forward")
+        log(f"pages-recovery {target_sha} is {ahead_by} commit(s) behind "
+            f"main {source_sha}; fast-forwarding")
+        target_sha = fast_forward_ref(
+            api_url, repo, token, "pages-recovery", source_sha, **request_kwargs)
+        if target_sha != source_sha:
+            raise ForwardError(
+                f"fast-forward did not converge: main {source_sha} != "
+                f"pages-recovery {target_sha}")
     log(f"forwarding workflow={workflow} source={source_ref} "
         f"target={target_ref} main={source_sha} pages-recovery={target_sha} "
         f"inputs={sorted(inputs)}")
