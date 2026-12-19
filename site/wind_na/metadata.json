@@ -6,9 +6,9 @@
   "product_name": "NOAA/NCEP GLWU v2.1 surface U/V (Great Lakes water) + HRRR 3km 10m U/V + RRFS North American 10m U/V + ECCC GDPS fallback",
   "variable": "UGRD/VGRD 10m/surface, m/s -> kt x1.94384 -> WMO Beaufort 0-12",
   "source_url": "https://nomads.ncep.noaa.gov/cgi-bin/filter_glwu.pl",
-  "data_time_utc": "2026-12-19 02:03 PM EST",
+  "data_time_utc": "2026-12-19 02:33 PM EST",
   "source_last_modified_utc": "{\"glwu 20261219/18\": \"n=16672/g=5274/b=367050\", \"hrrr hrrr.20261219/18\": \"n=708962/g=180460/b=2112441\", \"rrfs-na rrfs.20261219/00\": \"n=4168097/g=1338883/b=265703\", \"gdps\": \"unavailable: URLError: <urlopen error [Errno 110] Connection timed out>\"}",
-  "processing_time_utc": "2026-12-19 02:04 PM EST",
+  "processing_time_utc": "2026-12-19 02:34 PM EST",
   "units": "kt (Beaufort 0-12)",
   "spatial_resolution_source": "GLWU ~2.5km; HRRR 3km; RRFS 13km NA",
   "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
@@ -110,8 +110,8 @@
       "color": "#3B0A54"
     }
   ],
-  "source_id": "na-wind-20261219-1903",
-  "source_version": "na-wind-20261219-1903-gdps-unavailable-URLError-urlopen-error-Errno-110-Connection-timed-out-glwu-20261219-18-n-16672-g-5274-b-367050-hrrr-hrrr.20261219-18-n-708962-g-180460-b-2112441-rrfs-na-rrfs.20261219-00-n-4168097-g-1338883-b-265703",
+  "source_id": "na-wind-20261219-1933",
+  "source_version": "na-wind-20261219-1933-gdps-unavailable-URLError-urlopen-error-Errno-110-Connection-timed-out-glwu-20261219-18-n-16672-g-5274-b-367050-hrrr-hrrr.20261219-18-n-708962-g-180460-b-2112441-rrfs-na-rrfs.20261219-00-n-4168097-g-1338883-b-265703",
   "na_bounds": {
     "canvas_height": 1800,
     "canvas_width": 3600,
