@@ -1,0 +1,66 @@
+name: Validate environment pipeline source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**/*.py"
+      - "config/**/*.json"
+      - ".github/workflows/*.yml"
+  pull_request:
+    paths:
+      - "scripts/**/*.py"
+      - "config/**/*.json"
+      - ".github/workflows/validate_pipeline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install pipeline test dependencies
+        run: pip install -r requirements.txt
+      - name: Compile every pipeline module
+        run: python -m compileall -q scripts
+      - name: Parse GitHub Actions workflow YAML
+        run: |
+          ruby -e 'require "yaml"; ARGV.each { |path| YAML.load_file(path); puts "valid YAML: #{path}" }' .github/workflows/*.yml
+      - name: Run offline regression suite
+        run: python scripts/selftest.py
+      - name: Publish safety regression tests
+        run: python scripts/test_publish_safety.py
+      - name: Fast-lane persistence contract tests
+        run: python scripts/test_fast_persist_contract.py
+      - name: Artifact recovery tests
+        run: python scripts/test_artifact_recovery.py
+      - name: Transport retention policy tests
+        run: python scripts/test_transport_retention.py
+      - name: Snapshot retention policy tests
+        run: python scripts/test_snapshot_retention.py
+      - name: Git history maintenance and generated-path guard tests
+        run: python scripts/test_git_history_maintenance.py
+      - name: Publishing handoff assembly tests
+        run: python scripts/test_publish_payload.py
+      - name: Validate configuration JSON
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          files = sorted(Path("config").rglob("*.json"))
+          if not files:
+              raise SystemExit("No configuration JSON files found")
+          for path in files:
+              with path.open(encoding="utf-8") as stream:
+                  json.load(stream)
+          print(f"Validated {len(files)} configuration JSON files.")
+          PY

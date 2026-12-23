@@ -1,0 +1,156 @@
+{
+  "product": "ice_type",
+  "title": "LIVE ICE TYPE",
+  "freshness": "LATEST AVAILABLE (daily analysis, seasonal product)",
+  "noaa_source": "U.S. National Ice Center (NAIS) daily Great Lakes ice analysis, SIGRID-3 shapefile",
+  "product_name": "U.S. National Ice Center (NAIS) daily Great Lakes ice analysis, SIGRID-3 shapefile",
+  "variable": "predominant WMO stage of development (SA/SB/SC by partial concentration)",
+  "source_url": "https://usicecenter.gov/File/DownloadCurrent?pId=35",
+  "data_time_utc": "NIC analysis date 2026-12-19 (from NIC filename; retrieved 2026-12-20 03:00 AM EST)",
+  "source_last_modified_utc": "unknown (NIC sends none)",
+  "processing_time_utc": "2026-12-20 03:00 AM EST",
+  "units": "WMO SIGRID-3 stage code (categorical)",
+  "spatial_resolution_source": "NIC SIGRID-3 vector analysis (variable polygon size)",
+  "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
+  "crs": "EPSG:4326",
+  "render_bounds": {
+    "lon_min": -93.0,
+    "lon_max": -73.5,
+    "lat_min": 40.5,
+    "lat_max": 49.5
+  },
+  "color_scale_min": "categorical (see ice_type_categories)",
+  "color_scale_max": "categorical (see ice_type_categories)",
+  "color_scale_units": "category",
+  "missing_data_treatment": "open water (CT<1) fully transparent; unknown/unstaged ice gets the explicit Unknown color, never a real type color.",
+  "shoreline_mask": "assets/great_lakes_watermask.png \u2014 shared NOAA medium-resolution shoreline water mask (nautical-chart compilation, mean-high-water datum; snapped + polygonized once, full vertex precision, antialiased). Overlay alpha is multiplied by this mask and edge RGB is bled into transparent pixels (anti-fringe for bilinear clients), so every product shares one shoreline.",
+  "attribution": "Data: US NOAA. This project is not endorsed by NOAA. See DATA_SOURCES.md for exact products and endpoints.",
+  "legend_size": [
+    640,
+    594
+  ],
+  "ice_type_categories": [
+    {
+      "code": 70,
+      "name": "Brash Ice",
+      "range": "thickness not coded in SIGRID-3",
+      "color": "#C9A227"
+    },
+    {
+      "code": 80,
+      "name": "No Stage of Development",
+      "range": "unstaged",
+      "color": "#176B5B"
+    },
+    {
+      "code": 81,
+      "name": "New Ice",
+      "range": "<10 cm",
+      "color": "#DFF6FF"
+    },
+    {
+      "code": 82,
+      "name": "Nilas, Ice Rind",
+      "range": "<10 cm",
+      "color": "#BDE0FE"
+    },
+    {
+      "code": 83,
+      "name": "Young Ice",
+      "range": "10-<30 cm",
+      "color": "#48CAE4"
+    },
+    {
+      "code": 84,
+      "name": "Grey Ice",
+      "range": "10-<15 cm",
+      "color": "#7D8597"
+    },
+    {
+      "code": 85,
+      "name": "Grey-White Ice",
+      "range": "15-<30 cm",
+      "color": "#E0EAF5"
+    },
+    {
+      "code": 86,
+      "name": "First-Year Ice",
+      "range": ">=30-200 cm",
+      "color": "#1D3557"
+    },
+    {
+      "code": 87,
+      "name": "Thin First-Year Ice",
+      "range": "30-<70 cm",
+      "color": "#3A0CA3"
+    },
+    {
+      "code": 88,
+      "name": "Thin First-Year Ice Stage 1",
+      "range": "30-<50 cm",
+      "color": "#7209B7"
+    },
+    {
+      "code": 89,
+      "name": "Thin First-Year Ice Stage 2",
+      "range": "50-<70 cm",
+      "color": "#B5179E"
+    },
+    {
+      "code": 91,
+      "name": "Medium First-Year Ice",
+      "range": "70-<120 cm",
+      "color": "#F72585"
+    },
+    {
+      "code": 93,
+      "name": "Thick First-Year Ice",
+      "range": ">=120 cm (open-ended; 150 cm assumed)",
+      "color": "#D00000"
+    },
+    {
+      "code": 95,
+      "name": "Old Ice",
+      "range": "WMO gives no thickness; no estimate made",
+      "color": "#370617"
+    },
+    {
+      "code": 96,
+      "name": "Second-Year Ice",
+      "range": "WMO gives no thickness; no estimate made",
+      "color": "#9D0208"
+    },
+    {
+      "code": 97,
+      "name": "Multi-Year Ice",
+      "range": "WMO gives no thickness; no estimate made",
+      "color": "#FFBA08"
+    },
+    {
+      "code": 98,
+      "name": "Glacier Ice",
+      "range": "not applicable (icebergs)",
+      "color": "#FFFFFF"
+    },
+    {
+      "code": "unknown",
+      "name": "Unknown / Undetermined",
+      "range": "codes 99, -9",
+      "color": "#2B2D42"
+    }
+  ],
+  "legend_scale_html": "Ice type = predominant WMO stage of development per analysis polygon:<br/><span style=\"background:#C9A227;\">&nbsp;&nbsp;&nbsp;</span> 70 \u2014 Brash Ice (thickness not coded in SIGRID-3)<br/><span style=\"background:#176B5B;\">&nbsp;&nbsp;&nbsp;</span> 80 \u2014 No Stage of Development (unstaged)<br/><span style=\"background:#DFF6FF;\">&nbsp;&nbsp;&nbsp;</span> 81 \u2014 New Ice (<10 cm)<br/><span style=\"background:#BDE0FE;\">&nbsp;&nbsp;&nbsp;</span> 82 \u2014 Nilas, Ice Rind (<10 cm)<br/><span style=\"background:#48CAE4;\">&nbsp;&nbsp;&nbsp;</span> 83 \u2014 Young Ice (10-<30 cm)<br/><span style=\"background:#7D8597;\">&nbsp;&nbsp;&nbsp;</span> 84 \u2014 Grey Ice (10-<15 cm)<br/><span style=\"background:#E0EAF5;\">&nbsp;&nbsp;&nbsp;</span> 85 \u2014 Grey-White Ice (15-<30 cm)<br/><span style=\"background:#1D3557;\">&nbsp;&nbsp;&nbsp;</span> 86 \u2014 First-Year Ice (>=30-200 cm)<br/><span style=\"background:#3A0CA3;\">&nbsp;&nbsp;&nbsp;</span> 87 \u2014 Thin First-Year Ice (30-<70 cm)<br/><span style=\"background:#7209B7;\">&nbsp;&nbsp;&nbsp;</span> 88 \u2014 Thin First-Year Ice Stage 1 (30-<50 cm)<br/><span style=\"background:#B5179E;\">&nbsp;&nbsp;&nbsp;</span> 89 \u2014 Thin First-Year Ice Stage 2 (50-<70 cm)<br/><span style=\"background:#F72585;\">&nbsp;&nbsp;&nbsp;</span> 91 \u2014 Medium First-Year Ice (70-<120 cm)<br/><span style=\"background:#D00000;\">&nbsp;&nbsp;&nbsp;</span> 93 \u2014 Thick First-Year Ice (>=120 cm (open-ended; 150 cm assumed))<br/><span style=\"background:#370617;\">&nbsp;&nbsp;&nbsp;</span> 95 \u2014 Old Ice (WMO gives no thickness; no estimate made)<br/><span style=\"background:#9D0208;\">&nbsp;&nbsp;&nbsp;</span> 96 \u2014 Second-Year Ice (WMO gives no thickness; no estimate made)<br/><span style=\"background:#FFBA08;\">&nbsp;&nbsp;&nbsp;</span> 97 \u2014 Multi-Year Ice (WMO gives no thickness; no estimate made)<br/><span style=\"background:#FFFFFF;\">&nbsp;&nbsp;&nbsp;</span> 98 \u2014 Glacier Ice (not applicable (icebergs))<br/><span style=\"background:#2B2D42;\">&nbsp;&nbsp;&nbsp;</span> unknown \u2014 Unknown / Undetermined (codes 99, -9)<br/>Open water is transparent; fainter = partial concentration.",
+  "data_nature": "analyzed (human ice analysis of satellite imagery)",
+  "methodology": "Per SIGRID-3 polygon: predominant stage = highest partial concentration among SA/SB/SC (ties resolve to the thickest-listed stage); rendered in that stage's fixed key color with pixel alpha scaled by total concentration CT/10. The key lists every WMO stage the dataset supports.",
+  "source_id": "nic-2026-12-19-62cef6c31acd-r13",
+  "source_version": "nic-2026-12-19-62cef6c31acd-r13",
+  "stats": {
+    "analysis_date": "2026-12-19",
+    "polygons": 18,
+    "polygon_overlaps": 0,
+    "ice_pixels": 0,
+    "observed_codes": [],
+    "unknown_pixels": 0
+  },
+  "overlay_description": "<p><b>Legend</b><br><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/ice_type/legend.png?v=nic-2026-12-19-62cef6c31acd-r13\" width=\"600\" alt=\"legend\"><br>Ice type = predominant WMO stage of development per analysis polygon:<br/><span style=\"background:#C9A227;\">&nbsp;&nbsp;&nbsp;</span> 70 \u2014 Brash Ice (thickness not coded in SIGRID-3)<br/><span style=\"background:#176B5B;\">&nbsp;&nbsp;&nbsp;</span> 80 \u2014 No Stage of Development (unstaged)<br/><span style=\"background:#DFF6FF;\">&nbsp;&nbsp;&nbsp;</span> 81 \u2014 New Ice (<10 cm)<br/><span style=\"background:#BDE0FE;\">&nbsp;&nbsp;&nbsp;</span> 82 \u2014 Nilas, Ice Rind (<10 cm)<br/><span style=\"background:#48CAE4;\">&nbsp;&nbsp;&nbsp;</span> 83 \u2014 Young Ice (10-<30 cm)<br/><span style=\"background:#7D8597;\">&nbsp;&nbsp;&nbsp;</span> 84 \u2014 Grey Ice (10-<15 cm)<br/><span style=\"background:#E0EAF5;\">&nbsp;&nbsp;&nbsp;</span> 85 \u2014 Grey-White Ice (15-<30 cm)<br/><span style=\"background:#1D3557;\">&nbsp;&nbsp;&nbsp;</span> 86 \u2014 First-Year Ice (>=30-200 cm)<br/><span style=\"background:#3A0CA3;\">&nbsp;&nbsp;&nbsp;</span> 87 \u2014 Thin First-Year Ice (30-<70 cm)<br/><span style=\"background:#7209B7;\">&nbsp;&nbsp;&nbsp;</span> 88 \u2014 Thin First-Year Ice Stage 1 (30-<50 cm)<br/><span style=\"background:#B5179E;\">&nbsp;&nbsp;&nbsp;</span> 89 \u2014 Thin First-Year Ice Stage 2 (50-<70 cm)<br/><span style=\"background:#F72585;\">&nbsp;&nbsp;&nbsp;</span> 91 \u2014 Medium First-Year Ice (70-<120 cm)<br/><span style=\"background:#D00000;\">&nbsp;&nbsp;&nbsp;</span> 93 \u2014 Thick First-Year Ice (>=120 cm (open-ended; 150 cm assumed))<br/><span style=\"background:#370617;\">&nbsp;&nbsp;&nbsp;</span> 95 \u2014 Old Ice (WMO gives no thickness; no estimate made)<br/><span style=\"background:#9D0208;\">&nbsp;&nbsp;&nbsp;</span> 96 \u2014 Second-Year Ice (WMO gives no thickness; no estimate made)<br/><span style=\"background:#FFBA08;\">&nbsp;&nbsp;&nbsp;</span> 97 \u2014 Multi-Year Ice (WMO gives no thickness; no estimate made)<br/><span style=\"background:#FFFFFF;\">&nbsp;&nbsp;&nbsp;</span> 98 \u2014 Glacier Ice (not applicable (icebergs))<br/><span style=\"background:#2B2D42;\">&nbsp;&nbsp;&nbsp;</span> unknown \u2014 Unknown / Undetermined (codes 99, -9)<br/>Open water is transparent; fainter = partial concentration.</p><p>analyzed (human ice analysis of satellite imagery)</p><p><b>Units:</b> category<br/><b>Source:</b> U.S. National Ice Center (NAIS) daily Great Lakes ice analysis, SIGRID-3 shapefile<br/><b>Update:</b> LATEST AVAILABLE (daily analysis, seasonal product)<br/><b>Provenance:</b> <a href=\"https://usicecenter.gov/File/DownloadCurrent?pId=35\">https://usicecenter.gov/File/DownloadCurrent?pId=35</a></p>"
+}

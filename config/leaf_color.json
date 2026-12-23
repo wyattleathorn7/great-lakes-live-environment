@@ -1,0 +1,20 @@
+{
+  "product": "leaf_color",
+  "title": "LIVE LEAF COLOR",
+  "subtitle": "OBSERVED VEGETATION STATE",
+  "freshness_label": "LATEST AVAILABLE COMPOSITE",
+  "source_name": "NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)",
+  "source_url": "https://planetarycomputer.microsoft.com/dataset/hls2-l30",
+  "variable": "HLS surface reflectance (blue/green/red/NIR) + Fmask -> NDVI + redness -> circular phenology phase 0..1",
+  "source_units": "surface reflectance (unitless); phase 0..1",
+  "display_units": "phenology color scale (circular)",
+  "data_nature": "NASA HLS harmonized Landsat/Sentinel-2 observations + derived phenology state",
+  "stale_threshold_days": 30,
+  "refresh_interval_seconds": 604800,
+  "history_depth": 4,
+  "lookback_days": 45,
+  "max_obs_age_days": 21,
+  "max_scenes_per_tile": 6,
+  "max_cloud_cover": 90,
+  "epochs": 4
+}

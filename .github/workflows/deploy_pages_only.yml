@@ -1,0 +1,164 @@
+name: Deploy verified repository site (Pages only)
+
+# Repository-only recovery path. The *content* comes from an explicitly
+# selected commit or branch (checked out read-only, its code is never
+# executed); the *tooling* comes from the commit that defines this workflow,
+# so recovery of pre-tooling snapshots still uses the trusted protocol.
+# It never downloads content from the live Pages site and never commits to
+# main. The only write is the compare-and-swap update of the deployment-state
+# ref, which records the exact deployed candidate.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Known-good commit SHA or branch to deploy"
+        required: true
+        default: "main"
+        type: string
+      allow_rollback:
+        description: "Allow deploying a snapshot older than the recorded deployment"
+        required: false
+        default: false
+        type: boolean
+      rollback_reason:
+        description: "Required when allow_rollback is true"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write   # compare-and-swap update of the deployment-state ref
+  pages: write
+  id-token: write
+  actions: read     # read the uploaded Pages artifact identity
+
+# Same lock as every other Pages publisher, so a recovery deploy cannot race
+# the fast lane or the full environment publisher.
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout recovery target (content only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          path: target
+          persist-credentials: false
+      - name: Checkout trusted tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: tooling
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tooling/requirements.txt
+      - name: Install validation dependencies
+        run: pip install "pillow>=10.1"
+      - name: Record selected revision
+        id: target
+        env:
+          TARGET_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          commit="$(git -C target rev-parse --verify HEAD)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "requested: $TARGET_REF"
+          git -C target log -1 --format='%H %cI %s'
+      - name: Verify selected revision is the executing recovery ref
+        # The handoff is valid only when the exact persisted commit is the
+        # pages-recovery tip this run executes on. An older snapshot requires
+        # the explicit rollback path (which also demands a reason/operator).
+        if: ${{ ! inputs.allow_rollback }}
+        env:
+          TARGET_COMMIT: ${{ steps.target.outputs.commit }}
+          EXECUTING_COMMIT: ${{ github.sha }}
+        run: |
+          if [ "$TARGET_COMMIT" != "$EXECUTING_COMMIT" ]; then
+            echo "FAIL: target $TARGET_COMMIT is not the executing ref tip" \
+                 "$EXECUTING_COMMIT; set allow_rollback for an older snapshot" >&2
+            exit 1
+          fi
+          echo "target matches executing ref: $TARGET_COMMIT"
+      - name: Verify complete site integrity
+        run: |
+          python tooling/scripts/verify_site_integrity.py \
+            --site target/site \
+            --repo-root target \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Stage immutable deployment payload
+        working-directory: tooling
+        env:
+          STAGE_DIR: ${{ runner.temp }}/pages-payload
+          SITE: ../target/site
+        run: bash scripts/deploy_state_stage.sh
+      - name: Verify staged payload integrity
+        run: |
+          python tooling/scripts/verify_site_integrity.py \
+            --site "${{ runner.temp }}/pages-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Record deployment intent
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: recovery_deploy
+          SITE: ${{ runner.temp }}/pages-payload
+          LEDGER: ../target/output/state/publish_ledger.json
+          COMMIT: ${{ steps.target.outputs.commit }}
+          ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+          ROLLBACK_REASON: ${{ inputs.rollback_reason }}
+          OPERATOR: ${{ github.actor }}
+        run: bash scripts/deploy_state_begin.sh
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        id: pages_artifact
+        with:
+          path: ${{ runner.temp }}/pages-payload
+      - name: Record Pages artifact identity
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+          ARTIFACT_NAME: github-pages
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: recovery_deploy
+          COMMIT: ${{ steps.target.outputs.commit }}
+          RUN_HEAD_SHA: ${{ github.sha }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/deploy_state_artifact.sh
+      - name: Verify deployment payload is unchanged
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_verify.sh
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Record deployment success
+        if: success()
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: bash scripts/deploy_state_finish.sh success
+      - name: Record deployment failure
+        if: failure()
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
+        run: bash scripts/deploy_state_finish.sh failed

@@ -1,0 +1,17 @@
+{
+  "product": "water_clarity",
+  "title": "LIVE WATER CLARITY / TURBIDITY",
+  "freshness_label": "LATEST AVAILABLE (daily composite)",
+  "source_name": "NOAA CoastWatch S-NPP VIIRS Kd(PAR) diffuse attenuation, Global 4 km, Daily (ERDDAP; newest-wins across nesdisVHNkdparDaily NRT and nesdisVHNSQkdparDaily Science Quality, per-day fallback)",
+  "source_url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/nesdisVHNkdparDaily.html",
+  "variable": "kd_par (Diffuse Attenuation Coefficient for PAR; NOAA MECB algorithm; product status Experimental)",
+  "source_units": "m^-1",
+  "display_units": "m^-1",
+  "valid_min": 0.016,
+  "valid_max": 32.0,
+  "direction": "larger values mean MORE turbid water (more attenuation); clear water sits at the blue/cyan end",
+  "allow_negative": false,
+  "refresh_interval_seconds": 3600,
+  "what": "Diffuse attenuation coefficient for photosynthetically available radiation (KdPAR): how quickly sunlight fades with depth. Larger values mean more turbid water; smaller values mean clearer water. Source values are never altered for color convenience.",
+  "why_extreme": "Fixed absolute scale with anchors where lake water lives: open-lake water spreads blue through yellow, coastal plumes read orange-red, and only rare very-turbid water (storm resuspension, river plumes, intense blooms) reaches violet/deep-purple."
+}

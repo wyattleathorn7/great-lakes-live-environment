@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "artifact_id": "17373779990",
+  "archive_filename": "github-pages-17373779990.zip",
+  "archive_bytes": 103486767,
+  "archive_sha256": "ba86ae5c87b645618f42c43c7df789cb7fcc13c288db6e55879ef8590df2197d",
+  "payload_manifest_sha256": "bf63f5d6c1739f4bdd977df039c5679531a08bac7cf88a665de96eb91bf812d9",
+  "payload_file_count": 257,
+  "payload_total_bytes": 105425846,
+  "source_run_id": "50647081102",
+  "source_commit": "56bbf39cd351610decb6e2924a31f8f0d9a90137",
+  "pages_url": "https://wyattleathorn7.github.io/great-lakes-live-environment/",
+  "established_utc": "2026-12-22T19:31:00Z",
+  "actions_api_status": "expired: the 24-hour transport artifact API returns HTTP 404",
+  "retention": "The archive is preserved in recovery-evidence and must be copied to the external recovery volume when mounted. The payload is regenerated from the archive, never committed.",
+  "materialization": "artifact_recovery.stage(archive), then add a zero-byte .nojekyll, then deployment_state.payload_manifest"
+}

@@ -1,0 +1,930 @@
+{
+  "product": "leaf_color",
+  "title": "LIVE LEAF COLOR",
+  "freshness": "LATEST AVAILABLE COMPOSITE",
+  "noaa_source": "NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)",
+  "product_name": "NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)",
+  "variable": "HLS surface reflectance (blue/green/red/NIR) + Fmask -> NDVI + redness -> circular phenology phase 0..1",
+  "source_url": "https://planetarycomputer.microsoft.com/dataset/hls2-l30",
+  "data_time_utc": "HLS newest-clear observation 2026-12-17 (observations <= 21 days old; 45-day search window); retrieved 2026-12-20 04:20 AM EST",
+  "source_last_modified_utc": "mosaic sig 699c3bb21865",
+  "processing_time_utc": "2026-12-20 04:20 AM EST",
+  "units": "phenology phase 0..1 (display color); source HLS NDVI/reflectance",
+  "spatial_resolution_source": "30 m NASA HLS (MGRS/UTM), reprojected to canvas",
+  "spatial_resolution_rendered": "1800x1175 canvas over lon [-93.0,-73.5], lat [40.5,49.5] (mean-value binning, no upsampling of source precision)",
+  "crs": "EPSG:4326",
+  "render_bounds": {
+    "lon_min": -93.0,
+    "lon_max": -73.5,
+    "lat_min": 40.5,
+    "lat_max": 49.5
+  },
+  "color_scale_min": 0.0,
+  "color_scale_max": 1.0,
+  "color_scale_units": "phenology phase (circular)",
+  "missing_data_treatment": "ONE continuous basin-wide HLS mosaic.  At every vegetated land pixel the newest clear Landsat/Sentinel-2 observation (no older than 21 days) wins; older or cloud-covered gaps fill from this week's neighbours, then the previous phase, then dormant winter deep blue.  Snow-covered vegetation renders as dormant winter blue.  Cities, bare ground, non-vegetated land and open Great Lakes water stay transparent because leaves do not grow there.",
+  "shoreline_mask": "assets/great_lakes_watermask.png \u2014 shared NOAA medium-resolution shoreline water mask (nautical-chart compilation, mean-high-water datum; snapped + polygonized once, full vertex precision, antialiased). Overlay alpha is multiplied by this mask and edge RGB is bled into transparent pixels (anti-fringe for bilinear clients), so every product shares one shoreline.",
+  "attribution": "Data: US NOAA. This project is not endorsed by NOAA. See DATA_SOURCES.md for exact products and endpoints.",
+  "legend_size": [
+    760,
+    300
+  ],
+  "legend_scale_html": "What each color means (one trip around the year, left to right on the key): <b>deep blue</b> = dormant winter; <b>light blue/cyan</b> = spring awakening and bud break; <b>teal-green</b> = leaf emergence; <b>green</b> = growing season; <b>yellow-green/yellow</b> = first color; <b>orange</b> = autumn coloring; <b>red/magenta</b> = peak color into leaf drop; <b>purple</b> = late drop returning to <b>deep-blue</b> dormant (the scale wraps: both ends are winter). Color is the satellite-derived growth stage, not the color of individual trees. Every vegetated land pixel is painted from the newest clear HLS observation in the rolling window; persistent gaps fall back to the most recent valid observation. <b>Transparent = cities, bare ground, open water, or non-vegetated land</b>.",
+  "data_nature": "NASA HLS harmonized Landsat/Sentinel-2 observations + derived phenology state",
+  "gradient": {
+    "interpolation": "OKLab (perceptually uniform)",
+    "anchors": 19,
+    "distinct_raster_colors": 243,
+    "wraparound": "first == last deep blue #123B73"
+  },
+  "provenance": {
+    "provider": "NASA HLS v2.0 (Landsat 8/9 + Sentinel-2) via Microsoft Planetary Computer STAC",
+    "collections": [
+      "hls2-l30",
+      "hls2-s30"
+    ],
+    "items": {
+      "T17TME": {
+        "l30": "HLS.L30.T17TME.2026336T160446.v2.0",
+        "s30": "HLS.S30.T17TME.2026325T161601.v2.0"
+      },
+      "T17TLE": {
+        "l30": "HLS.L30.T17TLE.2026336T160446.v2.0",
+        "s30": "HLS.S30.T17TLE.2026323T162559.v2.0"
+      },
+      "T17TPN": {
+        "l30": "HLS.L30.T17TPN.2026335T160852.v2.0",
+        "s30": "HLS.S30.T17TPN.2026328T162611.v2.0"
+      },
+      "T17TNN": {
+        "l30": "HLS.L30.T17TNN.2026328T160245.v2.0",
+        "s30": "HLS.S30.T17TNN.2026326T163619.v2.0"
+      },
+      "T17TNM": {
+        "l30": "HLS.L30.T17TNM.2026336T160310.v2.0",
+        "s30": "HLS.S30.T17TNM.2026328T162611.v2.0"
+      },
+      "T17UNP": {
+        "l30": "HLS.L30.T17UNP.2026335T160828.v2.0",
+        "s30": "HLS.S30.T17UNP.2026330T161619.v2.0"
+      },
+      "T17UMP": {
+        "l30": "HLS.L30.T17UMP.2026326T161443.v2.0",
+        "s30": "HLS.S30.T17UMP.2026323T162559.v2.0"
+      },
+      "T18TVK": {
+        "s30": "HLS.S30.T18TVK.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TVK.2026339T154609.v2.0"
+      },
+      "T18TWK": {
+        "s30": "HLS.S30.T18TWK.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TWK.2026333T153350.v2.0"
+      },
+      "T18TXK": {
+        "s30": "HLS.S30.T18TXK.2026339T155641.v2.0",
+        "l30": "HLS.L30.T18TXK.2026325T153351.v2.0"
+      },
+      "T18TWL": {
+        "s30": "HLS.S30.T18TWL.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TWL.2026347T154552.v2.0"
+      },
+      "T18TXL": {
+        "s30": "HLS.S30.T18TXL.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TXL.2026333T153326.v2.0"
+      },
+      "T18TWM": {
+        "s30": "HLS.S30.T18TWM.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TWM.2026340T153916.v2.0"
+      },
+      "T18TWN": {
+        "s30": "HLS.S30.T18TWN.2026329T155611.v2.0",
+        "l30": "HLS.L30.T18TWN.2026340T153916.v2.0"
+      },
+      "T18TWP": {
+        "s30": "HLS.S30.T18TWP.2026329T155611.v2.0",
+        "l30": "HLS.L30.T18TWP.2026340T153852.v2.0"
+      },
+      "T18TXQ": {
+        "s30": "HLS.S30.T18TXQ.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TXQ.2026315T154436.v2.0"
+      },
+      "T15TWE": {
+        "s30": "HLS.S30.T15TWE.2026325T170619.v2.0",
+        "l30": "HLS.L30.T15TWE.2026345T164800.v2.0"
+      },
+      "T15TXE": {
+        "s30": "HLS.S30.T15TXE.2026325T170619.v2.0",
+        "l30": "HLS.L30.T15TXE.2026345T164800.v2.0"
+      },
+      "T15TXG": {
+        "s30": "HLS.S30.T15TXG.2026325T170619.v2.0",
+        "l30": "HLS.L30.T15TXG.2026345T164712.v2.0"
+      },
+      "T15TXH": {
+        "s30": "HLS.S30.T15TXH.2026325T170619.v2.0",
+        "l30": "HLS.L30.T15TXH.2026322T164103.v2.0"
+      },
+      "T15TYH": {
+        "s30": "HLS.S30.T15TYH.2026324T164611.v2.0",
+        "l30": "HLS.L30.T15TYH.2026346T164106.v2.0"
+      },
+      "T15TXJ": {
+        "s30": "HLS.S30.T15TXJ.2026325T170619.v2.0",
+        "l30": "HLS.L30.T15TXJ.2026344T165303.v2.0"
+      },
+      "T15TYJ": {
+        "s30": "HLS.S30.T15TYJ.2026322T165609.v2.0",
+        "l30": "HLS.L30.T15TYJ.2026321T164648.v2.0"
+      },
+      "T15TWK": {
+        "s30": "HLS.S30.T15TWK.2026323T171621.v2.0",
+        "l30": "HLS.L30.T15TWK.2026336T165255.v2.0"
+      },
+      "T15TXK": {
+        "s30": "HLS.S30.T15TXK.2026322T165609.v2.0",
+        "l30": "HLS.L30.T15TXK.2026336T165255.v2.0"
+      },
+      "T15TYK": {
+        "s30": "HLS.S30.T15TYK.2026322T165609.v2.0",
+        "l30": "HLS.L30.T15TYK.2026345T164648.v2.0"
+      },
+      "T15TWL": {
+        "s30": "HLS.S30.T15TWL.2026323T171621.v2.0",
+        "l30": "HLS.L30.T15TWL.2026328T165232.v2.0"
+      },
+      "T15TXL": {
+        "s30": "HLS.S30.T15TXL.2026337T165651.v2.0",
+        "l30": "HLS.L30.T15TXL.2026321T164624.v2.0"
+      },
+      "T15TYL": {
+        "s30": "HLS.S30.T15TYL.2026337T165651.v2.0",
+        "l30": "HLS.L30.T15TYL.2026321T164624.v2.0"
+      },
+      "T15TYM": {
+        "s30": "HLS.S30.T15TYM.2026337T165651.v2.0",
+        "l30": "HLS.L30.T15TYM.2026328T165208.v2.0"
+      },
+      "T15UYQ": {
+        "s30": "HLS.S30.T15UYQ.2026327T165621.v2.0",
+        "l30": "HLS.L30.T15UYQ.2026329T164536.v2.0"
+      },
+      "T16UCV": {
+        "s30": "HLS.S30.T16UCV.2026337T165651.v2.0",
+        "l30": "HLS.L30.T16UCV.2026321T164512.v2.0"
+      },
+      "T17TLF": {
+        "s30": "HLS.S30.T17TLF.2026323T162559.v2.0",
+        "l30": "HLS.L30.T17TLF.2026336T160446.v2.0"
+      },
+      "T17TMG": {
+        "s30": "HLS.S30.T17TMG.2026328T162611.v2.0",
+        "l30": "HLS.L30.T17TMG.2026336T160422.v2.0"
+      },
+      "T17TMH": {
+        "s30": "HLS.S30.T17TMH.2026343T162659.v2.0",
+        "l30": "HLS.L30.T17TMH.2026336T160358.v2.0"
+      },
+      "T16TGK": {
+        "l30": "HLS.L30.T16TGK.2026350T161710.v2.0",
+        "s30": "HLS.S30.T16TGK.2026323T162559.v2.0"
+      },
+      "T17TKE": {
+        "l30": "HLS.L30.T17TKE.2026350T161710.v2.0",
+        "s30": "HLS.S30.T17TKE.2026323T162559.v2.0"
+      },
+      "T16TFK": {
+        "l30": "HLS.L30.T16TFK.2026342T161705.v2.0",
+        "s30": "HLS.S30.T16TFK.2026323T162559.v2.0"
+      },
+      "T16TGL": {
+        "l30": "HLS.L30.T16TGL.2026350T161646.v2.0",
+        "s30": "HLS.S30.T16TGL.2026323T162559.v2.0"
+      },
+      "T17TKF": {
+        "l30": "HLS.L30.T17TKF.2026350T161646.v2.0",
+        "s30": "HLS.S30.T17TKF.2026323T162559.v2.0"
+      },
+      "T17TKG": {
+        "l30": "HLS.L30.T17TKG.2026350T161646.v2.0",
+        "s30": "HLS.S30.T17TKG.2026323T162559.v2.0"
+      },
+      "T16TGM": {
+        "l30": "HLS.L30.T16TGM.2026350T161646.v2.0",
+        "s30": "HLS.S30.T16TGM.2026323T162559.v2.0"
+      },
+      "T16TFL": {
+        "l30": "HLS.L30.T16TFL.2026342T161641.v2.0",
+        "s30": "HLS.S30.T16TFL.2026323T162559.v2.0"
+      },
+      "T17TLG": {
+        "l30": "HLS.L30.T17TLG.2026343T161035.v2.0",
+        "s30": "HLS.S30.T17TLG.2026323T162559.v2.0"
+      },
+      "T17TLH": {
+        "l30": "HLS.L30.T17TLH.2026335T161004.v2.0",
+        "s30": "HLS.S30.T17TLH.2026343T162659.v2.0"
+      },
+      "T17TLK": {
+        "l30": "HLS.L30.T17TLK.2026350T161558.v2.0",
+        "s30": "HLS.S30.T17TLK.2026343T162659.v2.0"
+      },
+      "T16TGQ": {
+        "l30": "HLS.L30.T16TGQ.2026349T162205.v2.0",
+        "s30": "HLS.S30.T16TGQ.2026328T162611.v2.0"
+      },
+      "T16TGP": {
+        "l30": "HLS.L30.T16TGP.2026325T162203.v2.0",
+        "s30": "HLS.S30.T16TGP.2026343T162659.v2.0"
+      },
+      "T17TML": {
+        "l30": "HLS.L30.T17TML.2026343T160923.v2.0",
+        "s30": "HLS.S30.T17TML.2026328T162611.v2.0"
+      },
+      "T17TLL": {
+        "l30": "HLS.L30.T17TLL.2026350T161535.v2.0",
+        "s30": "HLS.S30.T17TLL.2026341T163701.v2.0"
+      },
+      "T15TYE": {
+        "s30": "HLS.S30.T15TYE.2026324T164611.v2.0",
+        "l30": "HLS.L30.T15TYE.2026346T164153.v2.0"
+      },
+      "T15TYF": {
+        "s30": "HLS.S30.T15TYF.2026324T164611.v2.0",
+        "l30": "HLS.L30.T15TYF.2026345T164736.v2.0"
+      },
+      "T16TBL": {
+        "s30": "HLS.S30.T16TBL.2026327T165621.v2.0",
+        "l30": "HLS.L30.T16TBL.2026345T164736.v2.0"
+      },
+      "T16TCL": {
+        "s30": "HLS.S30.T16TCL.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TCL.2026346T164130.v2.0"
+      },
+      "T16TBM": {
+        "s30": "HLS.S30.T16TBM.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TBM.2026346T164106.v2.0"
+      },
+      "T15TYG": {
+        "s30": "HLS.S30.T15TYG.2026324T164611.v2.0",
+        "l30": "HLS.L30.T15TYG.2026346T164106.v2.0"
+      },
+      "T16TCM": {
+        "s30": "HLS.S30.T16TCM.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TCM.2026346T164106.v2.0"
+      },
+      "T16TCN": {
+        "s30": "HLS.S30.T16TCN.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TCN.2026346T164106.v2.0"
+      },
+      "T16TCP": {
+        "s30": "HLS.S30.T16TCP.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TCP.2026346T164042.v2.0"
+      },
+      "T16TCQ": {
+        "s30": "HLS.S30.T16TCQ.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TCQ.2026346T164042.v2.0"
+      },
+      "T16TCR": {
+        "s30": "HLS.S30.T16TCR.2026337T165651.v2.0",
+        "l30": "HLS.L30.T16TCR.2026323T163402.v2.0"
+      },
+      "T16TDR": {
+        "s30": "HLS.S30.T16TDR.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TDR.2026323T163402.v2.0"
+      },
+      "T16TDS": {
+        "s30": "HLS.S30.T16TDS.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TDS.2026322T163951.v2.0"
+      },
+      "T16TFQ": {
+        "l30": "HLS.L30.T16TFQ.2026325T162203.v2.0",
+        "s30": "HLS.S30.T16TFQ.2026324T164611.v2.0"
+      },
+      "T15TVH": {
+        "s30": "HLS.S30.T15TVH.2026323T171621.v2.0"
+      },
+      "T15TWH": {
+        "s30": "HLS.S30.T15TWH.2026323T171621.v2.0",
+        "l30": "HLS.L30.T15TWH.2026344T165327.v2.0"
+      },
+      "T15TVJ": {
+        "s30": "HLS.S30.T15TVJ.2026323T171621.v2.0"
+      },
+      "T15TWJ": {
+        "s30": "HLS.S30.T15TWJ.2026323T171621.v2.0",
+        "l30": "HLS.L30.T15TWJ.2026344T165303.v2.0"
+      },
+      "T15TWM": {
+        "s30": "HLS.S30.T15TWM.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15TWM.2026327T165823.v2.0"
+      },
+      "T15TXN": {
+        "s30": "HLS.S30.T15TXN.2026345T170719.v2.0",
+        "l30": "HLS.L30.T15TXN.2026344T165215.v2.0"
+      },
+      "T15UVP": {
+        "s30": "HLS.S30.T15UVP.2026345T171701.v2.0",
+        "l30": "HLS.L30.T15UVP.2026319T165758.v2.0"
+      },
+      "T15UXP": {
+        "s30": "HLS.S30.T15UXP.2026335T170659.v2.0",
+        "l30": "HLS.L30.T15UXP.2026321T164536.v2.0"
+      },
+      "T15UXQ": {
+        "s30": "HLS.S30.T15UXQ.2026335T170659.v2.0",
+        "l30": "HLS.L30.T15UXQ.2026321T164536.v2.0"
+      },
+      "T16UFU": {
+        "l30": "HLS.L30.T16UFU.2026339T163318.v2.0",
+        "s30": "HLS.S30.T16UFU.2026339T165701.v2.0"
+      },
+      "T16UGU": {
+        "l30": "HLS.L30.T16UGU.2026348T162709.v2.0",
+        "s30": "HLS.S30.T16UGU.2026319T164549.v2.0"
+      },
+      "T16UEU": {
+        "l30": "HLS.L30.T16UEU.2026339T163318.v2.0",
+        "s30": "HLS.S30.T16UEU.2026327T165621.v2.0"
+      },
+      "T16UGV": {
+        "l30": "HLS.L30.T16UGV.2026348T162645.v2.0",
+        "s30": "HLS.S30.T16UGV.2026319T164549.v2.0"
+      },
+      "T17ULQ": {
+        "l30": "HLS.L30.T17ULQ.2026348T162645.v2.0",
+        "s30": "HLS.S30.T17ULQ.2026319T164549.v2.0"
+      },
+      "T16UFV": {
+        "l30": "HLS.L30.T16UFV.2026323T163250.v2.0",
+        "s30": "HLS.S30.T16UFV.2026334T164641.v2.0"
+      },
+      "T15TWG": {
+        "s30": "HLS.S30.T15TWG.2026322T165609.v2.0",
+        "l30": "HLS.L30.T15TWG.2026344T165327.v2.0"
+      },
+      "T16TDN": {
+        "s30": "HLS.S30.T16TDN.2026332T165639.v2.0",
+        "l30": "HLS.L30.T16TDN.2026323T163449.v2.0"
+      },
+      "T16TDP": {
+        "s30": "HLS.S30.T16TDP.2026332T165639.v2.0",
+        "l30": "HLS.L30.T16TDP.2026323T163425.v2.0"
+      },
+      "T16TDQ": {
+        "s30": "HLS.S30.T16TDQ.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TDQ.2026347T163427.v2.0"
+      },
+      "T16TER": {
+        "s30": "HLS.S30.T16TER.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TER.2026324T162753.v2.0"
+      },
+      "T16TCK": {
+        "l30": "HLS.L30.T16TCK.2026346T164153.v2.0",
+        "s30": "HLS.S30.T16TCK.2026324T164611.v2.0"
+      },
+      "T16TDK": {
+        "l30": "HLS.L30.T16TDK.2026332T162927.v2.0",
+        "s30": "HLS.S30.T16TDK.2026324T164611.v2.0"
+      },
+      "T16TDL": {
+        "l30": "HLS.L30.T16TDL.2026332T162903.v2.0",
+        "s30": "HLS.S30.T16TDL.2026324T164611.v2.0"
+      },
+      "T16TDM": {
+        "l30": "HLS.L30.T16TDM.2026332T162903.v2.0",
+        "s30": "HLS.S30.T16TDM.2026324T164611.v2.0"
+      },
+      "T16TEP": {
+        "l30": "HLS.L30.T16TEP.2026324T162817.v2.0",
+        "s30": "HLS.S30.T16TEP.2026324T164611.v2.0"
+      },
+      "T16TEQ": {
+        "l30": "HLS.L30.T16TEQ.2026323T163402.v2.0",
+        "s30": "HLS.S30.T16TEQ.2026324T164611.v2.0"
+      },
+      "T16TES": {
+        "l30": "HLS.L30.T16TES.2026324T162729.v2.0",
+        "s30": "HLS.S30.T16TES.2026324T164611.v2.0"
+      },
+      "T16TFS": {
+        "l30": "HLS.L30.T16TFS.2026325T162115.v2.0",
+        "s30": "HLS.S30.T16TFS.2026324T164611.v2.0"
+      },
+      "T18TUK": {
+        "s30": "HLS.S30.T18TUK.2026337T160639.v2.0",
+        "l30": "HLS.L30.T18TUK.2026323T154613.v2.0"
+      },
+      "T18TUL": {
+        "s30": "HLS.S30.T18TUL.2026339T155641.v2.0",
+        "l30": "HLS.L30.T18TUL.2026323T154549.v2.0"
+      },
+      "T18TVQ": {
+        "s30": "HLS.S30.T18TVQ.2026329T155611.v2.0",
+        "l30": "HLS.L30.T18TVQ.2026323T154502.v2.0"
+      },
+      "T18TTK": {
+        "l30": "HLS.L30.T18TTK.2026323T154613.v2.0",
+        "s30": "HLS.S30.T18TTK.2026332T160621.v2.0"
+      },
+      "T18TTL": {
+        "l30": "HLS.L30.T18TTL.2026323T154549.v2.0",
+        "s30": "HLS.S30.T18TTL.2026339T155641.v2.0"
+      },
+      "T18TVL": {
+        "l30": "HLS.L30.T18TVL.2026323T154549.v2.0",
+        "s30": "HLS.S30.T18TVL.2026337T160639.v2.0"
+      },
+      "T18TVM": {
+        "l30": "HLS.L30.T18TVM.2026346T155135.v2.0",
+        "s30": "HLS.S30.T18TVM.2026324T155549.v2.0"
+      },
+      "T18TVP": {
+        "l30": "HLS.L30.T18TVP.2026346T155111.v2.0",
+        "s30": "HLS.S30.T18TVP.2026329T155611.v2.0"
+      },
+      "T18TUQ": {
+        "l30": "HLS.L30.T18TUQ.2026323T154502.v2.0",
+        "s30": "HLS.S30.T18TUQ.2026335T161631.v2.0"
+      },
+      "T18TWQ": {
+        "l30": "HLS.L30.T18TWQ.2026324T153848.v2.0",
+        "s30": "HLS.S30.T18TWQ.2026329T155611.v2.0"
+      },
+      "T16TBK": {
+        "s30": "HLS.S30.T16TBK.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TBK.2026346T164153.v2.0"
+      },
+      "T16TEK": {
+        "s30": "HLS.S30.T16TEK.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TEK.2026325T162315.v2.0"
+      },
+      "T16TEL": {
+        "s30": "HLS.S30.T16TEL.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TEL.2026325T162251.v2.0"
+      },
+      "T16TEM": {
+        "s30": "HLS.S30.T16TEM.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TEM.2026332T162839.v2.0"
+      },
+      "T16TEN": {
+        "s30": "HLS.S30.T16TEN.2026324T164611.v2.0",
+        "l30": "HLS.L30.T16TEN.2026325T162227.v2.0"
+      },
+      "T16TFN": {
+        "s30": "HLS.S30.T16TFN.2026329T164629.v2.0",
+        "l30": "HLS.L30.T16TFN.2026325T162227.v2.0"
+      },
+      "T16TFP": {
+        "s30": "HLS.S30.T16TFP.2026314T164521.v2.0",
+        "l30": "HLS.L30.T16TFP.2026324T162817.v2.0"
+      },
+      "T16TFR": {
+        "s30": "HLS.S30.T16TFR.2026326T163619.v2.0",
+        "l30": "HLS.L30.T16TFR.2026325T162139.v2.0"
+      },
+      "T16TGR": {
+        "s30": "HLS.S30.T16TGR.2026326T163619.v2.0",
+        "l30": "HLS.L30.T16TGR.2026341T162145.v2.0"
+      },
+      "T16TGS": {
+        "s30": "HLS.S30.T16TGS.2026334T164641.v2.0",
+        "l30": "HLS.L30.T16TGS.2026325T162115.v2.0"
+      },
+      "T16TET": {
+        "s30": "HLS.S30.T16TET.2026339T164659.v2.0",
+        "l30": "HLS.L30.T16TET.2026339T163342.v2.0"
+      },
+      "T16TFT": {
+        "s30": "HLS.S30.T16TFT.2026329T164629.v2.0",
+        "l30": "HLS.L30.T16TFT.2026325T162115.v2.0"
+      },
+      "T16TGT": {
+        "s30": "HLS.S30.T16TGT.2026326T163619.v2.0",
+        "l30": "HLS.L30.T16TGT.2026326T161507.v2.0"
+      },
+      "T16TGN": {
+        "s30": "HLS.S30.T16TGN.2026336T163649.v2.0",
+        "l30": "HLS.L30.T16TGN.2026325T162227.v2.0"
+      },
+      "T17TPE": {
+        "l30": "HLS.L30.T17TPE.2026322T155222.v2.0",
+        "s30": "HLS.S30.T17TPE.2026325T161601.v2.0"
+      },
+      "T17TQE": {
+        "l30": "HLS.L30.T17TQE.2026339T154609.v2.0",
+        "s30": "HLS.S30.T17TQE.2026324T155549.v2.0"
+      },
+      "T17TPH": {
+        "l30": "HLS.L30.T17TPH.2026336T160358.v2.0",
+        "s30": "HLS.S30.T17TPH.2026337T160639.v2.0"
+      },
+      "T17TQF": {
+        "l30": "HLS.L30.T17TQF.2026323T154613.v2.0",
+        "s30": "HLS.S30.T17TQF.2026325T161601.v2.0"
+      },
+      "T18TTM": {
+        "l30": "HLS.L30.T18TTM.2026322T155158.v2.0",
+        "s30": "HLS.S30.T18TTM.2026337T160639.v2.0"
+      },
+      "T17TQG": {
+        "l30": "HLS.L30.T17TQG.2026322T155158.v2.0",
+        "s30": "HLS.S30.T17TQG.2026325T161601.v2.0"
+      },
+      "T17TPG": {
+        "l30": "HLS.L30.T17TPG.2026336T160358.v2.0",
+        "s30": "HLS.S30.T17TPG.2026325T161601.v2.0"
+      },
+      "T17TPF": {
+        "l30": "HLS.L30.T17TPF.2026322T155158.v2.0",
+        "s30": "HLS.S30.T17TPF.2026327T161651.v2.0"
+      },
+      "T18TUM": {
+        "l30": "HLS.L30.T18TUM.2026323T154549.v2.0",
+        "s30": "HLS.S30.T18TUM.2026337T160639.v2.0"
+      },
+      "T18TVN": {
+        "l30": "HLS.L30.T18TVN.2026323T154525.v2.0",
+        "s30": "HLS.S30.T18TVN.2026337T160639.v2.0"
+      },
+      "T18TUN": {
+        "l30": "HLS.L30.T18TUN.2026337T155742.v2.0",
+        "s30": "HLS.S30.T18TUN.2026321T155701.v2.0"
+      },
+      "T17TQH": {
+        "l30": "HLS.L30.T17TQH.2026329T155743.v2.0",
+        "s30": "HLS.S30.T17TQH.2026325T161601.v2.0"
+      },
+      "T18TXM": {
+        "s30": "HLS.S30.T18TXM.2026324T155549.v2.0",
+        "l30": "HLS.L30.T18TXM.2026340T153916.v2.0"
+      },
+      "T18TXN": {
+        "s30": "HLS.S30.T18TXN.2026328T154701.v2.0",
+        "l30": "HLS.L30.T18TXN.2026340T153916.v2.0"
+      },
+      "T17TQJ": {
+        "l30": "HLS.L30.T17TQJ.2026322T155110.v2.0",
+        "s30": "HLS.S30.T17TQJ.2026334T160651.v2.0"
+      },
+      "T18TUP": {
+        "l30": "HLS.L30.T18TUP.2026337T155718.v2.0",
+        "s30": "HLS.S30.T18TUP.2026325T161601.v2.0"
+      },
+      "T17TQK": {
+        "l30": "HLS.L30.T17TQK.2026322T155110.v2.0",
+        "s30": "HLS.S30.T17TQK.2026334T160651.v2.0"
+      },
+      "T18TUR": {
+        "l30": "HLS.L30.T18TUR.2026322T155046.v2.0",
+        "s30": "HLS.S30.T18TUR.2026335T161631.v2.0"
+      },
+      "T17TQL": {
+        "l30": "HLS.L30.T17TQL.2026328T160309.v2.0",
+        "s30": "HLS.S30.T17TQL.2026337T160639.v2.0"
+      },
+      "T15TVK": {
+        "s30": "HLS.S30.T15TVK.2026323T171621.v2.0",
+        "l30": "HLS.L30.T15TVK.2026336T165255.v2.0"
+      },
+      "T15TVL": {
+        "s30": "HLS.S30.T15TVL.2026323T171621.v2.0",
+        "l30": "HLS.L30.T15TVL.2026327T165846.v2.0"
+      },
+      "T15TVM": {
+        "s30": "HLS.S30.T15TVM.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15TVM.2026335T165823.v2.0"
+      },
+      "T15TVN": {
+        "s30": "HLS.S30.T15TVN.2026318T171559.v2.0",
+        "l30": "HLS.L30.T15TVN.2026319T165822.v2.0"
+      },
+      "T15TWN": {
+        "s30": "HLS.S30.T15TWN.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15TWN.2026342T170437.v2.0"
+      },
+      "T15TVE": {
+        "s30": "HLS.S30.T15TVE.2026325T170619.v2.0"
+      },
+      "T15TVF": {
+        "s30": "HLS.S30.T15TVF.2026325T170619.v2.0",
+        "l30": "HLS.L30.T15TVF.2026336T165343.v2.0"
+      },
+      "T15TWF": {
+        "s30": "HLS.S30.T15TWF.2026322T165609.v2.0",
+        "l30": "HLS.L30.T15TWF.2026344T165351.v2.0"
+      },
+      "T15TXF": {
+        "s30": "HLS.S30.T15TXF.2026322T165609.v2.0",
+        "l30": "HLS.L30.T15TXF.2026322T164127.v2.0"
+      },
+      "T15TVG": {
+        "s30": "HLS.S30.T15TVG.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15TVG.2026336T165343.v2.0"
+      },
+      "T16TCS": {
+        "s30": "HLS.S30.T16TCS.2026332T170701.v2.0",
+        "l30": "HLS.L30.T16TCS.2026329T164600.v2.0"
+      },
+      "T15TYN": {
+        "s30": "HLS.S30.T15TYN.2026327T165621.v2.0",
+        "l30": "HLS.L30.T15TYN.2026337T164603.v2.0"
+      },
+      "T16TCT": {
+        "s30": "HLS.S30.T16TCT.2026332T170701.v2.0",
+        "l30": "HLS.L30.T16TCT.2026321T164600.v2.0"
+      },
+      "T16UDV": {
+        "s30": "HLS.S30.T16UDV.2026339T165701.v2.0",
+        "l30": "HLS.L30.T16UDV.2026321T164512.v2.0"
+      },
+      "T15TXM": {
+        "l30": "HLS.L30.T15TXM.2026321T164600.v2.0",
+        "s30": "HLS.S30.T15TXM.2026337T165651.v2.0"
+      },
+      "T16TDT": {
+        "l30": "HLS.L30.T16TDT.2026329T164600.v2.0",
+        "s30": "HLS.S30.T16TDT.2026324T164611.v2.0"
+      },
+      "T16UDU": {
+        "l30": "HLS.L30.T16UDU.2026345T164536.v2.0",
+        "s30": "HLS.S30.T16UDU.2026327T165621.v2.0"
+      },
+      "T17TNH": {
+        "s30": "HLS.S30.T17TNH.2026343T162659.v2.0",
+        "l30": "HLS.L30.T17TNH.2026329T155743.v2.0"
+      },
+      "T17TNJ": {
+        "s30": "HLS.S30.T17TNJ.2026323T162559.v2.0",
+        "l30": "HLS.L30.T17TNJ.2026336T160334.v2.0"
+      },
+      "T16UCU": {
+        "l30": "HLS.L30.T16UCU.2026321T164536.v2.0",
+        "s30": "HLS.S30.T16UCU.2026332T170701.v2.0"
+      },
+      "T17TNE": {
+        "l30": "HLS.L30.T17TNE.2026344T160444.v2.0",
+        "s30": "HLS.S30.T17TNE.2026325T161601.v2.0"
+      },
+      "T17TMF": {
+        "l30": "HLS.L30.T17TMF.2026344T160420.v2.0",
+        "s30": "HLS.S30.T17TMF.2026323T162559.v2.0"
+      },
+      "T17TNF": {
+        "l30": "HLS.L30.T17TNF.2026321T155811.v2.0",
+        "s30": "HLS.S30.T17TNF.2026332T160621.v2.0"
+      },
+      "T17TNG": {
+        "l30": "HLS.L30.T17TNG.2026329T155807.v2.0",
+        "s30": "HLS.S30.T17TNG.2026325T161601.v2.0"
+      },
+      "T17TNK": {
+        "l30": "HLS.L30.T17TNK.2026336T160334.v2.0",
+        "s30": "HLS.S30.T17TNK.2026327T161651.v2.0"
+      },
+      "T17TPK": {
+        "l30": "HLS.L30.T17TPK.2026336T160334.v2.0",
+        "s30": "HLS.S30.T17TPK.2026342T160641.v2.0"
+      },
+      "T17TMJ": {
+        "l30": "HLS.L30.T17TMJ.2026326T161555.v2.0",
+        "s30": "HLS.S30.T17TMJ.2026327T161651.v2.0"
+      },
+      "T17TPJ": {
+        "l30": "HLS.L30.T17TPJ.2026321T155724.v2.0",
+        "s30": "HLS.S30.T17TPJ.2026334T160651.v2.0"
+      },
+      "T17TQM": {
+        "l30": "HLS.L30.T17TQM.2026329T155631.v2.0",
+        "s30": "HLS.S30.T17TQM.2026327T161651.v2.0"
+      },
+      "T18TXP": {
+        "s30": "HLS.S30.T18TXP.2026329T155611.v2.0"
+      },
+      "T18TVR": {
+        "s30": "HLS.S30.T18TVR.2026329T155611.v2.0",
+        "l30": "HLS.L30.T18TVR.2026322T155046.v2.0"
+      },
+      "T18TXS": {
+        "s30": "HLS.S30.T18TXS.2026329T155611.v2.0",
+        "l30": "HLS.L30.T18TXS.2026339T154434.v2.0"
+      },
+      "T18TWT": {
+        "s30": "HLS.S30.T18TWT.2026329T155611.v2.0"
+      },
+      "T18TXT": {
+        "s30": "HLS.S30.T18TXT.2026327T160609.v2.0"
+      },
+      "T15UWP": {
+        "s30": "HLS.S30.T15UWP.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15UWP.2026336T165144.v2.0"
+      },
+      "T15UWQ": {
+        "s30": "HLS.S30.T15UWQ.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15UWQ.2026327T165735.v2.0"
+      },
+      "T16TFM": {
+        "s30": "HLS.S30.T16TFM.2026323T162559.v2.0",
+        "l30": "HLS.L30.T16TFM.2026342T161641.v2.0"
+      },
+      "T17TLJ": {
+        "s30": "HLS.S30.T17TLJ.2026328T162611.v2.0"
+      },
+      "T17TMK": {
+        "s30": "HLS.S30.T17TMK.2026327T161651.v2.0",
+        "l30": "HLS.L30.T17TMK.2026343T160947.v2.0"
+      },
+      "T17TNL": {
+        "s30": "HLS.S30.T17TNL.2026328T162611.v2.0",
+        "l30": "HLS.L30.T17TNL.2026328T160309.v2.0"
+      },
+      "T17TPL": {
+        "s30": "HLS.S30.T17TPL.2026327T161651.v2.0",
+        "l30": "HLS.L30.T17TPL.2026337T155655.v2.0"
+      },
+      "T17TLM": {
+        "s30": "HLS.S30.T17TLM.2026326T163619.v2.0",
+        "l30": "HLS.L30.T17TLM.2026325T162115.v2.0"
+      },
+      "T17TMM": {
+        "s30": "HLS.S30.T17TMM.2026328T162611.v2.0",
+        "l30": "HLS.L30.T17TMM.2026327T160853.v2.0"
+      },
+      "T17TPM": {
+        "s30": "HLS.S30.T17TPM.2026325T161601.v2.0",
+        "l30": "HLS.L30.T17TPM.2026336T160310.v2.0"
+      },
+      "T15UVQ": {
+        "l30": "HLS.L30.T15UVQ.2026319T165758.v2.0"
+      },
+      "T15UYP": {
+        "s30": "HLS.S30.T15UYP.2026320T170601.v2.0",
+        "l30": "HLS.L30.T15UYP.2026336T165144.v2.0"
+      },
+      "T17UMQ": {
+        "l30": "HLS.L30.T17UMQ.2026310T161419.v2.0",
+        "s30": "HLS.S30.T17UMQ.2026320T162651.v2.0"
+      },
+      "T18TWR": {
+        "s30": "HLS.S30.T18TWR.2026324T155549.v2.0"
+      },
+      "T18TUS": {
+        "s30": "HLS.S30.T18TUS.2026327T161651.v2.0",
+        "l30": "HLS.L30.T18TUS.2026321T155636.v2.0"
+      },
+      "T16UEV": {
+        "s30": "HLS.S30.T16UEV.2026327T165621.v2.0",
+        "l30": "HLS.L30.T16UEV.2026330T163900.v2.0"
+      },
+      "T15UYR": {
+        "s30": "HLS.S30.T15UYR.2026327T165621.v2.0",
+        "l30": "HLS.L30.T15UYR.2026329T164512.v2.0"
+      },
+      "T18TWS": {
+        "l30": "HLS.L30.T18TWS.2026316T153827.v2.0",
+        "s30": "HLS.S30.T18TWS.2026317T160519.v2.0"
+      },
+      "T17UPP": {
+        "s30": "HLS.S30.T17UPP.2026323T162559.v2.0",
+        "l30": "HLS.L30.T17UPP.2026320T160220.v2.0"
+      },
+      "T17UQP": {
+        "s30": "HLS.S30.T17UQP.2026325T161601.v2.0",
+        "l30": "HLS.L30.T17UQP.2026320T160220.v2.0"
+      },
+      "T17UNQ": {
+        "s30": "HLS.S30.T17UNQ.2026320T162651.v2.0",
+        "l30": "HLS.L30.T17UNQ.2026326T161443.v2.0"
+      },
+      "T17UQQ": {
+        "s30": "HLS.S30.T17UQQ.2026325T161601.v2.0",
+        "l30": "HLS.L30.T17UQQ.2026321T155612.v2.0"
+      },
+      "T18UUV": {
+        "s30": "HLS.S30.T18UUV.2026325T161601.v2.0",
+        "l30": "HLS.L30.T18UUV.2026321T155548.v2.0"
+      },
+      "T18TUT": {
+        "l30": "HLS.L30.T18TUT.2026321T155636.v2.0",
+        "s30": "HLS.S30.T18TUT.2026320T161539.v2.0"
+      },
+      "T18TVT": {
+        "l30": "HLS.L30.T18TVT.2026321T155636.v2.0",
+        "s30": "HLS.S30.T18TVT.2026320T161539.v2.0"
+      },
+      "T18TVS": {
+        "l30": "HLS.L30.T18TVS.2026322T155022.v2.0",
+        "s30": "HLS.S30.T18TVS.2026324T155549.v2.0"
+      },
+      "T18UUU": {
+        "l30": "HLS.L30.T18UUU.2026321T155612.v2.0",
+        "s30": "HLS.S30.T18UUU.2026325T161601.v2.0"
+      },
+      "T18UVU": {
+        "l30": "HLS.L30.T18UVU.2026322T154958.v2.0",
+        "s30": "HLS.S30.T18UVU.2026325T161601.v2.0"
+      },
+      "T17TQN": {
+        "s30": "HLS.S30.T17TQN.2026312T160451.v2.0",
+        "l30": "HLS.L30.T17TQN.2026320T160244.v2.0"
+      },
+      "T17UPQ": {
+        "s30": "HLS.S30.T17UPQ.2026320T162651.v2.0",
+        "l30": "HLS.L30.T17UPQ.2026320T160156.v2.0"
+      },
+      "T18UVV": {
+        "s30": "HLS.S30.T18UVV.2026325T161601.v2.0",
+        "l30": "HLS.L30.T18UVV.2026321T155548.v2.0"
+      },
+      "T18UWU": {
+        "l30": "HLS.L30.T18UWU.2026322T154958.v2.0",
+        "s30": "HLS.S30.T18UWU.2026329T155611.v2.0"
+      },
+      "T18UXV": {
+        "l30": "HLS.L30.T18UXV.2026323T154326.v2.0",
+        "s30": "HLS.S30.T18UXV.2026329T155611.v2.0"
+      },
+      "T18UWV": {
+        "l30": "HLS.L30.T18UWV.2026321T155548.v2.0"
+      },
+      "T17ULP": {
+        "s30": "HLS.S30.T17ULP.2026320T162651.v2.0",
+        "l30": "HLS.L30.T17ULP.2026325T162051.v2.0"
+      },
+      "T18TXR": {
+        "s30": "HLS.S30.T18TXR.2026324T155549.v2.0",
+        "l30": "HLS.L30.T18TXR.2026316T153827.v2.0"
+      },
+      "T18UXU": {
+        "s30": "HLS.S30.T18UXU.2026319T155521.v2.0",
+        "l30": "HLS.L30.T18UXU.2026323T154350.v2.0"
+      },
+      "T17TLN": {
+        "s30": "HLS.S30.T17TLN.2026319T164549.v2.0",
+        "l30": "HLS.L30.T17TLN.2026325T162115.v2.0"
+      },
+      "T17TMN": {
+        "s30": "HLS.S30.T17TMN.2026320T162651.v2.0",
+        "l30": "HLS.L30.T17TMN.2026325T162115.v2.0"
+      }
+    },
+    "selected_scene_count": 1235,
+    "used_scene_count": 1082,
+    "composite_sig": "699c3bb21865893705551860b1445f14662196787f9194016ef24870046d29ce",
+    "composite_date": "2026-12-17",
+    "source_age_days": 3,
+    "stale": false,
+    "retrieved": "2026-12-20 04:20 AM EST",
+    "native_resolution_m": 30,
+    "native_crs": "NASA HLS MGRS / UTM",
+    "resampling": "average surface reflectance, nearest Fmask, into the shared 1800x1175 EPSG:4326 canvas",
+    "qa_rules": "HLS v2 Fmask: cloud (bit 1), adjacent to cloud (bit 2), cloud shadow (bit 3), snow/ice (bit 4), water (bit 5), aerosol level (bits 6-7); reflectance fill -9999 rejected",
+    "trajectory": "observed HLS state: absolute newest-clear NDVI as a fraction of each land-cover class's summer canopy potential sets greenness, the measured NDVI change across the four epoch slices confirms green-up or suppresses it, and red foliage chromaticity gated by canopy sets senescence colour; no calendar/seasonal clock and no MODIS-era NDVI",
+    "freshness_cap_days": 21,
+    "calibration": {
+      "constants": {
+        "ndvi_bare": 0.1,
+        "canopy_lo": 0.32,
+        "canopy_hi": 0.85,
+        "red_gate_lo": 0.1,
+        "red_gate_hi": 0.45,
+        "spring_lo": 0.02,
+        "spring_full": 0.12,
+        "decline_green": 0.55,
+        "red_onset": 0.28,
+        "red_full": 0.62,
+        "autumn_floor": 0.58,
+        "autumn_max": 0.95,
+        "trend_lo": 0.02,
+        "trend_full": 0.12
+      },
+      "observed": {
+        "ndvi_p05": 0.2806,
+        "ndvi_p50": 0.4828,
+        "ndvi_p95": 0.7151,
+        "redness_p50": 0.3983,
+        "redness_p90": 0.6841,
+        "trend_p10": -0.0601,
+        "trend_p50": 0.0,
+        "trend_p90": 0.0564,
+        "phase_p10": 0.1921,
+        "phase_p50": 0.4635,
+        "phase_p90": 0.6425
+      },
+      "mapping": "absolute NDVI as a fraction of each land-cover class's summer canopy potential -> greenness (a mid-autumn NDVI is a partial canopy, not full green); observed NDVI rise confirms green-up, observed decline suppresses it; red chromaticity gated by canopy -> senescence color; no calendar/seasonal clock"
+    },
+    "landcover": "USGS NLCD 2021 + NRCan 2020 Land Cover of Canada (NALCMS inputs) mosaic -> assets/leaf_landcover.png",
+    "water_mask": "assets/great_lakes_watermask.png (shared)",
+    "algorithm": "one HLS newest-clear temporal mosaic over the full basin -> spatially despiked NDVI/redness -> NDVI as a fraction of the land-cover class summer potential + observed multi-epoch NDVI change + red chromaticity -> single continuous phase field -> unchanged 19-anchor OKLab circular LUT; no per-tile gradients"
+  },
+  "source_id": "leaf-hls-v3-699c3bb21865-r13",
+  "source_version": "leaf-hls-v3-699c3bb21865-r13",
+  "stats": {
+    "observed_pixels": 960084,
+    "opaque_pixels": 1542992,
+    "vegetated_pixels": 1542992,
+    "coverage_fraction": 1.0,
+    "phase_mean": 0.4441,
+    "stale_dropped_pixels": 363783
+  },
+  "overlay_description": "<p><b>Legend</b><br><img src=\"https://wyattleathorn7.github.io/great-lakes-live-environment/leaf_color/legend.png?v=leaf-hls-v3-699c3bb21865-r13\" width=\"600\" alt=\"legend\"><br>What each color means (one trip around the year, left to right on the key): <b>deep blue</b> = dormant winter; <b>light blue/cyan</b> = spring awakening and bud break; <b>teal-green</b> = leaf emergence; <b>green</b> = growing season; <b>yellow-green/yellow</b> = first color; <b>orange</b> = autumn coloring; <b>red/magenta</b> = peak color into leaf drop; <b>purple</b> = late drop returning to <b>deep-blue</b> dormant (the scale wraps: both ends are winter). Color is the satellite-derived growth stage, not the color of individual trees. Every vegetated land pixel is painted from the newest clear HLS observation in the rolling window; persistent gaps fall back to the most recent valid observation. <b>Transparent = cities, bare ground, open water, or non-vegetated land</b>.</p><p>NASA HLS harmonized Landsat/Sentinel-2 observations + derived phenology state</p><p><b>Units:</b> phenology color scale (circular)<br/><b>Source:</b> NASA HLS v2.0 Landsat 8/9 + Sentinel-2 via Planetary Computer (30 m)<br/><b>Update:</b> LATEST AVAILABLE COMPOSITE<br/><b>Provenance:</b> <a href=\"https://planetarycomputer.microsoft.com/dataset/hls2-l30\">https://planetarycomputer.microsoft.com/dataset/hls2-l30</a></p>"
+}

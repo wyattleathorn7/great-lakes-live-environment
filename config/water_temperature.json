@@ -1,0 +1,37 @@
+{
+  "product": "water_temperature",
+  "title": "GREAT LAKES SURFACE WATER TEMPERATURE",
+  "freshness_label": "CURRENT DAILY (satellite composite)",
+  "source_name": "NOAA/GLERL CoastWatch GLSEA (Great Lakes Surface Environmental Analysis)",
+  "source_url": "https://apps.glerl.noaa.gov/coastwatch/webdata/glsea/cur/glsea_cur.asc",
+  "variable": "lake surface water temperature (satellite-derived AVHRR/VIIRS composite)",
+  "source_units": "degC",
+  "display_units": "degF",
+  "land_code": 255.0,
+  "color_scale": {
+    "min": "adaptive floor(p1), clamped >= 32",
+    "max": "adaptive ceil(p99), clamped <= 86",
+    "units": "degF"
+  },
+  "refresh_interval_seconds": 3600,
+  "coverage_mode": "basin",
+  "ocean_source_name": "NOAA CoastWatch Geo-Polar Blended SST Analysis, Diurnal Correction (Day+Night), GHRSST NRT Global 5 km Daily (analysed_sst, degree_C)",
+  "ocean_source_url": "https://coastwatch.noaa.gov/erddap/griddap/noaacwBLENDEDsstDLDaily",
+  "ocean_dataset_id": "noaacwBLENDEDsstDLDaily",
+  "ocean_variable": "analysed_sst (degree_C, valid -2..40; _FillValue -327.68) gated by mask water bit (1=water; 0 fill excluded); sea-ice cells retained as valid cold water",
+  "ocean_erddap_stride": 5,
+  "ocean_precedence": "NOAA/GLERL CoastWatch GLSEA wins everywhere valid inside the Great Lakes rectangle (other sources never double-count there); MUR lake-valid cells win outside it on inland water; blended SST owns all remaining valid water",
+  "mur_source_name": "JPL GHRSST Level 4 MUR Global Foundation SST Analysis v4.1 (analysed_sst, degree_C; 1 km daily)",
+  "mur_source_url": "https://coastwatch.pfeg.noaa.gov/erddap/griddap/jplMURSST41",
+  "mur_dataset_id": "jplMURSST41",
+  "mur_variable": "analysed_sst (degree_C, valid -3..40 admitted; _FillValue -7.768) gated by mask == 5 (open_lake; verified live: Victoria/Baikal/Tanganyika/Superior/Caspian lake cells read 5, seas read 1, shores read 2)",
+  "mur_erddap_stride": 20,
+  "buoys": [
+    "45001",
+    "45002",
+    "45132",
+    "45012",
+    "45005"
+  ],
+  "buoy_qc_tolerance_f": 4.0
+}

@@ -1,0 +1,1282 @@
+name: Update Great Lakes live environment
+run-name: Update Great Lakes live environment (${{ inputs.product || 'all' }})
+
+on:
+  # All cadence dispatches are owned by the existing external cron-job.org
+  # configuration. Do not add a second daily schedule here.
+  workflow_dispatch:
+    inputs:
+      product:
+        description: "Which product to update"
+        required: false
+        default: "all"
+        type: choice
+        options: ["all", "environmental", "halfhourly", "hourly", "daily", "weekly", "yearly", "wave_height", "water_temperature", "ice_coverage",
+                    "ice_thickness", "ice_type", "leaf_color",
+                    "water_clarity", "solar_radiation",
+                    "snow_coverage", "uv_index",
+                    "surface_pressure", "wave_direction", "wave_combined", "surface_currents", "aurora_global", "bacteria", "visibility", "humidity", "light_pollution", "air_quality", "fog", "dew_point", "gamefish",
+                    "wind_na", "air_temperature_na", "cloud_cover_na", "precipitation_na"]
+
+# Least privilege: product jobs only read the repo; only `publish` writes
+# back results and deploys Pages.
+permissions:
+  contents: read
+
+# Pinned to 24.04 for deterministic builds: GitHub migrates `ubuntu-latest`
+# to 26.04 beginning 2026-10-19, which must be validated before adopting.
+# Keep each cadence dispatch in its own queue. The daily, hourly, and
+# half-hourly cron jobs can fire at the same minute; one shared workflow
+# concurrency group would allow newer pending dispatches to replace the daily
+# run before its builders ever start. Pages deployments remain serialized by
+# the separate pages-publish job lock below.
+concurrency:
+  group: live-environment-${{ github.ref }}-${{ inputs.product || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  wave_height:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_height') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update wave height
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        # Exit 2 = source unavailable/invalid -> keep previous raster, stay green.
+        run: |
+          rc=0; python scripts/build_wave_height.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Wave source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-wave_height
+          path: |
+            site/wave_height
+            output/state/wave_height.json
+            site/kml/Great_Lakes_Live_Wave_Height.kml
+            site/kml/live/Great_Lakes_Live_Wave_Height.kml
+            kml/Great_Lakes_Live_Wave_Height.kml
+          if-no-files-found: warn
+          retention-days: 1
+
+  water_temperature:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'water_temperature') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update water temperature
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_water_temperature.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Temperature source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-water_temperature
+          path: |
+            site/water_temperature
+            site/water_temperature_continental
+            site/water_temperature_global
+            output/state/water_temperature.json
+            site/kml/Great_Lakes_Live_Water_Temperature.kml
+            site/kml/live/Great_Lakes_Live_Water_Temperature.kml
+            kml/Great_Lakes_Live_Water_Temperature.kml
+          if-no-files-found: warn
+          retention-days: 14
+
+  ice_coverage:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_coverage') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update ice coverage
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_ice_coverage.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Ice source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-ice_coverage
+          path: |
+            site/ice_coverage
+            output/state/ice_coverage.json
+            site/kml/Great_Lakes_Live_Ice_Coverage.kml
+            site/kml/live/Great_Lakes_Live_Ice_Coverage.kml
+            kml/Great_Lakes_Live_Ice_Coverage.kml
+          if-no-files-found: warn
+          retention-days: 14
+
+  ice_thickness:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_thickness') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update ice thickness
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_ice_thickness.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Ice thickness source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-ice_thickness
+          path: |
+            site/ice_thickness
+            output/state/ice_thickness.json
+            site/kml/Great_Lakes_Live_Ice_Thickness.kml
+            site/kml/live/Great_Lakes_Live_Ice_Thickness.kml
+            kml/Great_Lakes_Live_Ice_Thickness.kml
+          if-no-files-found: warn
+          retention-days: 14
+
+  ice_type:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'ice_type') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update ice type
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_ice_type.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Ice type source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-ice_type
+          path: |
+            site/ice_type
+            output/state/ice_type.json
+            site/kml/Great_Lakes_Live_Ice_Type.kml
+            site/kml/live/Great_Lakes_Live_Ice_Type.kml
+            kml/Great_Lakes_Live_Ice_Type.kml
+          if-no-files-found: warn
+          retention-days: 14
+
+  leaf_color:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'weekly') || inputs.product == 'leaf_color') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update leaf color
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_leaf_color.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Leaf source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-leaf_color
+          path: |
+            site/leaf_color
+            site/kml/Great_Lakes_Live_Leaf_Color.kml
+            site/kml/live/Great_Lakes_Live_Leaf_Color.kml
+            kml/Great_Lakes_Live_Leaf_Color.kml
+            output/state/leaf_color.json
+            output/state/leaf_color
+          if-no-files-found: warn
+          retention-days: 90
+
+  water_clarity:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'water_clarity') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update water clarity
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_water_clarity.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Clarity source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-water_clarity
+          path: |
+            site/water_clarity
+            site/kml/Great_Lakes_Live_Water_Clarity_Turbidity.kml
+            site/kml/live/Great_Lakes_Live_Water_Clarity_Turbidity.kml
+            kml/Great_Lakes_Live_Water_Clarity_Turbidity.kml
+            output/state/water_clarity.json
+            output/state/water_clarity
+          if-no-files-found: warn
+          retention-days: 14
+
+  solar_radiation:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'solar_radiation') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update solar radiation
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_solar_radiation.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Solar source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-solar_radiation
+          path: |
+            site/solar_radiation
+            site/kml/Great_Lakes_Live_Solar_Radiation.kml
+            site/kml/live/Great_Lakes_Live_Solar_Radiation.kml
+            kml/Great_Lakes_Live_Solar_Radiation.kml
+            output/state/solar_radiation.json
+            output/state/solar_radiation
+          if-no-files-found: warn
+          retention-days: 1
+
+  snow_coverage:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'snow_coverage') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update snow coverage
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_snow_coverage.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "::error::Snow source unavailable or stale; failing loudly instead of silently keeping the previous raster."; exit 2; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: success()
+        with:
+          name: site-snow_coverage
+          path: |
+            site/snow_coverage
+            site/kml/Great_Lakes_Live_Snow_Coverage.kml
+            site/kml/live/Great_Lakes_Live_Snow_Coverage.kml
+            kml/Great_Lakes_Live_Snow_Coverage.kml
+            output/state/snow_coverage.json
+            output/state/snow_coverage
+          if-no-files-found: warn
+          retention-days: 1
+
+  uv_index:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'uv_index') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update UV index
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_uv_index.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "UV source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-uv_index
+          path: |
+            site/uv_index
+            site/kml/Great_Lakes_Live_UV_Index.kml
+            site/kml/live/Great_Lakes_Live_UV_Index.kml
+            kml/Great_Lakes_Live_UV_Index.kml
+            output/state/uv_index.json
+            output/state/uv_index
+          if-no-files-found: warn
+          retention-days: 1
+
+  surface_pressure:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'surface_pressure') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update surface pressure
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_surface_pressure.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Pressure source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-surface_pressure
+          path: |
+            site/surface_pressure
+            site/kml/Great_Lakes_Live_Surface_Pressure.kml
+            site/kml/live/Great_Lakes_Live_Surface_Pressure.kml
+            kml/Great_Lakes_Live_Surface_Pressure.kml
+            output/state/surface_pressure.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  wave_direction:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_direction') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update wave direction
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_wave_direction.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Wave direction source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-wave_direction
+          path: |
+            site/wave_direction
+            site/kml/Great_Lakes_Live_Wave_Direction.kml
+            site/kml/live/Great_Lakes_Live_Wave_Direction.kml
+            kml/Great_Lakes_Live_Wave_Direction.kml
+            output/state/wave_direction.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  wave_combined:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'wave_combined') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update wave combined
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_wave_combined.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Wave combined source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-wave_combined
+          path: |
+            site/wave_combined
+            site/kml/Great_Lakes_Live_Wave_Height_Period_Direction.kml
+            site/kml/live/Great_Lakes_Live_Wave_Height_Period_Direction.kml
+            kml/Great_Lakes_Live_Wave_Height_Period_Direction.kml
+            output/state/wave_combined.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  surface_currents:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'surface_currents') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update surface currents
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_surface_currents.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Surface currents source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-surface_currents
+          path: |
+            site/surface_currents
+            site/kml/Great_Lakes_Live_Surface_Currents.kml
+            site/kml/live/Great_Lakes_Live_Surface_Currents.kml
+            kml/Great_Lakes_Live_Surface_Currents.kml
+            output/state/surface_currents.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  aurora_global:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'aurora_global') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update aurora global
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_aurora_global.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Aurora source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-aurora_global
+          path: |
+            site/aurora_global
+            site/kml/Global_Live_Ovation_Aurora_Forecast.kml
+            site/kml/live/Global_Live_Ovation_Aurora_Forecast.kml
+            kml/Global_Live_Ovation_Aurora_Forecast.kml
+            output/state/aurora_global.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  bacteria:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'daily' || inputs.product == 'bacteria') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update bacteria
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_bacteria.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Bacteria source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-bacteria
+          path: |
+            site/bacteria
+            site/kml/Great_Lakes_Live_Water_Quality.kml
+            site/kml/live/Great_Lakes_Live_Water_Quality.kml
+            kml/Great_Lakes_Live_Water_Quality.kml
+            output/state/bacteria.json
+            output/state/bacteria_stations.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  visibility:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'visibility') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update atmospheric visibility
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_visibility.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Visibility source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-visibility
+          path: |
+            site/visibility
+            site/kml/Great_Lakes_Live_Atmospheric_Visibility.kml
+            site/kml/live/Great_Lakes_Live_Atmospheric_Visibility.kml
+            kml/Great_Lakes_Live_Atmospheric_Visibility.kml
+            output/state/visibility.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  humidity:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'humidity') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update relative humidity
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_humidity.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Humidity source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-humidity
+          path: |
+            site/humidity
+            site/kml/Great_Lakes_Live_Relative_Humidity.kml
+            site/kml/live/Great_Lakes_Live_Relative_Humidity.kml
+            kml/Great_Lakes_Live_Relative_Humidity.kml
+            output/state/humidity.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  light_pollution:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'yearly') || inputs.product == 'light_pollution') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update light pollution
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_light_pollution.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Light-pollution source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-light_pollution
+          path: |
+            site/light_pollution
+            site/kml/Great_Lakes_Live_Light_Pollution.kml
+            site/kml/live/Great_Lakes_Live_Light_Pollution.kml
+            kml/Great_Lakes_Live_Light_Pollution.kml
+            output/state/light_pollution.json
+          if-no-files-found: warn
+          retention-days: 90
+
+  air_quality:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_quality') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update air quality
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_air_quality.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Air-quality source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-air_quality
+          path: |
+            site/air_quality
+            site/kml/Great_Lakes_Live_Air_Quality.kml
+            site/kml/live/Great_Lakes_Live_Air_Quality.kml
+            kml/Great_Lakes_Live_Air_Quality.kml
+            output/state/air_quality.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  fog:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'fog') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update fog risk
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_fog.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Fog source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-fog
+          path: |
+            site/fog
+            site/kml/Great_Lakes_Live_Fog_Risk.kml
+            site/kml/live/Great_Lakes_Live_Fog_Risk.kml
+            kml/Great_Lakes_Live_Fog_Risk.kml
+            output/state/fog.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  dew_point:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'dew_point') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update dew point
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_dew_point.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "Dew-point source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-dew_point
+          path: |
+            site/dew_point
+            site/kml/Great_Lakes_Live_Dew_Point.kml
+            site/kml/live/Great_Lakes_Live_Dew_Point.kml
+            kml/Great_Lakes_Live_Dew_Point.kml
+            output/state/dew_point.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  wind_na:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'wind_na') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update North American wind
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_wind_na.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "NA wind source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-wind_na
+          path: |
+            site/wind_na
+            site/wind_na_basin
+            site/wind_na_global
+            output/state/wind_na.json
+            site/kml/North_America_Live_Wind.kml
+            site/kml/live/North_America_Live_Wind.kml
+            kml/North_America_Live_Wind.kml
+          if-no-files-found: warn
+          retention-days: 1
+
+  air_temperature_na:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_temperature_na') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update North American air temperature
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_air_temperature_na.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "NA air temp source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-air_temperature_na
+          path: |
+            site/air_temperature_na
+            site/air_temperature_na_basin
+            site/air_temperature_na_global
+            site/kml/North_America_Live_Air_Temperature.kml
+            site/kml/live/North_America_Live_Air_Temperature.kml
+            kml/North_America_Live_Air_Temperature.kml
+            output/state/air_temperature_na.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  cloud_cover_na:
+    # Scheduled refreshes are owned by update_fast_live.yml (20-minute
+    # cloud cadence). Keep this builder for explicit full/environmental and
+    # single-product dispatches. The main publisher synchronizes newer live
+    # fast-layer files before deploying whenever this job is skipped.
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'cloud_cover_na') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update North American cloud cover
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_cloud_cover_na.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "NA cloud source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-cloud_cover_na
+          path: |
+            site/cloud_cover_na
+            site/cloud_cover_na_basin
+            site/cloud_cover_na_global
+            site/kml/North_America_Live_Cloud_Cover.kml
+            site/kml/live/North_America_Live_Cloud_Cover.kml
+            kml/North_America_Live_Cloud_Cover.kml
+            output/state/cloud_cover_na.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  precipitation_na:
+    # Scheduled refreshes are owned by update_fast_live.yml (5-minute
+    # cadence). Keep this builder for explicit full/environmental and
+    # single-product dispatches; publish_guard carries forward newer live
+    # files during routine main-workflow deploys.
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'precipitation_na') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update North American precipitation
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_precipitation_na.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "NA precipitation source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-precipitation_na
+          path: |
+            site/precipitation_na
+            site/precipitation_na_basin
+            site/precipitation_na_global
+            site/kml/North_America_Live_Precipitation.kml
+            site/kml/live/North_America_Live_Precipitation.kml
+            kml/North_America_Live_Precipitation.kml
+            output/state/precipitation_na.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  gamefish:
+    # Nine species, one matrix leg each: independent products, independent
+    # failures (same failure isolation as the twelve environment products).
+    # Runs on the weekly cadence (GLSEA daily SST + date-driven seasonal/diel).
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'weekly') || inputs.product == 'gamefish') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        species: [walleye, yellow_perch, lake_trout, steelhead, brown_trout,
+                  smallmouth_bass, northern_pike, muskellunge, lake_sturgeon,
+                  lake_whitefish, chinook_salmon, coho_salmon, largemouth_bass,
+                  burbot, cisco, sauger]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update game-fish gradient (${{ matrix.species }})
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        # Exit 2 = source unavailable/invalid -> keep previous raster, stay green.
+        run: |
+          rc=0; python scripts/build_gamefish.py --species ${{ matrix.species }} || rc=$?
+          if [ $rc -eq 2 ]; then echo "Gamefish ${{ matrix.species }} source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - name: Resolve KML filename
+        run: echo "KMLFILE=$(echo '${{ matrix.species }}' | tr 'a-z' 'A-Z')_LIVE.kml" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-gamefish-${{ matrix.species }}
+          path: |
+            site/gamefish_${{ matrix.species }}
+            output/state/gamefish_${{ matrix.species }}.json
+            site/kml/${{ env.KMLFILE }}
+            site/kml/live/${{ env.KMLFILE }}
+            kml/${{ env.KMLFILE }}
+          if-no-files-found: warn
+          retention-days: 90
+
+  notify-noaa:
+    # Chain the NOAA buoys repo into the 30-minute cadence: cron-job.org
+    # fires product=halfhourly here; this forwards a repository_dispatch
+    # so NOAA-Great-Lakes-Data-8-27-26 rebuilds on the same timer (its own
+    # GitHub schedules are disabled). Standalone + best-effort: never in
+    # publish's needs, never fails the run.
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'halfhourly') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Dispatch NOAA buoys rebuild
+        env:
+          TOKEN: ${{ secrets.NOAA_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "NOAA_DISPATCH_TOKEN not set; skipping NOAA chain."; exit 0; fi
+          code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/wyattleathorn7/NOAA-Great-Lakes-Data-8-27-26/dispatches \
+            -d '{"event_type":"halfhourly"}') || code="000"
+          echo "NOAA dispatch HTTP $code"
+          [ "$code" = "204" ] || echo "::warning::NOAA chain dispatch returned $code (expected 204)"
+
+  publish:
+    # Shared with fast_publish so full-site and fast-lane Pages deployments
+    # cannot overwrite one another while either is in flight.
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, fog, dew_point, wind_na, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
+    # Publish whatever succeeded; a single-product failure must not block
+    # the other products from reaching GitHub Pages.
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (always()) }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      actions: read
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # This job may wait behind another cadence's Pages deployment.
+          # Start from the latest tree after acquiring the publish lock so
+          # this full-site deployment cannot revert products published ahead
+          # of it while its builders were running.
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: artifacts
+      - name: Merge product artifacts into site/
+        run: |
+          shopt -s nullglob
+          echo "artifact dirs present:"
+          ls -la artifacts/
+          merged=0
+          # Multi-artifact layout: one subdir per artifact name.
+          for a in artifacts/site-*/; do
+            [ -d "$a" ] || continue
+            echo "merging: $a"
+            cp -r "$a/." ./
+            merged=$((merged+1))
+          done
+          # Single-artifact layout: download-artifact extracts one lone
+          # artifact FLAT into path/ (artifacts/site, artifacts/kml,
+          # artifacts/output) with no per-name subdir, so the glob above
+          # matches nothing. This silently deployed stale files until
+          # caught; handle it explicitly.
+          for t in site kml output; do
+            if [ -d "artifacts/$t" ]; then
+              echo "merging flat tree: artifacts/$t"
+              mkdir -p "$t"
+              cp -r "artifacts/$t/." "./$t/"
+              merged=$((merged+1))
+            fi
+          done
+          echo "merged $merged artifact trees"
+          if [ "$merged" -eq 0 ] && [ -n "$(ls -A artifacts 2>/dev/null)" ]; then
+            echo "ERROR: artifacts present but none merged; refusing to deploy stale files"
+            exit 1
+          fi
+          # Proof of application in the log (loud by design: a quiet stale
+          # deploy is worse than a red job).
+          git status --porcelain=v1 --untracked-files=no -- site kml output/state | head -30 || true
+          # NOTE: `head` closes the pipe after 30 lines, so plain
+          # `ls | head` dies with SIGPIPE under `pipefail` once the tree
+          # outgrows the pipe buffer — must not fail the publish job.
+          ls -R site | head -30 || true
+        shell: bash
+      # Same regression guard as the fast lane: never publish stale
+      # merge-lane copies of the 5-minute layers over fresher live ones.
+      - name: Guard against stale publish
+        run: |
+          python scripts/publish_guard.py \
+            --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --site site \
+            --all-products
+      - name: Verify LIVE WIND KML token matches metadata
+        run: python scripts/verify_wind_tokens.py
+      - name: Validate outputs
+        run: python scripts/validate_outputs.py
+      - name: Verify complete site integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site site \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Check and update publish ledger
+        run: |
+          python scripts/publish_ledger.py \
+            --site site \
+            --ledger output/state/publish_ledger.json
+      - name: Offline self-tests
+        run: python scripts/selftest.py
+      # Git commit + push are durable before deployment. GitHub Pages
+      # deployment is NOT atomic with Git: if deploy-pages fails after this
+      # push, main is ahead of the live site. The deployment record below
+      # plus the run summary keep both states independently identifiable,
+      # and the ledger prevents a later fast-lane artifact from deploying
+      # over the newer accepted repository state.
+      - name: Commit updated layers locally
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site kml output/state
+          # Permanent history rule: generated products must never enter Git.
+          # This fails closed until delivery moves fully to artifacts.
+          python scripts/git_generated_guard.py --staged
+          git commit -m "Auto-update live Great Lakes layers" || echo "nothing to commit"
+        shell: bash
+      # This publisher acquires the shared Pages lock before checkout and
+      # starts from the latest main tree. Other Pages publishers cannot push
+      # while this job holds that lock, so a rebase here only adds a long
+      # download/merge delay to large image commits. Push the validated tree
+      # directly; a rejected push fails closed instead of deploying content
+      # that is not on main. pages-recovery is synchronized explicitly below
+      # because a GITHUB_TOKEN push does not trigger another workflow.
+      - name: Push updated layers to repo
+        run: |
+          git status --porcelain=v1 --untracked-files=no -- site kml output/state | head -10 || true
+          git push origin HEAD:main
+        shell: bash
+      - name: Synchronize pages-recovery to published main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/sync_pages_recovery.py \
+            --remote origin --target-ref refs/heads/main \
+            --sync-ref refs/heads/pages-recovery \
+            --ancestry api --update api \
+            --repo "${{ github.repository }}"
+      - name: Record accepted repository revision
+        run: |
+          {
+            echo "### Accepted repository state"
+            echo "- Commit: \`$(git rev-parse HEAD)\`"
+            echo "- Site files: $(find site -type f | wc -l | tr -d ' ')"
+            echo "- Ledger: \`output/state/publish_ledger.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Stage immutable deployment payload
+        env:
+          STAGE_DIR: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_stage.sh
+      - name: Verify staged payload integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site "${{ runner.temp }}/pages-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Record deployment intent
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: publish
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_begin.sh
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        id: pages_artifact
+        with:
+          path: ${{ runner.temp }}/pages-payload
+      - name: Record Pages artifact identity
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+          ARTIFACT_NAME: github-pages
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: publish
+          RUN_HEAD_SHA: ${{ github.sha }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/deploy_state_artifact.sh
+      - name: Verify deployment payload is unchanged
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_verify.sh
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Record deployment success
+        if: success()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: bash scripts/deploy_state_finish.sh success
+      - name: Record deployment failure
+        if: failure()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
+        run: bash scripts/deploy_state_finish.sh failed
+      - name: Record Pages deployment result
+        if: success()
+        run: |
+          {
+            echo "### Pages deployment"
+            echo "- URL: ${{ steps.deployment.outputs.page_url }}"
+            echo "- Deployed artifact was built from commit: \`$(git rev-parse HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  forward:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: dispatch-forward-update-environment
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      # write: the forwarder fast-forwards pages-recovery when it is strictly
+      # behind main (never force), so one failed persist cannot deadlock the
+      # whole cadence on the SHA-equality gate.
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Forward dispatch to pages-recovery
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORWARD_VALUE: ${{ inputs.product }}
+        run: |
+          python scripts/forward_dispatch.py \
+            --repo "${{ github.repository }}" \
+            --workflow update_environment.yml \
+            --source-ref "${{ github.ref }}" \
+            --target-ref refs/heads/pages-recovery \
+            --input "product=$FORWARD_VALUE" \
+            --expected-input product

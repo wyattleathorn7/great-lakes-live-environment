@@ -1,0 +1,211 @@
+name: Deploy retained Pages payload artifact
+
+# Artifact-mode recovery: deploys a previously uploaded github-pages payload
+# artifact without any Git checkout of the site rasters.  The payload is
+# resolved by id, staged with full content validation, and must match the
+# durable deployment lineage byte-for-byte before an intent is recorded.
+#
+# Every transition is written to the deployment-state ref through the
+# existing compare-and-swap helpers; this workflow never commits to main or
+# pages-recovery and never touches Git-tracked rasters.
+#
+# The github-pages environment (branch-policy protected) authorizes only
+# pages-recovery, so this workflow must be dispatched on that ref.
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: "Retained github-pages payload artifact id"
+        required: true
+        type: string
+      allow_rollback:
+        description: "Authorize deploying an older payload than the current one"
+        required: false
+        default: false
+        type: boolean
+      rollback_reason:
+        description: "Required when allow_rollback is true"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: write    # compare-and-swap update of the deployment-state ref
+  pages: write
+  id-token: write
+  actions: read      # read the payload artifact and this run's uploaded identity
+
+concurrency:
+  group: pages-publish
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout trusted tooling (no site content)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install payload validation dependencies
+        run: pip install "pillow>=10.1"
+      - name: Fetch deployment state (authoritative lineage)
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+        run: |
+          mkdir -p "$STATE_DIR"
+          python scripts/deployment_state_ref.py fetch \
+            --out "$STATE_DIR/deployment_state.json" \
+            --sha-out "$STATE_DIR/deployment_state.sha"
+      - name: Resolve artifact identity and recorded lineage
+        id: lineage
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          python scripts/artifact_recovery.py resolve \
+            --repo "${{ github.repository }}" \
+            --artifact-id "$ARTIFACT_ID" > "$RUNNER_TEMP/identity.json"
+          cat "$RUNNER_TEMP/identity.json"
+          python scripts/artifact_recovery.py lineage \
+            --state "$STATE_DIR/deployment_state.json" \
+            --artifact-id "$ARTIFACT_ID" > "$RUNNER_TEMP/lineage.json"
+          cat "$RUNNER_TEMP/lineage.json"
+          python - "$RUNNER_TEMP/identity.json" "$RUNNER_TEMP/lineage.json" <<'PY'
+          import json, os, sys
+          identity = json.load(open(sys.argv[1]))
+          lineage = json.load(open(sys.argv[2]))
+          # Exact identity: the artifact bytes must be the ones recorded as
+          # deployed (same artifact id AND same archive digest).
+          if identity["digest"] != lineage["artifact_digest"]:
+              raise SystemExit(
+                  f"FAIL: artifact digest {identity['digest']} != recorded "
+                  f"{lineage['artifact_digest']}")
+          with open(os.environ["GITHUB_ENV"], "a") as out:
+              out.write(f"LINEAGE_COMMIT={lineage['commit']}\n")
+              out.write(f"LINEAGE_TOTAL_BYTES={lineage.get('total_bytes') or ''}\n")
+          print(f"identity OK: artifact {identity['artifact_id']} digest "
+                f"matches recorded deployment of {lineage['commit']}")
+          PY
+      - name: Download and stage payload
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: |
+          python scripts/artifact_recovery.py download \
+            --repo "${{ github.repository }}" \
+            --artifact-id "$ARTIFACT_ID" \
+            --out "$RUNNER_TEMP/payload.zip"
+          python scripts/artifact_recovery.py stage \
+            --zip "$RUNNER_TEMP/payload.zip" \
+            --out "$RUNNER_TEMP/payload" \
+            --manifest "$RUNNER_TEMP/payload-manifest.json"
+      - name: Verify payload manifest against the recorded deployment
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+        run: |
+          set -euo pipefail
+          flag=""
+          [ "$ALLOW_ROLLBACK" = "true" ] && flag="--allow-rollback"
+          python scripts/artifact_recovery.py verify \
+            --payload "$RUNNER_TEMP/payload" \
+            --state "$STATE_DIR/deployment_state.json" $flag \
+            | tee "$RUNNER_TEMP/verify.json"
+          python - "$RUNNER_TEMP/verify.json" "$LINEAGE_TOTAL_BYTES" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          recorded = sys.argv[2]
+          # Per-product SHA-256 manifests were enforced by verify().  The
+          # composite manifest is normalized for .nojekyll (the Pages
+          # artifact omits that zero-byte marker), so identity is completed
+          # by the exact byte total when the lineage records it.
+          print(f"staged payload: {report['files']} files, "
+                f"{report['total_bytes']} bytes, manifest "
+                f"{report['manifest_sha256'][:16]}, normalization "
+                f"{report['normalization']}")
+          if recorded:
+              if int(report["total_bytes"]) != int(recorded):
+                  raise SystemExit(
+                      f"FAIL: payload bytes {report['total_bytes']} != "
+                      f"recorded {recorded}")
+              print(f"byte total matches the recorded deployment: {recorded}")
+          else:
+              print("note: lineage record has no byte total; product "
+                    "manifests and archive digest carry the identity")
+          PY
+      - name: Record deployment intent
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: artifact_deploy
+          SITE: ${{ runner.temp }}/payload
+          # No repository checkout holds the ledger; the deployed-state and
+          # high-water checks still run. Rollbacks are cleared only by the
+          # explicit allow_rollback + reason + operator record below.
+          LEDGER: ${{ runner.temp }}/absent-ledger.json
+          COMMIT: ${{ env.LINEAGE_COMMIT }}
+          ALLOW_ROLLBACK: ${{ inputs.allow_rollback }}
+          ROLLBACK_REASON: ${{ inputs.rollback_reason }}
+          OPERATOR: ${{ github.actor }}
+        run: bash scripts/deploy_state_begin.sh
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        id: pages_artifact
+        with:
+          path: ${{ runner.temp }}/payload
+      - name: Record Pages artifact identity
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+          ARTIFACT_NAME: github-pages
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: artifact_deploy
+          COMMIT: ${{ env.LINEAGE_COMMIT }}
+          RUN_HEAD_SHA: ${{ github.sha }}
+          REPOSITORY_ID: ${{ github.repository_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/deploy_state_artifact.sh
+      - name: Verify deployment payload is unchanged
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/payload
+        run: bash scripts/deploy_state_verify.sh
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Record deployment success
+        if: success()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: bash scripts/deploy_state_finish.sh success
+      - name: Record deployment failure
+        if: failure()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
+        run: bash scripts/deploy_state_finish.sh failed
+      - name: Verify live site parity with the deployed manifest
+        if: success()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+        run: |
+          python scripts/verify_live_site.py \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --site "$RUNNER_TEMP/payload" \
+            --deployment-state "$STATE_DIR/deployment_state.json" \
+            --source-commit "$LINEAGE_COMMIT" \
+            --report "$RUNNER_TEMP/live-report.json"

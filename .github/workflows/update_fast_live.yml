@@ -1,0 +1,361 @@
+name: Fast live refresh (NA precipitation + NA cloud cover)
+
+# Dedicated 5-minute refresh for the two fastest-moving layers. This
+# workflow exists because the main workflow's full cycle (all products +
+# game-fish matrix + full validation + repo commit, ~20-30 min, serialized)
+# cannot keep 5-minute sources fresh, and requesting many frequent
+# schedules on one workflow gets GitHub-throttled into hour-long gaps.
+#
+# Design for speed AND safety:
+# - Only 2 product jobs + one persistence job (no gamefish, no selftest).
+# - Main-ref dispatches only forward to pages-recovery; the forwarded run
+#   builds and validates against main.
+# - Persistence validates product freshness and the authoritative
+#   deployed/high-water state, commits only generated paths to main,
+#   synchronizes pages-recovery through the GitHub API (never force), and
+#   then dispatches the deployment-only workflow. There are no in-run Pages
+#   uploads or deployments here.
+# - Precipitation builds on every 5-minute dispatch. The full multi-satellite
+#   cloud mosaic runs at UTC minutes :00, :20, and :40 because its full build
+#   takes roughly 16-20 minutes. Other dispatches persist precipitation while
+#   carrying forward the currently live cloud mosaic.
+# - The deployment-only workflow owns the protected github-pages environment
+#   and shares one Pages lock with the main publisher, so independently
+#   completed product builds cannot race full-site deployments.
+# - The loud artifact merge (fail rather than deploy stale) is duplicated
+#   here: a quiet stale deploy is worse than a red job.
+#
+# Expected: precipitation can be persisted on each 5-minute dispatch; cloud
+# mosaics on the 20-minute cadence. GitHub dispatch and Pages queue latency
+# remain variable.
+
+on:
+  # No GitHub schedule: cron-job.org dispatches this every five minutes.
+  # force_cloud is for an operator-requested immediate cloud mosaic.
+  workflow_dispatch:
+    inputs:
+      force_cloud:
+        description: "Run the slower cloud mosaic immediately"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  # The full environment publisher and the fast publishers share one Pages
+  # deployment lock. GitHub keeps only one pending job per concurrency group,
+  # so a stream of five-minute fast publishers can otherwise replace a
+  # waiting full-site publish. Keep fast builds running, but defer persistence
+  # and the deployment handoff whenever a full environment workflow is
+  # queued or running.
+  full_refresh_gate:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    outputs:
+      active: ${{ steps.check.outputs.active }}
+    steps:
+      - name: Check for an active full environment refresh
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?branch=main&per_page=100")"
+          active="$(jq --arg current "$CURRENT_RUN_ID" '
+            [.workflow_runs[]
+             | select((.id | tostring) != $current)
+             | select((.name // "") | startswith("Update Great Lakes live environment"))
+             | select(.status == "queued" or .status == "pending" or
+                      .status == "requested" or .status == "waiting" or
+                      .status == "in_progress")]
+            | length
+          ' <<< "$runs")"
+          if [ "$active" -gt 0 ]; then
+            echo "A full environment refresh is active; fast Pages publication will defer."
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No full environment refresh is active; fast Pages publication may proceed."
+            echo "active=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  precipitation_na:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
+    # Independent product queue: the sub-5-minute precipitation builder
+    # must not wait behind the slower global cloud mosaic.
+    concurrency:
+      group: fast-precipitation-na
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Slim deps: keep this list covering the job's imports —
+      # build_precipitation_na needs scipy (crossfade/resample/despeckle),
+      # rasterio (+affine) for the OPERA reproject, and eccodes for GFS
+      # GRIB reads. (Full requirements.txt carries planetary/etc. for the
+      # heavy products; installing all of it 3x per 5-minute cycle is the
+      # bulk of runner time.)
+      - name: Install dependencies
+        run: pip install "numpy>=1.26" "pillow>=10.1" "scipy>=1.10" "rasterio>=1.3" "eccodes>=2.30"
+      - name: Update NA precipitation
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_precipitation_na.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "NA precipitation source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-precipitation_na
+          path: |
+            site/precipitation_na
+            site/precipitation_na_basin
+            site/precipitation_na_global
+            site/kml/North_America_Live_Precipitation.kml
+            site/kml/live/North_America_Live_Precipitation.kml
+            kml/North_America_Live_Precipitation.kml
+            output/state/precipitation_na.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  cloud_cadence:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
+    # Evaluate the 20-minute cadence in a tiny independent job. The result is
+    # consumed by cloud_cover_na's job-level if, before cloud concurrency is
+    # acquired. Precipitation has no dependency on this check.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.cadence.outputs.run }}
+    steps:
+      - id: cadence
+        name: Check 20-minute cloud cadence
+        shell: bash
+        run: |
+          minute="$(date -u +%M)"
+          if (( 10#$minute % 20 == 0 )); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Cloud mosaic due at UTC minute $minute."
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Cloud mosaic not due at UTC minute $minute; precipitation can publish without waiting for cloud."
+          fi
+
+  cloud_cover_na:
+    # Evaluate cadence before acquiring the concurrency slot. Non-due
+    # 5-minute dispatches must skip immediately so they never queue behind
+    # a slow mosaic or delay the independent precipitation publisher.
+    needs: [cloud_cadence]
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.force_cloud || needs.cloud_cadence.outputs.run == 'true') }}
+    concurrency:
+      group: fast-cloud-cover-na
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      # Match the full builder's render capabilities: rasterio is required
+      # for the GDPS polar cloud blend, not just an optional speed enhancement.
+      # Keep the remaining dependency set slim while preserving that output.
+      - name: Install dependencies
+        run: pip install "numpy>=1.26" "pillow>=10.1" "h5netcdf>=1.0" "h5py>=3.0" "pyproj>=3.6" "scipy>=1.10" "rasterio>=1.3"
+      - name: Update NA cloud cover
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          rc=0; python scripts/build_cloud_cover_na.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "NA cloud source unavailable; previous raster kept."; exit 0; fi
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: site-cloud_cover_na
+          path: |
+            site/cloud_cover_na
+            site/cloud_cover_na_basin
+            site/cloud_cover_na_global
+            site/kml/North_America_Live_Cloud_Cover.kml
+            site/kml/live/North_America_Live_Cloud_Cover.kml
+            kml/North_America_Live_Cloud_Cover.kml
+            output/state/cloud_cover_na.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  notify-ais:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' }}
+    # Chain the AIS repo into the 5-minute cadence: cron-job.org fires this
+    # workflow every 5 min; this forwards a repository_dispatch so
+    # great-lakes-live-tracking-8-31-26 rebuilds on the same timer (its own
+    # GitHub schedule is disabled). Standalone + best-effort: never in
+    # fast_publish's needs, never fails the run.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Dispatch AIS rebuild
+        env:
+          TOKEN: ${{ secrets.AIS_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "AIS_DISPATCH_TOKEN not set; skipping AIS chain."; exit 0; fi
+          code=$(curl -sS -o /dev/null -w "%{http_code}" -X POST \
+            -H "Authorization: Bearer $TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/wyattleathorn7/great-lakes-live-tracking-8-31-26/dispatches \
+            -d '{"event_type":"five_min"}') || code="000"
+          echo "AIS dispatch HTTP $code"
+          [ "$code" = "204" ] || echo "::warning::AIS chain dispatch returned $code (expected 204)"
+
+  persist:
+    # Single serialization point: validated builder outputs are committed to
+    # main before any Pages deployment can be recorded as successful.
+    needs: [precipitation_na, cloud_cover_na, full_refresh_gate]
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && needs.full_refresh_gate.outputs.active != 'true' && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write   # dispatch the deployment-only workflow
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - name: Configure commit identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Install validation dependencies
+        run: pip install "pillow>=10.1"
+      - name: Download precipitation artifact
+        if: needs.precipitation_na.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site-precipitation_na
+          path: artifacts/site-precipitation_na
+      - name: Download cloud artifact
+        if: needs.cloud_cover_na.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site-cloud_cover_na
+          path: artifacts/site-cloud_cover_na
+      - name: Fetch authoritative deployment state
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/deployment-state"
+          python scripts/deployment_state_ref.py fetch \
+            --out "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --sha-out "$RUNNER_TEMP/deployment-state/deployment_state.sha"
+      - name: Persist generated outputs to main
+        id: persist
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          args=()
+          [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
+          [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
+          rc=0
+          out=$(python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}") || rc=$?
+          printf '%s\n' "$out"
+          commit=$(printf '%s\n' "$out" | sed -n 's/^content_commit=//p' | tail -1)
+          [ -n "$commit" ] || { echo "FAIL: persistence produced no commit"; exit 1; }
+          echo "content_commit=$commit" >> "$GITHUB_OUTPUT"
+          # Exit 3 = at least one artifact was rejected while every valid
+          # artifact was committed. Keep going so the valid layers deploy,
+          # then fail the run loudly in the final step (never silently).
+          if [ "$rc" -eq 3 ]; then
+            echo "::error::Fast-lane persistence rejected at least one artifact; valid artifacts were committed as $commit."
+            echo "partial=1" >> "$GITHUB_OUTPUT"
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
+      - name: Synchronize pages-recovery to persisted main
+        # always(): a persist step that pushed a commit and then failed (e.g.
+        # a rejected artifact) must not strand pages-recovery behind main --
+        # the forward gate would refuse every later cadence dispatch.
+        if: ${{ always() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/sync_pages_recovery.py \
+            --remote origin --target-ref refs/heads/main \
+            --sync-ref refs/heads/pages-recovery \
+            --ancestry api --update api \
+            --repo "${{ github.repository }}"
+      - name: Dispatch deployment-only workflow
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/dispatch_deployment.py \
+            --repo "${{ github.repository }}" \
+            --target-sha "${{ steps.persist.outputs.content_commit }}" \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --checkout .
+      - name: Fail when an artifact was rejected
+        # Runs after the valid artifacts were committed and dispatched: the
+        # run stays red so a rejected layer can never be forgotten.
+        if: ${{ steps.persist.outputs.partial == '1' }}
+        run: |
+          echo "::error::One or more fast-lane artifacts failed the persistence contract; see REJECT lines above." >&2
+          exit 1
+
+  forward:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: dispatch-forward-update-fast-live
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      # write: the forwarder fast-forwards pages-recovery when it is strictly
+      # behind main (never force), so one failed persist cannot deadlock the
+      # whole cadence on the SHA-equality gate.
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Forward dispatch to pages-recovery
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FORWARD_VALUE: ${{ inputs.force_cloud }}
+        run: |
+          python scripts/forward_dispatch.py \
+            --repo "${{ github.repository }}" \
+            --workflow update_fast_live.yml \
+            --source-ref "${{ github.ref }}" \
+            --target-ref refs/heads/pages-recovery \
+            --input "force_cloud=$FORWARD_VALUE" \
+            --expected-input force_cloud
