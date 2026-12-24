@@ -221,7 +221,8 @@ class HandoffTests(unittest.TestCase):
         self.assertTrue(found)
         for name, retention in found.items():
             self.assertIsNotNone(retention, f"{name}: unbounded retention")
-            self.assertLessEqual(retention, 90, name)
+            self.assertEqual(retention, 1,
+                             f"{name}: zero-retention policy requires 1-day cap")
         for name in ("site-precipitation_na", "site-cloud_cover_na",
                      "site-snow_coverage", "site-wave_height"):
             self.assertEqual(found.get(name), 1, name)

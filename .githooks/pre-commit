@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+# Local pre-commit guard. Install with: git config core.hooksPath .githooks
+set -eu
+python3 scripts/git_generated_guard.py --staged
+python3 scripts/repo_size_guard.py --staged

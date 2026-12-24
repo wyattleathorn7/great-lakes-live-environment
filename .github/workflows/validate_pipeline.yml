@@ -50,6 +50,14 @@ jobs:
         run: python scripts/test_git_history_maintenance.py
       - name: Publishing handoff assembly tests
         run: python scripts/test_publish_payload.py
+      - name: Git growth policy tests
+        run: python scripts/test_git_policy.py
+      - name: Storage and cleanup policy tests
+        run: python scripts/test_storage_policy.py
+      - name: Git growth policy (committed content)
+        run: python scripts/repo_size_guard.py --history
+      - name: Git growth policy (packed size)
+        run: python scripts/repo_size_guard.py --pack-size
       - name: Validate configuration JSON
         run: |
           python - <<'PY'

@@ -229,8 +229,9 @@ jobs:
           [ "$code" = "204" ] || echo "::warning::AIS chain dispatch returned $code (expected 204)"
 
   persist:
-    # Single serialization point: validated builder outputs are committed to
-    # main before any Pages deployment can be recorded as successful.
+    # Single serialization point: validated builder outputs are staged into an
+    # immutable Pages payload artifact and deployed under the deployment-state
+    # CAS protocol. Generated products never enter Git history.
     needs: [precipitation_na, cloud_cover_na, full_refresh_gate]
     if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && needs.full_refresh_gate.outputs.active != 'true' && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
     concurrency:
@@ -238,16 +239,16 @@ jobs:
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      actions: write   # dispatch the deployment-only workflow
+      contents: write    # compare-and-swap update of the deployment-state ref
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: main
-      - name: Configure commit identity
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ref: pages-recovery
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
@@ -273,56 +274,106 @@ jobs:
           python scripts/deployment_state_ref.py fetch \
             --out "$RUNNER_TEMP/deployment-state/deployment_state.json" \
             --sha-out "$RUNNER_TEMP/deployment-state/deployment_state.sha"
-      - name: Persist generated outputs to main
+      - name: Stage validated fast-lane payload
         id: persist
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          cp -r site "$RUNNER_TEMP/fast-payload"
           args=()
           [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
           [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
           rc=0
           out=$(python scripts/persist_fast_outputs.py --checkout . "${args[@]}" \
+            --artifact-only --out "$RUNNER_TEMP/fast-payload" \
             --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
-            --push --commit-message "Persist fast-lane outputs run=${{ github.run_id }}") || rc=$?
+            --source-commit "${{ github.sha }}") || rc=$?
           printf '%s\n' "$out"
           commit=$(printf '%s\n' "$out" | sed -n 's/^content_commit=//p' | tail -1)
-          [ -n "$commit" ] || { echo "FAIL: persistence produced no commit"; exit 1; }
+          [ -n "$commit" ] || { echo "FAIL: staging produced no source commit"; exit 1; }
           echo "content_commit=$commit" >> "$GITHUB_OUTPUT"
           # Exit 3 = at least one artifact was rejected while every valid
-          # artifact was committed. Keep going so the valid layers deploy,
+          # artifact was staged. Keep going so the valid layers deploy,
           # then fail the run loudly in the final step (never silently).
           if [ "$rc" -eq 3 ]; then
-            echo "::error::Fast-lane persistence rejected at least one artifact; valid artifacts were committed as $commit."
+            echo "::error::Fast-lane persistence rejected at least one artifact; valid artifacts were staged for $commit."
             echo "partial=1" >> "$GITHUB_OUTPUT"
           elif [ "$rc" -ne 0 ]; then
             exit "$rc"
           fi
-      - name: Synchronize pages-recovery to persisted main
-        # always(): a persist step that pushed a commit and then failed (e.g.
-        # a rejected artifact) must not strand pages-recovery behind main --
-        # the forward gate would refuse every later cadence dispatch.
-        if: ${{ always() }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+      - name: Verify staged payload integrity
         run: |
-          python scripts/sync_pages_recovery.py \
-            --remote origin --target-ref refs/heads/main \
-            --sync-ref refs/heads/pages-recovery \
-            --ancestry api --update api \
-            --repo "${{ github.repository }}"
-      - name: Dispatch deployment-only workflow
+          python scripts/verify_site_integrity.py \
+            --site "$RUNNER_TEMP/fast-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+      - name: Stage immutable deployment payload
         env:
+          STAGE_DIR: ${{ runner.temp }}/pages-payload
+          SITE: ${{ runner.temp }}/fast-payload
+        run: bash scripts/deploy_state_stage.sh
+      - name: Record deployment intent
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: fast_publish
+          SITE: ${{ runner.temp }}/pages-payload
+          LEDGER: ${{ runner.temp }}/fast-payload/output/state/publish_ledger.json
+          COMMIT: ${{ github.sha }}
+          OPERATOR: ${{ github.actor }}
+        run: bash scripts/deploy_state_begin.sh
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        id: pages_artifact
+        with:
+          path: ${{ runner.temp }}/pages-payload
+      - name: Record Pages artifact identity
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+          ARTIFACT_NAME: github-pages
+          RUN_ID: ${{ github.run_id }}
+          JOB_NAME: fast_publish
+          COMMIT: ${{ github.sha }}
+          RUN_HEAD_SHA: ${{ github.sha }}
+          REPOSITORY_ID: ${{ github.repository_id }}
           GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/deploy_state_artifact.sh
+      - name: Verify deployment payload is unchanged
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          SITE: ${{ runner.temp }}/pages-payload
+        run: bash scripts/deploy_state_verify.sh
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Record deployment success
+        if: success()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: bash scripts/deploy_state_finish.sh success
+      - name: Record deployment failure
+        if: failure()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+          RUN_ID: ${{ github.run_id }}
+          DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
+        run: bash scripts/deploy_state_finish.sh failed
+      - name: Verify live site parity with the deployed manifest
+        if: success()
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
         run: |
-          python scripts/dispatch_deployment.py \
-            --repo "${{ github.repository }}" \
-            --target-sha "${{ steps.persist.outputs.content_commit }}" \
-            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
-            --checkout .
+          python scripts/verify_live_site.py \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --site "$RUNNER_TEMP/pages-payload" \
+            --deployment-state "$STATE_DIR/deployment_state.json" \
+            --source-commit "${{ github.sha }}" \
+            --report "$RUNNER_TEMP/live-report.json"
       - name: Fail when an artifact was rejected
-        # Runs after the valid artifacts were committed and dispatched: the
-        # run stays red so a rejected layer can never be forgotten.
+        # Runs after valid artifacts were deployed: the run stays red so a
+        # rejected layer can never be forgotten.
         if: ${{ steps.persist.outputs.partial == '1' }}
         run: |
           echo "::error::One or more fast-lane artifacts failed the persistence contract; see REJECT lines above." >&2

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "generated_prefixes": ["site/", "kml/", "output/"],
+  "generated_suffixes": [".npy"],
+  "generated_exact": ["deployment_state.json"],
+  "allowed_exceptions": [],
+  "limits": {
+    "warn_packed_bytes": 157286400,
+    "hard_packed_bytes": 262144000,
+    "max_blob_bytes": 52428800
+  },
+  "notes": "250 MiB hard packed-history ceiling, 150 MiB warning, 50 MiB maximum single blob. Exceptions require authorized=true and a reason."
+}

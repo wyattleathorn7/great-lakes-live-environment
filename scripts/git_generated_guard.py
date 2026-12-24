@@ -11,12 +11,15 @@ import sys
 from pathlib import Path
 
 GENERATED_PREFIXES = ("site/", "kml/", "output/")
+GENERATED_SUFFIXES = (".npy",)
 GENERATED_EXACT = {"deployment_state.json"}
 
 
 def is_generated(path: str) -> bool:
     normalized = str(path).replace("\\", "/").lstrip("./")
     if normalized in GENERATED_EXACT:
+        return True
+    if normalized.endswith(GENERATED_SUFFIXES):
         return True
     return any(normalized.startswith(prefix) for prefix in GENERATED_PREFIXES)
 

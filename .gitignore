@@ -1,7 +1,23 @@
+# Generated publication payloads (never commit new versions)
+site/
+kml/
+output/
+.snapshot_metadata/
+
+# Generated binary mask caches (largest source of historical Git bloat)
+*.npy
+
+# Build and transfer intermediates
+artifacts/
 output/raw/
 output/stage/
-artifacts/
+*.tmp
+*.part
+*.log
+*.zip
+
+# Tooling
 __pycache__/
 *.pyc
-
-raw/
+.pytest_cache/
+.DS_Store

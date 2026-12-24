@@ -59,6 +59,13 @@ def state(*, lkg=None, pins=(), product="p"):
 
 
 def run(records, st, *, strict=False):
+    # Legacy ring tests exercise the explicit 10/10 mode.
+    return sr.plan(records, st, now=NOW, strict_products=strict,
+                   success_limit=10, failed_limit=10)
+
+
+def run_zero(records, st, *, strict=False):
+    # Production default: zero historical snapshots, current LKG only.
     return sr.plan(records, st, now=NOW, strict_products=strict)
 
 
@@ -317,6 +324,52 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(called, [])
 
 
+class ZeroRetentionTests(unittest.TestCase):
+    def test_zero_mode_keeps_only_lkg(self):
+        records = [record(i) for i in range(1, 13)]
+        result = run_zero(records, state(lkg=1))
+        kept = [d for d in result["decisions"]
+                if d["tier"] == "success" and d["action"] == "keep"]
+        self.assertEqual([d["artifact_id"] for d in kept], ["1"])
+        self.assertEqual(len([d for d in result["decisions"]
+                              if d["action"] == "delete"]), 11)
+
+    def test_zero_mode_missing_lkg_blocks(self):
+        records = [record(i) for i in range(1, 13)]
+        result = run_zero(records, state())
+        self.assertIn("last-known-good", blocked_text(result))
+        self.assertFalse(any(d["action"] == "delete" for d in result["decisions"]))
+
+    def test_zero_mode_failed_snapshots_become_diagnostics(self):
+        records = [record(i, status="failed", mat=materiality(2))
+                   for i in range(1, 4)]
+        result = run_zero(records, state(lkg=99))
+        self.assertFalse(any(d["tier"] == "failed" and d["action"] == "keep"
+                             for d in result["decisions"]))
+        self.assertEqual(len([d for d in result["decisions"]
+                              if d["action"] == "delete"]), 3)
+        self.assertEqual(len(result["diagnostics"]), 3)
+
+    def test_zero_mode_pinned_failed_is_blocked_not_kept(self):
+        records = [record(1, status="failed", mat=materiality(2), pinned=True)]
+        result = run_zero(records, state(lkg=99, pins={1}))
+        entry = decision(result, 1)
+        self.assertEqual(entry["action"], "blocked")
+
+    def test_zero_mode_no_accumulation_across_repeated_runs(self):
+        for count in range(2, 8):
+            records = [record(i) for i in range(1, count + 1)]
+            result = run_zero(records, state(lkg=count))
+            kept = [d for d in result["decisions"]
+                    if d["tier"] == "success" and d["action"] == "keep"]
+            self.assertEqual(len(kept), 1, count)
+
+    def test_pin_rejects_full_snapshot_by_default(self):
+        with self.assertRaises(ValueError):
+            sr.pin({}, product="p", artifact_id="1", digest="d", reason="r",
+                   operator="o", now=NOW)
+
+
 class ProductAndStateTests(unittest.TestCase):
     def test_products_are_independent(self):
         records = ([record(i, "a") for i in range(1, 13)]
@@ -353,7 +406,7 @@ class ProductAndStateTests(unittest.TestCase):
     def test_pin_and_unpin(self):
         st = {}
         sr.pin(st, product="p", artifact_id="7", digest="d7", reason="keep",
-               operator="me", now=NOW)
+               operator="me", now=NOW, allow_full_snapshot=True)
         self.assertIn("7", st[sr.STATE_KEY]["products"]["p"]["pins"])
         sr.unpin(st, product="p", artifact_id="7")
         self.assertNotIn("7", st[sr.STATE_KEY]["products"]["p"]["pins"])

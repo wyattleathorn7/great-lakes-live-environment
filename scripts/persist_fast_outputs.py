@@ -238,6 +238,45 @@ def candidate_products(planned):
     return directories, {d: captured[d] for d in directories if d in captured}
 
 
+def apply_plan_artifact_only(out_dir, planned, state_path=None):
+    """Stage a validated fast-lane plan into an artifact-only payload tree.
+
+    Applies the exact same high-water gate as Git persistence, but never
+    stages or commits anything in Git.  Returns the number of files written.
+    """
+    out_dir = Path(out_dir)
+    if state_path is not None:
+        state_digest = _state_digest(state_path)
+        state = _load_state(state_path)
+        directories, products = candidate_products(planned)
+        missing = [d for d in directories if d not in products]
+        if missing:
+            raise PersistError(f"candidate metadata missing for {missing}")
+        problems = high_water_problems(products, state)
+        if problems:
+            for problem in problems:
+                print(f"REJECT {problem}")
+            raise PersistError(
+                f"{len(problems)} candidate problem(s); no payload staged")
+        print(f"high-water gate passed for {len(directories)} product dirs "
+              f"({len(products) * 2} deployed/high-water comparisons)")
+    for rel, source in sorted(planned.items()):
+        target = out_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+    if state_path is not None and _state_digest(state_path) != state_digest:
+        state = _load_state(state_path)
+        _, products = candidate_products(planned)
+        problems = high_water_problems(products, state)
+        if problems:
+            raise PersistError(
+                "deployment state changed before staging and candidates are "
+                f"now stale: {problems[0]}")
+        print("deployment state advanced before staging; candidates revalidated")
+    print(f"staged {len(planned)} generated files into artifact payload {out_dir}")
+    return len(planned)
+
+
 def _git(*args, check=True):
     result = subprocess.run(["git", *args], capture_output=True, text=True)
     if check and result.returncode != 0:
@@ -323,7 +362,15 @@ def main(argv=None):
     parser.add_argument("--check-only", action="store_true")
     parser.add_argument("--allow-generated-commit", action="store_true",
                         help="legacy/test only: permit generated paths in Git")
+    parser.add_argument("--artifact-only", action="store_true",
+                        help="stage validated outputs into --out without any Git commit")
+    parser.add_argument("--out", help="artifact-only payload directory")
+    parser.add_argument("--source-commit", default="",
+                        help="exact source commit identity to report for artifact-only mode")
     args = parser.parse_args(argv)
+    if args.artifact_only and not args.out:
+        print("FAIL: --artifact-only requires --out", file=sys.stderr)
+        return 2
     roots = {}
     for pair in args.artifact:
         if "=" not in pair:
@@ -344,9 +391,14 @@ def main(argv=None):
             raise PersistError(
                 "no artifacts to persist"
                 + (f" (rejected: {sorted(rejected)})" if rejected else ""))
-        commit = apply_plan(args.checkout, planned, args.commit_message,
-                            args.push, state_path=args.state,
-                            allow_generated=args.allow_generated_commit)
+        if args.artifact_only:
+            apply_plan_artifact_only(args.out, planned, state_path=args.state)
+            commit = args.source_commit or _git("-C", args.checkout,
+                                                "rev-parse", "HEAD").stdout.strip()
+        else:
+            commit = apply_plan(args.checkout, planned, args.commit_message,
+                                args.push, state_path=args.state,
+                                allow_generated=args.allow_generated_commit)
     except (OSError, PersistError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 1

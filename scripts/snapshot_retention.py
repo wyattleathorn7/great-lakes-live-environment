@@ -28,8 +28,8 @@ from pathlib import Path
 
 import deployment_state
 
-SUCCESS_LIMIT = 10
-FAILED_LIMIT = 10
+SUCCESS_LIMIT = 0
+FAILED_LIMIT = 0
 TOTAL_COVERAGE_LOSS_PCT = 1.0
 MAJOR_REGION_LOSS_PCT = 5.0
 CRITICAL_LOSS_PCT = 10.0
@@ -391,7 +391,8 @@ def _diagnostic(record, reason):
 
 
 def plan(records: list[dict], state: dict, *, now: dt.datetime | None = None,
-         strict_products: bool = False) -> dict:
+         strict_products: bool = False, success_limit: int = SUCCESS_LIMIT,
+         failed_limit: int = FAILED_LIMIT) -> dict:
     now = now or now_utc()
     grouped = defaultdict(list)
     non_snapshot = []
@@ -460,7 +461,7 @@ def plan(records: list[dict], state: dict, *, now: dt.datetime | None = None,
                 # LKG is always inside the 10, never an 11th entry.
                 ring = [lkg_record]
                 for record in ranked:
-                    if len(ring) >= SUCCESS_LIMIT:
+                    if len(ring) >= max(1, success_limit):
                         break
                     if record["artifact_id"] not in {
                             r["artifact_id"] for r in ring}:
@@ -528,10 +529,10 @@ def plan(records: list[dict], state: dict, *, now: dt.datetime | None = None,
                     record, "materiality unavailable; failed snapshot retained"))
         else:
             pinned = [r for r in qualifying if r["pinned"]]
-            if len(pinned) >= FAILED_LIMIT:
+            if len(pinned) >= failed_limit:
                 ordered_pins = _newest(pinned)
-                kept_failed = ordered_pins[:FAILED_LIMIT]
-                overflow_pins = ordered_pins[FAILED_LIMIT:]
+                kept_failed = ordered_pins[:failed_limit]
+                overflow_pins = ordered_pins[failed_limit:]
                 if overflow_pins:
                     blocked.append("pinned failed snapshots exceed ceiling")
                 for record in overflow_pins:
@@ -553,11 +554,9 @@ def plan(records: list[dict], state: dict, *, now: dt.datetime | None = None,
                                 record, tier="failed-overflow", action="delete",
                                 reason="all 10 failed slots pinned; lightweight diagnostic kept",
                                 diagnostic=True))
-                for record in minor:
-                    diagnostics.append(_diagnostic(record, "minor failure"))
             else:
                 ranked = _newest([r for r in qualifying if not r["pinned"]])
-                slots = FAILED_LIMIT - len(pinned)
+                slots = failed_limit - len(pinned)
                 kept_failed = pinned + ranked[:slots]
                 keep_ids = {r["artifact_id"] for r in kept_failed}
                 for record in qualifying:
@@ -565,17 +564,17 @@ def plan(records: list[dict], state: dict, *, now: dt.datetime | None = None,
                         decisions.append(_decision(
                             record, tier="failed", action="delete",
                             reason="older than newest 10 failed snapshots"))
-                for record in minor:
-                    diagnostics.append(_diagnostic(record, "minor failure"))
-                    if record["pinned"]:
-                        decisions.append(_decision(
-                            record, tier="minor", action="keep",
-                            reason="pinned minor failure retained"))
-                    else:
-                        decisions.append(_decision(
-                            record, tier="minor", action="delete",
-                            reason="minor failure: lightweight diagnostic kept",
-                            diagnostic=True))
+        for record in minor:
+            diagnostics.append(_diagnostic(record, "minor failure"))
+            if record["pinned"]:
+                decisions.append(_decision(
+                    record, tier="minor", action="keep",
+                    reason="pinned minor failure retained"))
+            else:
+                decisions.append(_decision(
+                    record, tier="minor", action="delete",
+                    reason="minor failure: lightweight diagnostic kept",
+                    diagnostic=True))
         for record in unknown:
             diagnostics.append(_diagnostic(
                 record, "workflow-run conclusion unknown; retained"))
@@ -728,9 +727,14 @@ def _entry(state: dict, product: str) -> dict:
 
 
 def pin(state: dict, *, product: str, artifact_id: str, digest: str,
-        reason: str, operator: str, now: dt.datetime | None = None) -> dict:
+        reason: str, operator: str, now: dt.datetime | None = None,
+        allow_full_snapshot: bool = False) -> dict:
     if not reason or not operator:
         raise ValueError("pin requires a reason and operator")
+    if not allow_full_snapshot:
+        raise ValueError(
+            "zero-retention policy forbids pinning full snapshots in Actions; "
+            "store protected recovery assets outside Actions")
     entry = _entry(state, product)
     pins = entry.setdefault("pins", {})
     pins[str(artifact_id)] = {

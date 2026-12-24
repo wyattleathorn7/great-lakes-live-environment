@@ -3025,14 +3025,22 @@ class WorkflowArtifactIdentityEnvTests(unittest.TestCase):
             self.assertEqual(self.violations(text), [], path.name)
             total += sum(1 for block in self.blocks(text)
                          if "deploy_state_artifact.sh" in block)
-        # One identity step in the full publisher, one in the deployment-only
-        # workflow, and one in the artifact-mode recovery workflow; the fast
-        # preparation workflow no longer uploads Pages.
-        self.assertEqual(total, 3)
-        fast = (REPO / ".github" / "workflows" / "update_fast_live.yml").read_text()
-        self.assertEqual(
-            [block for block in self.blocks(fast)
-             if "deploy_state_artifact.sh" in block], [])
+        # One identity step in each artifact-deploying workflow: the full
+        # publisher, the fast-lane publisher, the deployment-only recovery
+        # workflow, and the artifact-only recovery workflow.
+        self.assertEqual(total, 4)
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml", "deploy_artifact_only.yml"):
+            text = (REPO / ".github" / "workflows" / name).read_text()
+            steps = [block for block in self.blocks(text)
+                     if "deploy_state_artifact.sh" in block]
+            self.assertEqual(len(steps), 1, name)
+            self.assertIn("RUN_HEAD_SHA: ${{ github.sha }}", steps[0], name)
+        for name in ("update_environment.yml", "update_fast_live.yml"):
+            text = (REPO / ".github" / "workflows" / name).read_text()
+            step = next(block for block in self.blocks(text)
+                        if "deploy_state_artifact.sh" in block)
+            self.assertIn("COMMIT: ${{ github.sha }}", step, name)
 
     def test_checker_detects_missing_token(self):
         text = (REPO / ".github" / "workflows" / "deploy_pages_only.yml").read_text()
@@ -3413,28 +3421,36 @@ class PublisherSourceRefTests(unittest.TestCase):
     def _text(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
 
-    def test_every_publisher_checkout_uses_main(self):
-        for name in self.WORKFLOWS:
-            blocks = self.checkout_blocks(self._text(name))
-            self.assertTrue(blocks)
-            for block in blocks:
-                self.assertIn("ref: main", block, name)
+    def test_publish_checkout_uses_pages_recovery_and_other_jobs_use_main(self):
+        for name, publish_job in (("update_environment.yml", "publish"),
+                                  ("update_fast_live.yml", "persist")):
+            text = self._text(name)
+            jobs = DispatchForwardingWorkflowTests.jobs(text)
+            publish_blocks = self.checkout_blocks(jobs[publish_job])
+            self.assertEqual(len(publish_blocks), 1, name)
+            # The publishing jobs read trusted tooling and baseline site
+            # content from pages-recovery; they never commit to Git.
+            self.assertIn("ref: pages-recovery", publish_blocks[0], name)
+            self.assertNotIn("ref: main", publish_blocks[0], name)
+            main_checkouts = 0
+            for job, body in jobs.items():
+                if job == publish_job:
+                    continue
+                for block in self.checkout_blocks(body):
+                    self.assertIn("ref: main", block, f"{name}:{job}")
+                    main_checkouts += 1
+            self.assertGreater(main_checkouts, 0, name)
 
     def test_publish_jobs_keep_authorization_and_environment(self):
-        main = self._text("update_environment.yml")
-        fast = self._text("update_fast_live.yml")
-        recovery = self._text("deploy_pages_only.yml")
-        self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", main, re.M)), 1)
-        # Fast preparation never deploys; it hands off to the deployment-only
-        # workflow, which owns the protected environment.
-        self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", fast, re.M)), 0)
-        self.assertEqual(len(re.findall(r"^\s{6}name: github-pages$", recovery, re.M)), 1)
-        self.assertEqual(main.count("group: pages-publish"), 1)
-        self.assertEqual(fast.count("group: pages-publish"), 1)  # persist
-        self.assertEqual(recovery.count("group: pages-publish"), 1)
-        self.assertEqual(main.count("deploy-pages@"), 1)
-        self.assertEqual(fast.count("deploy-pages@"), 0)
-        self.assertEqual(recovery.count("deploy-pages@"), 1)
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
+            text = self._text(name)
+            self.assertEqual(
+                len(re.findall(r"^\s{6}name: github-pages$", text, re.M)), 1, name)
+            self.assertEqual(text.count("group: pages-publish"), 1, name)
+            self.assertEqual(text.count("deploy-pages@"), 1, name)
+            self.assertEqual(text.count("pages: write"), 1, name)
+            self.assertEqual(text.count("id-token: write"), 1, name)
 
     def test_publisher_inputs_unchanged(self):
         self.assertIn("product:", self._text("update_environment.yml"))
@@ -3698,12 +3714,22 @@ class DispatchForwardingWorkflowTests(unittest.TestCase):
             self.assertIn(f"--expected-input {input_name}", forward)
             self.assertIn("GITHUB_TOKEN: ${{ github.token }}", forward)
 
-    def test_fast_sync_runs_even_after_persist_failure(self):
+    def test_fast_partial_rejection_fails_loudly_after_deploy(self):
         text = self._text("update_fast_live.yml")
-        block = text.split(
-            "Synchronize pages-recovery to persisted main", 1)[1]
-        block = block.split("- name:", 1)[0]
-        self.assertIn("if: ${{ always() }}", block)
+        persist = self.jobs(text)["persist"]
+        stage = persist[persist.index("- name: Stage validated fast-lane payload"):
+                        persist.index("- name: Verify staged payload integrity")]
+        fail = persist[persist.index("- name: Fail when an artifact was rejected"):]
+        self.assertIn('if [ "$rc" -eq 3 ]', stage)
+        self.assertIn('echo "partial=1" >> "$GITHUB_OUTPUT"', stage)
+        self.assertIn('elif [ "$rc" -ne 0 ]; then', stage)
+        self.assertIn('exit "$rc"', stage)
+        self.assertIn("--artifact-only", stage)
+        self.assertLess(persist.index("deploy-pages@"),
+                        persist.index("- name: Fail when an artifact was rejected"))
+        self.assertIn("if: ${{ steps.persist.outputs.partial == '1' }}", fail)
+        self.assertIn("::error::", fail)
+        self.assertIn("exit 1", fail)
 
     def test_sync_workflow_is_manually_dispatchable(self):
         self.assertIn("workflow_dispatch:", self._text("sync-pages-recovery.yml"))
@@ -3735,16 +3761,24 @@ class DispatchForwardingWorkflowTests(unittest.TestCase):
         self.assertEqual(
             self._text("deploy_pages_only.yml").count("group: pages-publish"), 1)
 
-    def test_fast_publisher_forwards_once_and_never_publishes_in_run(self):
+    def test_fast_publisher_forwards_once_and_deploys_artifact_only(self):
         text = self._text("update_fast_live.yml")
         fast = self.jobs(text)
         self.assertEqual([name for name in fast if name == "forward"], ["forward"])
         for old_job in ("precipitation_publish", "cloud_publish", "fast_publish"):
             self.assertNotIn(old_job, fast)
-        for marker in ("upload-pages-artifact", "deploy-pages@",
+        # The fast lane deploys its own immutable Pages payload artifact, but
+        # generated products still never enter Git or get synced/handed off.
+        for marker in ("upload-pages-artifact@", "deploy-pages@",
                        "pages: write", "id-token: write", "name: github-pages",
-                       "Record deployment intent", "Record Pages artifact identity"):
-            self.assertNotIn(marker, text, marker)
+                       "Record deployment intent", "Record Pages artifact identity",
+                       "Verify deployment payload is unchanged",
+                       "--artifact-only"):
+            self.assertIn(marker, text, marker)
+        for forbidden in ("git add site", "git commit", "git push",
+                          "sync_pages_recovery.py", "dispatch_deployment.py"):
+            self.assertNotIn(forbidden, text, forbidden)
+        self.assertEqual(text.count("contents: write"), 2)  # persist + forward
 
     def test_workflow_level_group_is_ref_aware(self):
         self.assertIn(
@@ -3877,39 +3911,67 @@ class FastOutputPersistenceTests(unittest.TestCase):
             self.assertNotIn(forbidden, text)
         self.assertIn('"HEAD:main"', text)
 
-    def test_workflow_persists_before_synchronizing_and_dispatching(self):
+    def test_workflow_stages_artifact_only_payload_before_deploy(self):
         text = (REPO / ".github" / "workflows" /
                 "update_fast_live.yml").read_text()
         self.assertEqual(text.count("\n  persist:\n"), 1)
         persist = text[text.index("\n  persist:\n"):text.index("\n  forward:\n")]
         self.assertIn("group: pages-publish", persist)
         self.assertIn("contents: write", persist)
+        self.assertIn("pages: write", persist)
+        self.assertIn("id-token: write", persist)
+        self.assertIn("ref: pages-recovery", persist)
         self.assertIn("persist_fast_outputs.py", persist)
-        self.assertLess(persist.index('pillow'), persist.index("persist_fast_outputs.py"))
-        self.assertIn("git config user.name", persist)
-        self.assertIn("git config user.email", persist)
-        self.assertIn("--push", persist)
-        self.assertIn("sync_pages_recovery.py", persist)
-        self.assertIn("--update api", persist)
-        self.assertIn("dispatch_deployment.py", persist)
-        self.assertIn('--target-sha "${{ steps.persist.outputs.content_commit }}"',
-                      persist)
+        self.assertIn("--artifact-only", persist)
+        self.assertIn('--out "$RUNNER_TEMP/fast-payload"', persist)
+        self.assertIn('deployment_state_ref.py fetch', persist)
+        self.assertIn("verify_site_integrity.py", persist)
+        self.assertIn("deploy_state_stage.sh", persist)
+        self.assertIn("deploy_state_begin.sh", persist)
+        self.assertIn("upload-pages-artifact@", persist)
+        self.assertIn("deploy_state_artifact.sh", persist)
+        self.assertIn("deploy_state_verify.sh", persist)
+        self.assertIn("deploy-pages@", persist)
+        self.assertIn("verify_live_site.py", persist)
         self.assertIn("github.ref == 'refs/heads/pages-recovery'", persist)
-        self.assertLess(persist.index("persist_fast_outputs.py"),
-                        persist.index("sync_pages_recovery.py"))
-        self.assertLess(persist.index("sync_pages_recovery.py"),
-                        persist.index("dispatch_deployment.py"))
+        # Strict ordering: authoritative state -> high-water staging ->
+        # integrity -> immutable payload -> intent -> upload -> artifact
+        # identity -> payload verification -> deploy -> live parity.
+        markers = (
+            "deployment_state_ref.py fetch",
+            "persist_fast_outputs.py",
+            "Verify staged payload integrity",
+            "Stage immutable deployment payload",
+            "Record deployment intent",
+            "upload-pages-artifact@",
+            "Record Pages artifact identity",
+            "Verify deployment payload is unchanged",
+            "deploy-pages@",
+            "Verify live site parity with the deployed manifest",
+        )
+        positions = [persist.index(marker) for marker in markers]
+        self.assertEqual(positions, sorted(positions))
+        # Generated content never enters Git; no handoff to another workflow.
+        for forbidden in ("git config user.name", "git config user.email",
+                          "--push", "git add", "git commit", "git push",
+                          "sync_pages_recovery.py", "dispatch_deployment.py"):
+            self.assertNotIn(forbidden, persist, forbidden)
         for old_job in ("precipitation_publish", "cloud_publish"):
             self.assertNotIn(f"\n  {old_job}:\n", text)
 
-    def test_persistence_exports_the_exact_commit_for_the_handoff(self):
+    def test_persistence_exports_the_exact_source_commit(self):
         text = (REPO / ".github" / "workflows" /
                 "update_fast_live.yml").read_text()
         persist = text[text.index("\n  persist:\n"):text.index("\n  forward:\n")]
         self.assertIn("id: persist", persist)
-        self.assertIn("content_commit=", persist)
-        self.assertIn('>> "$GITHUB_OUTPUT"', persist)
-        self.assertIn("FAIL: persistence produced no commit", persist)
+        self.assertIn('--source-commit "${{ github.sha }}"', persist)
+        self.assertIn('sed -n \'s/^content_commit=//p\'', persist)
+        self.assertIn('echo "content_commit=$commit" >> "$GITHUB_OUTPUT"', persist)
+        self.assertIn("FAIL: staging produced no source commit", persist)
+        for marker in ("COMMIT: ${{ github.sha }}",
+                       "RUN_HEAD_SHA: ${{ github.sha }}",
+                       '--source-commit "${{ github.sha }}"'):
+            self.assertIn(marker, persist, marker)
 
     def _state_file(self, version, version_epoch, processing_epoch):
         entry = {"source_version": version, "version_epoch": version_epoch,
@@ -3949,6 +4011,65 @@ class FastOutputPersistenceTests(unittest.TestCase):
             work, planned, "msg", push=False, state_path=state,
             allow_generated=True)
         self.assertTrue(commit)
+
+    def test_artifact_only_staging_has_no_git_writes(self):
+        origin, work = self._repo()
+        before = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
+                                capture_output=True, text=True,
+                                check=True).stdout.strip()
+        planned = persist_fast_outputs.plan({self.PRODUCT: self._artifact()})
+        state = self._state_file("v1", None, 1797206520)
+        out = self.root / "payload"
+        count = persist_fast_outputs.apply_plan_artifact_only(
+            out, planned, state_path=state)
+        self.assertEqual(count, len(planned))
+        written = {p.relative_to(out).as_posix() for p in out.rglob("*")
+                   if p.is_file()}
+        self.assertEqual(written, set(planned))
+        for rel, source in planned.items():
+            self.assertEqual((out / rel).read_bytes(), source.read_bytes())
+        after = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
+                               capture_output=True, text=True,
+                               check=True).stdout.strip()
+        self.assertEqual(before, after)
+        self.assertEqual(subprocess.run(
+            ["git", "-C", str(work), "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout.strip(), "")
+        self.assertEqual(subprocess.run(
+            ["git", "-C", str(origin), "rev-parse", "refs/heads/main"],
+            capture_output=True, text=True, check=True).stdout.strip(), before)
+
+    def test_artifact_only_gate_rejects_stale_candidate_and_reports_source_commit(self):
+        _, work = self._repo()
+        artifact = self._artifact()
+        planned = persist_fast_outputs.plan({self.PRODUCT: artifact})
+        stale = self._state_file("na-precip-20261214-2155-r13",
+                                 1797285300, 1797285600)
+        out = self.root / "stale-payload"
+        with self.assertRaises(persist_fast_outputs.PersistError):
+            persist_fast_outputs.apply_plan_artifact_only(
+                out, planned, state_path=stale)
+        self.assertFalse(out.exists())
+        self.assertEqual(subprocess.run(
+            ["git", "-C", str(work), "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout.strip(), "")
+        fresh = self._state_file("v1", None, 1797206520)
+        out_ok = self.root / "fresh-payload"
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "persist_fast_outputs.py"),
+             "--checkout", str(work),
+             "--artifact", f"{self.PRODUCT}={artifact}",
+             "--artifact-only", "--out", str(out_ok), "--state", str(fresh),
+             "--source-commit", "abc1234"],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("content_commit=abc1234", result.stdout)
+        written = {p.relative_to(out_ok).as_posix() for p in out_ok.rglob("*")
+                   if p.is_file()}
+        self.assertEqual(written, set(planned))
+        self.assertEqual(subprocess.run(
+            ["git", "-C", str(work), "status", "--porcelain"],
+            capture_output=True, text=True, check=True).stdout.strip(), "")
 
     def test_all_six_variant_comparisons_are_checked(self):
         dirs = [f"precipitation_na{s}" for s in ("", "_basin", "_global")]
@@ -4081,47 +4202,70 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertIn("verify_site_integrity.py", text)
         self.assertIn("deploy-pages", text)
 
-    def test_main_commit_and_push_follow_integrity_gate(self):
+    def test_main_integrity_gates_precede_immutable_payload_staging(self):
         text = self.read("update_environment.yml")
-        gate = text.index("Verify complete site integrity")
-        self.assertLess(gate, text.index("git add site"))
-        self.assertLess(gate, text.index("git push origin"))
+        publish = DispatchForwardingWorkflowTests.jobs(text)["publish"]
+        gates = ("Guard against stale publish",
+                 "Verify LIVE WIND KML token matches metadata",
+                 "Validate outputs",
+                 "Verify complete site integrity",
+                 "Check and update publish ledger",
+                 "Offline self-tests")
+        stage = publish.index("Stage immutable deployment payload")
+        gate_positions = [publish.index(gate) for gate in gates]
+        self.assertEqual(gate_positions, sorted(gate_positions))
+        self.assertLess(max(gate_positions), stage)
+        self.assertIn("Merge product artifacts into site/", publish)
+        self.assertLess(publish.index("Merge product artifacts into site/"),
+                        min(gate_positions))
+        # Artifact-only delivery: no generated content in Git history.
+        for forbidden in ("git add site", "git push origin", "git commit",
+                          "sync_pages_recovery.py", "dispatch_deployment.py"):
+            self.assertNotIn(forbidden, publish, forbidden)
 
-    def test_ledger_update_follows_integrity_gate_and_precedes_commit(self):
+    def test_ledger_update_follows_integrity_gate_and_precedes_staging(self):
         text = self.read("update_environment.yml")
-        gate = text.index("Verify complete site integrity")
-        ledger = text.index("Check and update publish ledger")
+        publish = DispatchForwardingWorkflowTests.jobs(text)["publish"]
+        gate = publish.index("Verify complete site integrity")
+        ledger = publish.index("Check and update publish ledger")
+        stage = publish.index("Stage immutable deployment payload")
+        intent = publish.index("Record deployment intent")
         self.assertLess(gate, ledger)
-        self.assertLess(ledger, text.index("git add site"))
-        self.assertLess(ledger, text.index("git push origin"))
+        self.assertLess(ledger, stage)
+        self.assertLess(stage, intent)
+        self.assertIn("output/state/publish_ledger.json", publish)
 
     def test_deployment_identity_is_recorded(self):
         text = self.read("update_environment.yml")
-        self.assertLess(text.index("git push origin"),
-                        text.index("Record accepted repository revision"))
-        self.assertLess(text.index("Record accepted repository revision"),
-                        text.index("Record Pages deployment result"))
-        self.assertIn("steps.deployment.outputs.page_url", text)
+        publish = DispatchForwardingWorkflowTests.jobs(text)["publish"]
+        stage = publish.index("Stage immutable deployment payload")
+        record = publish.index("Record accepted source revision and payload manifest")
+        intent = publish.index("Record deployment intent")
+        result = publish.index("Record Pages deployment result")
+        self.assertLess(stage, record)
+        self.assertLess(record, intent)
+        self.assertLess(intent, result)
+        for marker in ("COMMIT: ${{ github.sha }}",
+                       "RUN_HEAD_SHA: ${{ github.sha }}",
+                       '--source-commit "${{ github.sha }}"',
+                       "steps.deployment.outputs.page_url"):
+            self.assertIn(marker, publish, marker)
 
-    def test_full_publisher_synchronizes_pages_recovery_after_main_push(self):
+    def test_full_publisher_records_accepted_revision_and_manifest(self):
         text = self.read("update_environment.yml")
-        push = text.index("git push origin HEAD:main")
-        sync = text.index("Synchronize pages-recovery to published main")
-        record = text.index("Record accepted repository revision")
-        stage = text.index("Stage immutable deployment payload")
-        self.assertLess(push, sync)
-        self.assertLess(sync, record)
-        self.assertLess(record, stage)
-        segment = text[sync:record]
-        self.assertIn("sync_pages_recovery.py", segment)
-        self.assertIn("--target-ref refs/heads/main", segment)
-        self.assertIn("--sync-ref refs/heads/pages-recovery", segment)
-        self.assertIn("--ancestry api", segment)
-        self.assertIn("--update api", segment)
-        self.assertIn('--repo "${{ github.repository }}"', segment)
-        self.assertIn("GITHUB_TOKEN: ${{ github.token }}", segment)
-        # A GITHUB_TOKEN push does not trigger another workflow; the sync is
-        # explicit rather than relying on the push event.
+        publish = DispatchForwardingWorkflowTests.jobs(text)["publish"]
+        stage = publish.index("Stage immutable deployment payload")
+        record = publish.index("Record accepted source revision and payload manifest")
+        intent = publish.index("Record deployment intent")
+        self.assertLess(stage, record)
+        self.assertLess(record, intent)
+        segment = publish[record:intent]
+        self.assertIn("payload_manifest", segment)
+        self.assertIn("${{ github.sha }}", segment)
+        self.assertIn("Staged payload manifest SHA-256", segment)
+        self.assertIn("actions: read", publish)
+        self.assertIn("ref: pages-recovery", publish)
+        self.assertNotIn("sync_pages_recovery.py", publish)
         self.assertNotIn("workflow_run:", text)
 
     @staticmethod
@@ -4142,21 +4286,26 @@ class WorkflowSafetyTests(unittest.TestCase):
         return next(block for block in self.steps(text)
                     if f"- name: {name}" in block)
 
-    def test_handoff_only_runs_after_successful_persistence_and_sync(self):
+    def test_fast_lane_deploys_only_after_integrity_and_intent_gates(self):
         fast = self.read("update_fast_live.yml")
-        persist = self._step(fast, "Persist generated outputs to main")
-        sync = self._step(fast, "Synchronize pages-recovery to persisted main")
-        handoff = self._step(fast, "Dispatch deployment-only workflow")
-        self.assertLess(fast.index(persist), fast.index(sync))
-        self.assertLess(fast.index(sync), fast.index(handoff))
-        for block in (sync, handoff):
-            self.assertNotIn("if: always()", block)
-            self.assertNotIn("if: failure()", block)
-            self.assertNotIn("continue-on-error", block)
-        self.assertIn("persist_fast_outputs.py", persist)
-        self.assertIn("--push", persist)
-        # The handoff consumes the commit persisted above, not HEAD by guess.
-        self.assertIn("steps.persist.outputs.content_commit", handoff)
+        persist = DispatchForwardingWorkflowTests.jobs(fast)["persist"]
+        markers = ("Verify staged payload integrity",
+                   "Stage immutable deployment payload",
+                   "Record deployment intent",
+                   "upload-pages-artifact@",
+                   "Record Pages artifact identity",
+                   "Verify deployment payload is unchanged",
+                   "deploy-pages@")
+        positions = [persist.index(marker) for marker in markers]
+        self.assertEqual(positions, sorted(positions))
+        for name in ("Record deployment success",
+                     "Verify live site parity with the deployed manifest",
+                     "Fail when an artifact was rejected"):
+            step = self._step(persist, name)
+            self.assertNotIn("if: always()", step)
+            self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("dispatch_deployment.py", fast)
+        self.assertNotIn("sync_pages_recovery.py", fast)
 
     def test_deployment_workflow_binds_source_run_and_artifact_identity(self):
         text = self.read("deploy_pages_only.yml")
@@ -4207,29 +4356,34 @@ class WorkflowSafetyTests(unittest.TestCase):
             self.assertNotIn(forbidden, text, forbidden)
 
     def test_all_publishing_paths_record_deployment_state(self):
-        # Fast preparation persists and hands off; the deployment-only
-        # workflow records the actual Pages state transitions.
-        fast = self.read("update_fast_live.yml")
-        self.assertEqual(fast.count("Record deployment intent"), 0)
-        self.assertEqual(fast.count("Record deployment success"), 0)
-        main = self.read("update_environment.yml")
-        self.assertEqual(main.count("Record deployment intent"), 1)
-        self.assertEqual(main.count("Record deployment success"), 1)
-        recovery = self.read("deploy_pages_only.yml")
-        self.assertEqual(recovery.count("Record deployment intent"), 1)
-        self.assertEqual(recovery.count("Record deployment success"), 1)
+        # Every artifact-only publishing path records the full deployment-state
+        # CAS protocol in its own job.
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
+            text = self.read(name)
+            for marker in ("Record deployment intent",
+                           "Record Pages artifact identity",
+                           "Verify deployment payload is unchanged",
+                           "Record deployment success",
+                           "Record deployment failure",
+                           "deploy_state_begin.sh", "deploy_state_artifact.sh",
+                           "deploy_state_verify.sh",
+                           "deploy_state_finish.sh success",
+                           "deploy_state_finish.sh failed"):
+                self.assertEqual(text.count(marker), 1, f"{name}:{marker}")
+        for name in ("update_environment.yml", "update_fast_live.yml"):
+            self.assertIn("verify_live_site.py", self.read(name), name)
 
     def test_state_intent_precedes_upload_and_success_follows_deploy(self):
-        for name in ("update_environment.yml", "deploy_pages_only.yml"):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
             text = self.read(name)
-            self.assertLess(text.index("Record deployment intent"),
-                            text.index("upload-pages-artifact"), name)
-            self.assertLess(text.index("deploy-pages"),
-                            text.index("Record deployment success"), name)
-        fast = self.read("update_fast_live.yml")
-        self.assertNotIn("Record deployment intent", fast)
-        self.assertNotIn("upload-pages-artifact", fast)
-        self.assertNotIn("deploy-pages", fast)
+            markers = ("Record deployment intent", "upload-pages-artifact",
+                       "Record Pages artifact identity",
+                       "Verify deployment payload is unchanged",
+                       "deploy-pages@", "Record deployment success")
+            positions = [text.index(marker) for marker in markers]
+            self.assertEqual(positions, sorted(positions), name)
 
     def test_only_publish_and_forward_jobs_get_write_permission(self):
         text = self.read("update_fast_live.yml")
@@ -4294,66 +4448,91 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertNotIn("working-directory: target", text)
 
     def test_no_site_mutation_between_intent_and_upload(self):
-        for name in ("update_environment.yml", "deploy_pages_only.yml"):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
             text = self.read(name)
             start = text.index("Record deployment intent")
             end = text.index("upload-pages-artifact", start)
             segment = text[start:end]
             for forbidden in ("download-artifact", "cp -r", "rm -",
-                              "mv ", "actions/checkout", "git checkout"):
-                self.assertNotIn(forbidden, segment, name)
-        fast = self.read("update_fast_live.yml")
-        self.assertNotIn("Record deployment intent", fast)
-        self.assertNotIn("upload-pages-artifact", fast)
+                              "mv ", "actions/checkout", "git checkout",
+                              "git add", "git commit", "git push"):
+                self.assertNotIn(forbidden, segment, f"{name}:{forbidden}")
+            self.assertIn("configure-pages@", segment, name)
 
     def test_payload_verification_between_upload_and_deploy(self):
-        for name, expected in (("update_environment.yml", 1),
-                               ("update_fast_live.yml", 0),
-                               ("deploy_pages_only.yml", 1)):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
             text = self.read(name)
             self.assertEqual(
-                text.count("Verify deployment payload is unchanged"),
-                expected, name)
-            position = 0
-            for _ in range(expected):
-                verify = text.index(
-                    "Verify deployment payload is unchanged", position)
-                upload = text.rindex("upload-pages-artifact", 0, verify)
-                deploy = text.index("deploy-pages", verify)
-                self.assertLess(upload, verify, name)
-                self.assertLess(verify, deploy, name)
-                position = verify + 1
+                text.count("Verify deployment payload is unchanged"), 1, name)
+            verify = text.index("Verify deployment payload is unchanged")
+            upload = text.rindex("upload-pages-artifact", 0, verify)
+            identity = text.rindex("Record Pages artifact identity", 0, verify)
+            deploy = text.index("deploy-pages@", verify)
+            self.assertLess(upload, identity, name)
+            self.assertLess(identity, verify, name)
+            self.assertLess(verify, deploy, name)
 
     def test_artifact_identity_recorded_before_deploy(self):
-        for name, expected in (("update_environment.yml", 1),
-                               ("update_fast_live.yml", 0),
-                               ("deploy_pages_only.yml", 1)):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml"):
             text = self.read(name)
-            self.assertEqual(text.count("Record Pages artifact identity"),
-                             expected, name)
-            position = 0
-            for _ in range(expected):
-                record = text.index("Record Pages artifact identity", position)
-                upload = text.rindex("upload-pages-artifact", 0, record)
-                deploy = text.index("deploy-pages", record)
-                self.assertLess(upload, record, name)
-                self.assertLess(record, deploy, name)
-                position = record + 1
+            self.assertEqual(text.count("Record Pages artifact identity"), 1, name)
+            record = text.index("Record Pages artifact identity")
+            upload = text.rindex("upload-pages-artifact", 0, record)
+            verify = text.index("Verify deployment payload is unchanged", record)
+            deploy = text.index("deploy-pages@", verify)
+            self.assertLess(upload, record, name)
+            self.assertLess(record, verify, name)
+            self.assertLess(verify, deploy, name)
+            for marker in (
+                    "ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}",
+                    "ARTIFACT_NAME: github-pages",
+                    "RUN_HEAD_SHA: ${{ github.sha }}",
+                    "REPOSITORY_ID: ${{ github.repository_id }}",
+                    "GITHUB_TOKEN: ${{ github.token }}",
+                    "GITHUB_REPOSITORY: ${{ github.repository }}"):
+                self.assertIn(marker, text, f"{name}:{marker}")
 
     def test_publish_jobs_request_actions_read(self):
         fast = self.read("update_fast_live.yml")
-        self.assertEqual(fast.count("actions: read"), 1)   # full_refresh_gate
-        self.assertEqual(fast.count("actions: write"), 2)  # persist + forward
-        self.assertEqual(self.read("update_environment.yml").count("actions: read"), 1)
-        self.assertEqual(self.read("deploy_pages_only.yml").count("actions: read"), 1)
-
-    def test_fast_lane_prepares_only_and_deploy_workflow_validates(self):
-        text = self.read("update_fast_live.yml")
-        self.assertNotIn("upload-pages-artifact", text)
-        self.assertNotIn("deploy-pages", text)
+        main = self.read("update_environment.yml")
         recovery = self.read("deploy_pages_only.yml")
-        self.assertLess(recovery.index("Verify complete site integrity"),
-                        recovery.index("upload-pages-artifact"))
+        self.assertEqual(fast.count("actions: read"), 1)   # full_refresh_gate
+        self.assertEqual(fast.count("actions: write"), 1)  # forward only
+        self.assertEqual(main.count("actions: read"), 1)   # publish
+        self.assertEqual(main.count("actions: write"), 1)  # forward only
+        self.assertEqual(recovery.count("actions: read"), 1)
+        for name, job in (("update_environment.yml", "publish"),
+                          ("update_fast_live.yml", "persist")):
+            body = DispatchForwardingWorkflowTests.jobs(self.read(name))[job]
+            self.assertNotIn("actions: write", body, f"{name}:{job}")
+        self.assertIn("actions: read",
+                      DispatchForwardingWorkflowTests.jobs(main)["publish"])
+        self.assertIn("actions: read",
+                      DispatchForwardingWorkflowTests.jobs(fast)["full_refresh_gate"])
+        self.assertIn("actions: read", recovery)
+
+    def test_all_publishers_validate_integrity_before_upload(self):
+        # The fast lane validates the staged fast-payload tree; the full and
+        # recovery publishers validate both the site and the staged payload.
+        integrity_steps = {
+            "update_environment.yml": ("Verify complete site integrity",
+                                       "Verify staged payload integrity"),
+            "update_fast_live.yml": ("Verify staged payload integrity",),
+            "deploy_pages_only.yml": ("Verify complete site integrity",
+                                      "Verify staged payload integrity"),
+        }
+        for name, steps in integrity_steps.items():
+            text = self.read(name)
+            stage = text.index("Stage immutable deployment payload")
+            intent = text.index("Record deployment intent")
+            upload = text.index("upload-pages-artifact")
+            self.assertLess(stage, intent, name)
+            self.assertLess(intent, upload, name)
+            for step in steps:
+                self.assertLess(text.index(step), intent, f"{name}:{step}")
 
 
 if __name__ == "__main__":

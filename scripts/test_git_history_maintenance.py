@@ -139,11 +139,25 @@ class CommitPathTests(unittest.TestCase):
             with self.assertRaises(persist_fast_outputs.PersistError):
                 persist_fast_outputs.apply_plan(
                     repo, {"site/a.png": Path("unused")}, "msg", False)
-        workflow = (Path(__file__).resolve().parent.parent
-                    / ".github" / "workflows" / "update_environment.yml").read_text()
-        guard_at = workflow.index("git_generated_guard.py --staged")
-        commit_at = workflow.index('git commit -m "Auto-update')
-        self.assertLess(guard_at, commit_at)
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / ".github" / "workflows" /
+                    "update_environment.yml").read_text()
+        # Artifact-only publication: no workflow writes generated products to Git.
+        for forbidden in ("git add site", "git commit -m", "git push origin"):
+            self.assertNotIn(forbidden, workflow, forbidden)
+        hook = (root / ".githooks" / "pre-commit").read_text()
+        self.assertIn("git_generated_guard.py --staged", hook)
+        ci = (root / ".github" / "workflows" / "validate_pipeline.yml").read_text()
+        self.assertIn("test_git_policy.py", ci)
+
+
+class DeployPathTests(unittest.TestCase):
+    def test_deploy_only_workflows_never_commit_or_push(self):
+        repo = Path(__file__).resolve().parent.parent
+        for name in ("deploy_pages_only.yml", "deploy_artifact_only.yml"):
+            text = (repo / ".github" / "workflows" / name).read_text()
+            self.assertNotIn("git commit", text, name)
+            self.assertNotIn("git push", text, name)
 
 
 class PolicyTests(unittest.TestCase):
