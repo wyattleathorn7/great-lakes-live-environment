@@ -216,16 +216,23 @@ def pins_for(state: dict, product: str) -> dict:
     return dict(product_state(state, product).get("pins") or {})
 
 
-def collect_runs(fetch_page, *, max_pages: int = 300) -> dict:
-    """Collect {run_id: conclusion} from paginated workflow-run listings."""
+def collect_runs(fetch_page, *, max_pages: int = 300,
+                 return_meta: bool = False) -> dict:
+    """Collect run conclusions and optionally report whether pagination completed."""
     runs = {}
+    complete = False
+    pages = 0
     for page in range(1, max_pages + 1):
+        pages = page
         data = fetch_page(page)
         items = data.get("workflow_runs") or []
         for item in items:
             runs[str(item.get("id"))] = item.get("conclusion")
         if len(items) < 100:
+            complete = True
             break
+    if return_meta:
+        return {"runs": runs, "complete": complete, "pages": pages}
     return runs
 
 
@@ -820,11 +827,16 @@ def main(argv=None):
         if not token:
             print(f"FAIL: {args.token_env} is not set", file=sys.stderr)
             return 2
-        runs = collect_runs(
+        cache = collect_runs(
             lambda page: fetch_runs_page(args.api_url, args.repo, token, page),
-            max_pages=args.max_pages)
-        Path(args.out).write_text(json.dumps(runs, indent=1, sort_keys=True) + "\n")
-        print(f"runs cached: {len(runs)} -> {args.out}")
+            max_pages=args.max_pages, return_meta=True)
+        Path(args.out).write_text(json.dumps(cache, indent=1, sort_keys=True) + "\n")
+        print(f"runs cached: {len(cache['runs'])}; complete={cache['complete']} "
+              f"pages={cache['pages']} -> {args.out}")
+        if not cache["complete"]:
+            print("FAIL: max-pages reached before workflow-run history was exhausted",
+                  file=sys.stderr)
+            return 1
         return 0
     if args.command == "prune":
         state = deployment_state.load(args.state)
