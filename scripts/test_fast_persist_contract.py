@@ -556,5 +556,38 @@ class CompletePublishingPathTests(unittest.TestCase):
         self.assertTrue(payload and payload_sha)
 
 
+class LiveBaselineTests(unittest.TestCase):
+    def test_materialize_from_live_server_and_fail_closed_on_missing(self):
+        import functools
+        import http.server
+        import threading
+        import fetch_live_baseline
+
+        served = self.root / "served"
+        (served / "wind_na").mkdir(parents=True)
+        (served / "wind_na" / "current.png").write_bytes(b"wind-png")
+        (served / "index.html").write_bytes(b"<html>ok</html>")
+        handler = functools.partial(http.server.SimpleHTTPRequestHandler,
+                                    directory=str(served))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            out = self.root / "baseline"
+            report = fetch_live_baseline.materialize(
+                served, out, base, workers=2, attempts=1)
+            self.assertEqual(report["files"], 3)
+            self.assertEqual((out / "wind_na" / "current.png").read_bytes(), b"wind-png")
+            (served / "index.html").unlink()
+            with self.assertRaises(RuntimeError):
+                fetch_live_baseline.materialize(served, self.root / "missing",
+                                                base, workers=2, attempts=1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main()

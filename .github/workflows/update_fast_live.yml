@@ -279,7 +279,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          cp -r site "$RUNNER_TEMP/fast-payload"
+          python scripts/fetch_live_baseline.py \
+            --site site \
+            --out "$RUNNER_TEMP/fast-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
           args=()
           [ -d artifacts/site-precipitation_na ] && args+=(--artifact "precipitation_na=artifacts/site-precipitation_na")
           [ -d artifacts/site-cloud_cover_na ] && args+=(--artifact "cloud_cover_na=artifacts/site-cloud_cover_na")
