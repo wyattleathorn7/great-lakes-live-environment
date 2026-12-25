@@ -4403,6 +4403,14 @@ class WorkflowSafetyTests(unittest.TestCase):
             self.read("update_environment.yml").count("contents: write"), 2)
         self.assertEqual(self.read("deploy_pages_only.yml").count("contents: write"), 1)
 
+    def test_post_deploy_parity_allows_cdn_settle(self):
+        verifier = (REPO / "scripts" / "verify_live_site.py").read_text()
+        self.assertIn("--settle-attempts", verifier)
+        self.assertIn("--settle-delay", verifier)
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_artifact_only.yml"):
+            self.assertIn("--settle-attempts", self.read(name), name)
+
     def test_freshness_gate_scoped_to_rebuilt_products(self):
         workflow = self.read("update_environment.yml")
         self.assertIn("Determine rebuilt products for freshness gate", workflow)

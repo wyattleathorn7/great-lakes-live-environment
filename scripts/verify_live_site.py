@@ -318,13 +318,25 @@ def main(argv=None):
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--timeout", type=int, default=60)
     parser.add_argument("--max-attempts", type=int, default=4)
+    parser.add_argument(
+        "--settle-attempts", type=int, default=1,
+        help="full verification attempts to allow Pages CDN propagation "
+             "after a deployment (default: 1)")
+    parser.add_argument("--settle-delay", type=int, default=20,
+                        help="seconds between settle attempts")
     args = parser.parse_args(argv)
 
-    report = verify(
-        args.base_url, args.site, args.deployment_state,
-        source_commit=args.source_commit, workers=args.workers,
-        timeout=args.timeout, max_attempts=args.max_attempts,
-        live_paths=args.live_paths)
+    for attempt in range(1, max(1, args.settle_attempts) + 1):
+        report = verify(
+            args.base_url, args.site, args.deployment_state,
+            source_commit=args.source_commit, workers=args.workers,
+            timeout=args.timeout, max_attempts=args.max_attempts,
+            live_paths=args.live_paths)
+        if report["ok"] or attempt >= args.settle_attempts:
+            break
+        print(f"live parity not yet settled (attempt {attempt}/"
+              f"{args.settle_attempts}); retrying in {args.settle_delay}s")
+        time.sleep(args.settle_delay)
     if args.report:
         _write_report(args.report, report)
     print(f"manifest: {report['manifest_sha256']}")

@@ -373,6 +373,7 @@ jobs:
             --site "$RUNNER_TEMP/pages-payload" \
             --deployment-state "$STATE_DIR/deployment_state.json" \
             --source-commit "${{ github.sha }}" \
+            --settle-attempts 4 --settle-delay 20 \
             --report "$RUNNER_TEMP/live-report.json"
       - name: Fail when an artifact was rejected
         # Runs after valid artifacts were deployed: the run stays red so a

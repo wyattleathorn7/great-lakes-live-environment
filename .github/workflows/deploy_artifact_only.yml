@@ -208,4 +208,5 @@ jobs:
             --site "$RUNNER_TEMP/payload" \
             --deployment-state "$STATE_DIR/deployment_state.json" \
             --source-commit "$LINEAGE_COMMIT" \
+            --settle-attempts 4 --settle-delay 20 \
             --report "$RUNNER_TEMP/live-report.json"

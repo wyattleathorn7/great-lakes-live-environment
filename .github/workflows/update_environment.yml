@@ -1242,6 +1242,7 @@ jobs:
             --site "${{ runner.temp }}/pages-payload" \
             --deployment-state "${{ runner.temp }}/deployment-state/deployment_state.json" \
             --source-commit "${{ github.sha }}" \
+            --settle-attempts 4 --settle-delay 20 \
             --report "${{ runner.temp }}/live-report.json"
       - name: Record Pages deployment result
         if: success()
