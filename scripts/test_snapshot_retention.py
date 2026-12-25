@@ -509,6 +509,17 @@ class ClassificationTests(unittest.TestCase):
         runs = sr.collect_runs(lambda page: pages.get(
             page, {"workflow_runs": []}))
         self.assertEqual(runs, {"1": "success", "2": "failure"})
+        cache = sr.collect_runs(lambda page: pages.get(
+            page, {"workflow_runs": []}), return_meta=True)
+        self.assertEqual(cache, {"runs": {"1": "success", "2": "failure"},
+                                 "complete": True, "pages": 1})
+
+    def test_collect_runs_marks_page_limit_as_incomplete(self):
+        page = {"workflow_runs": [{"id": i, "conclusion": "success"}
+                                  for i in range(100)]}
+        cache = sr.collect_runs(lambda _: page, max_pages=2, return_meta=True)
+        self.assertFalse(cache["complete"])
+        self.assertEqual(cache["pages"], 2)
 
     def test_run_conclusions(self):
         self.assertEqual(sr.classify_run("success"), "success")
