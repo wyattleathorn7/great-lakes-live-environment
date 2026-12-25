@@ -176,7 +176,7 @@ def _capture(site):
 
 
 def compare(state, candidate, ledger=None, allow_rollback=False,
-            payload_sha=None):
+            payload_sha=None, require_all=True):
     """Return {'pending', 'missing', 'regressions', 'ledger'} problem lists.
 
     Regressions are checked against BOTH the current deployed state and the
@@ -205,13 +205,14 @@ def compare(state, candidate, ledger=None, allow_rollback=False,
             if reason:
                 result["regressions"].append(
                     f"{directory}: {reason} ({label})")
-    for directory in sorted(floors):
-        if directory in (state.get("retired") or {}):
-            # Explicitly retired products may disappear from the candidate;
-            # their high-water entry is retained for stale-resurrection checks.
-            continue
-        if directory not in candidate:
-            result["missing"].append(f"{directory}: missing from candidate")
+    if require_all:
+        for directory in sorted(floors):
+            if directory in (state.get("retired") or {}):
+                # Explicitly retired products may disappear from the candidate;
+                # their high-water entry is retained for stale-resurrection checks.
+                continue
+            if directory not in candidate:
+                result["missing"].append(f"{directory}: missing from candidate")
     if ledger is not None:
         for directory, reason in publish_ledger.check_candidate(
                 ledger, candidate, require_all=True):
@@ -226,8 +227,9 @@ def compare(state, candidate, ledger=None, allow_rollback=False,
 
 
 def check(state, candidate, ledger=None, allow_rollback=False,
-          payload_sha=None):
-    result = compare(state, candidate, ledger, allow_rollback, payload_sha)
+          payload_sha=None, require_all=True):
+    result = compare(state, candidate, ledger, allow_rollback, payload_sha,
+                     require_all=require_all)
     return [p for key in ("pending", "missing", "regressions", "ledger")
             for p in result[key]]
 
@@ -246,7 +248,8 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
         if not candidate:
             raise ValueError("scoped deployment contains no selected product metadata")
         ledger = None  # The artifact persistence gate already checked these products.
-    problems = check(state, candidate, ledger, allow_rollback, payload_sha)
+    problems = check(state, candidate, ledger, allow_rollback, payload_sha,
+                     require_all=products is None)
     if problems:
         raise ValueError("; ".join(problems))
     if allow_rollback and (compare(state, candidate)["regressions"]
