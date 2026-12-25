@@ -533,45 +533,6 @@
    "source_version": "na-precip-20261220-1550-r13",
    "version_epoch": 1797781800
   },
-  "site/precipitation_na": {
-   "commit": "4b7f449cca8f5cf90eb12aced26a496a00dda096",
-   "current_png_sha256": "65bdb7e95e204029a61d856e328b0e80bebab551dee78b0c34bbc9aa0a9cf0a1",
-   "deployed_utc": "2026-12-25T14:18:01Z",
-   "legend_png_sha256": "e8cf994872846f94e2e679caa3f017f1098c3ddcaf65f8048b0abdba2819b5d7",
-   "manifest_sha256": "14a5454338ac7047992d60401bc90b336c3ad9ac3e4cc35af197906fdbe26fc0",
-   "metadata_sha256": "98ce549739dba05c5d9ac34a07dcbba6f869ebd9288a1376c75c3b40db6e343b",
-   "processing_epoch": 1798208220,
-   "processing_time_utc": "2026-12-25 09:17 AM EST",
-   "run_id": "51798119107",
-   "source_version": "na-precip-20261225-1415-r13",
-   "version_epoch": 1798208100
-  },
-  "site/precipitation_na_basin": {
-   "commit": "4b7f449cca8f5cf90eb12aced26a496a00dda096",
-   "current_png_sha256": "ab448d987780b2eb2cb31d12406e0e12ba8648dcbdf2ca8dde2c8709158dbd70",
-   "deployed_utc": "2026-12-25T14:18:01Z",
-   "legend_png_sha256": "203913d51093321825a8b897e9c13f573d8b5376494254f302ba41da2d4324ef",
-   "manifest_sha256": "19d0b649b9cfd93243f95a5979434995ad6b7b736f83b87b6fcb3b156aee07af",
-   "metadata_sha256": "f816577f651af127a015a82b8ff0fddcbf889b3d742b67243ecfd284a47f3c3b",
-   "processing_epoch": 1798208220,
-   "processing_time_utc": "2026-12-25 09:17 AM EST",
-   "run_id": "51798119107",
-   "source_version": "na-precip-20261225-1415-r13",
-   "version_epoch": 1798208100
-  },
-  "site/precipitation_na_global": {
-   "commit": "4b7f449cca8f5cf90eb12aced26a496a00dda096",
-   "current_png_sha256": "65bdb7e95e204029a61d856e328b0e80bebab551dee78b0c34bbc9aa0a9cf0a1",
-   "deployed_utc": "2026-12-25T14:18:01Z",
-   "legend_png_sha256": null,
-   "manifest_sha256": "ea7aba2bf1e05b4f26026cdbfd3f0a66f1e1709c943d29559c95eff452488f54",
-   "metadata_sha256": "371c89cedc1ff371eb7de2faf91c20f0fe94a5039f4a5aac407e26f1e6c7a85c",
-   "processing_epoch": 1798208220,
-   "processing_time_utc": "2026-12-25 09:17 AM EST",
-   "run_id": "51798119107",
-   "source_version": "na-precip-20261225-1415-r13",
-   "version_epoch": 1798208100
-  },
   "snow_coverage": {
    "commit": "3c45aece7714484163a3f45ef01ff19fa35cf8cb",
    "current_png_sha256": "5e802f865c5ee95a1e4c64283c9c838a1dfaeabc286fc53bb2854abb5625634e",
@@ -1327,45 +1288,6 @@
    "run_id": "50647081102",
    "source_version": "na-precip-20261220-1550-r13",
    "version_epoch": 1797781800
-  },
-  "site/precipitation_na": {
-   "commit": "4b7f449cca8f5cf90eb12aced26a496a00dda096",
-   "current_png_sha256": "65bdb7e95e204029a61d856e328b0e80bebab551dee78b0c34bbc9aa0a9cf0a1",
-   "deployed_utc": "2026-12-25T14:18:01Z",
-   "legend_png_sha256": "e8cf994872846f94e2e679caa3f017f1098c3ddcaf65f8048b0abdba2819b5d7",
-   "manifest_sha256": "14a5454338ac7047992d60401bc90b336c3ad9ac3e4cc35af197906fdbe26fc0",
-   "metadata_sha256": "98ce549739dba05c5d9ac34a07dcbba6f869ebd9288a1376c75c3b40db6e343b",
-   "processing_epoch": 1798208220,
-   "processing_time_utc": "2026-12-25 09:17 AM EST",
-   "run_id": "51798119107",
-   "source_version": "na-precip-20261225-1415-r13",
-   "version_epoch": 1798208100
-  },
-  "site/precipitation_na_basin": {
-   "commit": "4b7f449cca8f5cf90eb12aced26a496a00dda096",
-   "current_png_sha256": "ab448d987780b2eb2cb31d12406e0e12ba8648dcbdf2ca8dde2c8709158dbd70",
-   "deployed_utc": "2026-12-25T14:18:01Z",
-   "legend_png_sha256": "203913d51093321825a8b897e9c13f573d8b5376494254f302ba41da2d4324ef",
-   "manifest_sha256": "19d0b649b9cfd93243f95a5979434995ad6b7b736f83b87b6fcb3b156aee07af",
-   "metadata_sha256": "f816577f651af127a015a82b8ff0fddcbf889b3d742b67243ecfd284a47f3c3b",
-   "processing_epoch": 1798208220,
-   "processing_time_utc": "2026-12-25 09:17 AM EST",
-   "run_id": "51798119107",
-   "source_version": "na-precip-20261225-1415-r13",
-   "version_epoch": 1798208100
-  },
-  "site/precipitation_na_global": {
-   "commit": "4b7f449cca8f5cf90eb12aced26a496a00dda096",
-   "current_png_sha256": "65bdb7e95e204029a61d856e328b0e80bebab551dee78b0c34bbc9aa0a9cf0a1",
-   "deployed_utc": "2026-12-25T14:18:01Z",
-   "legend_png_sha256": null,
-   "manifest_sha256": "ea7aba2bf1e05b4f26026cdbfd3f0a66f1e1709c943d29559c95eff452488f54",
-   "metadata_sha256": "371c89cedc1ff371eb7de2faf91c20f0fe94a5039f4a5aac407e26f1e6c7a85c",
-   "processing_epoch": 1798208220,
-   "processing_time_utc": "2026-12-25 09:17 AM EST",
-   "run_id": "51798119107",
-   "source_version": "na-precip-20261225-1415-r13",
-   "version_epoch": 1798208100
   },
   "snow_coverage": {
    "commit": "3c45aece7714484163a3f45ef01ff19fa35cf8cb",
