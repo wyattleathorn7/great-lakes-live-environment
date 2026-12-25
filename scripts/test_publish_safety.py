@@ -4271,7 +4271,7 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertIn("payload_manifest", segment)
         self.assertIn("${{ github.sha }}", segment)
         self.assertIn("Staged payload manifest SHA-256", segment)
-        self.assertIn("actions: read", publish)
+        self.assertIn("actions: write", publish)
         self.assertIn("ref: pages-recovery", publish)
         self.assertNotIn("sync_pages_recovery.py", publish)
         self.assertNotIn("workflow_run:", text)
