@@ -296,6 +296,9 @@ jobs:
           commit=$(printf '%s\n' "$out" | sed -n 's/^content_commit=//p' | tail -1)
           [ -n "$commit" ] || { echo "FAIL: staging produced no source commit"; exit 1; }
           echo "content_commit=$commit" >> "$GITHUB_OUTPUT"
+          products=$(printf '%s\n' "$out" | sed -n 's/^product_dirs=//p' | tail -1)
+          [ -n "$products" ] || { echo "FAIL: no validated product directories"; exit 1; }
+          echo "products=$products" >> "$GITHUB_OUTPUT"
           # Exit 3 = at least one artifact was rejected while every valid
           # artifact was staged. Keep going so the valid layers deploy,
           # then fail the run loudly in the final step (never silently).
@@ -324,6 +327,7 @@ jobs:
           LEDGER: ${{ runner.temp }}/fast-payload/output/state/publish_ledger.json
           COMMIT: ${{ github.sha }}
           OPERATOR: ${{ github.actor }}
+          PRODUCTS: ${{ steps.persist.outputs.products }}
         run: bash scripts/deploy_state_begin.sh
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
