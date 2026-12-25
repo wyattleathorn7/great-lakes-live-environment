@@ -44,18 +44,14 @@ permissions:
   contents: read
 
 jobs:
-  # The full environment publisher and the fast publishers share one Pages
-  # deployment lock. GitHub keeps only one pending job per concurrency group,
-  # so a stream of five-minute fast publishers can otherwise replace a
-  # waiting full-site publish. Keep fast builds running, but defer persistence
-  # and the deployment handoff whenever a full environment workflow is
-  # queued or running.
+  # The full environment publisher and fast publishers share one Pages lock.
+  # This check remains informational; successful fast builds are not deferred.
   full_refresh_gate:
     if: ${{ github.ref == 'refs/heads/pages-recovery' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
-      actions: write
+      actions: read
     outputs:
       active: ${{ steps.check.outputs.active }}
     steps:
