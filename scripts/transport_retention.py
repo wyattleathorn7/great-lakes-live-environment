@@ -1,17 +1,11 @@
 #!/usr/bin/env python3
-"""Tiered retention plan for retained Pages payload artifacts.
+"""Zero-history retention plan for Pages transport artifacts.
 
-Implements the approved rollback window without a new storage dependency:
-
-* artifacts referenced by the deployment lineage (pending intent, last
-  successful payload, recorded history) are ALWAYS kept;
-* everything younger than 24 hours is kept;
-* between 24 hours and 30 days, the newest artifact of each UTC day is kept;
-* older than 30 days: eligible for deletion (never deleted here).
-
-This command is read-only.  It classifies an artifacts inventory against the
-durable deployment state and reports the resulting storage budget so the
-window can be reviewed before any deletion is authorized.
+Only artifacts referenced by a pending or ambiguous deployment intent are
+protected. Every other ``github-pages`` transport artifact is a deletion
+candidate; active deletion is performed by ``zero_history_cleanup.py`` after
+verified publication. This command is read-only classification for inspection
+and regression tests.
 
 Usage:
     python scripts/transport_retention.py plan \
@@ -67,13 +61,10 @@ def protected_ids(state):
             ids.add(str(artifact["artifact_id"]))
 
     collect(state.get("pending"))
-    collect(state.get("last_payload"))
-    for record in state.get("history") or []:
-        collect(record)
     return ids
 
 
-def classify(artifacts, state, *, now=None, hours=24, days=30):
+def classify(artifacts, state, *, now=None, hours=0, days=0):
     now = now or dt.datetime.now(dt.timezone.utc)
     protected = protected_ids(state)
     recent = now - dt.timedelta(hours=hours)
@@ -106,7 +97,7 @@ def classify(artifacts, state, *, now=None, hours=24, days=30):
     return decisions
 
 
-def summarize(decisions, *, hours=24, days=30):
+def summarize(decisions, *, hours=0, days=0):
     summary = {
         "policy": {"transport": TRANSPORT_NAME, "hours_kept_fully": hours,
                    "days_window": days},
@@ -128,7 +119,7 @@ def summarize(decisions, *, hours=24, days=30):
     return summary
 
 
-def plan(artifacts_path, state_path, *, now=None, hours=24, days=30):
+def plan(artifacts_path, state_path, *, now=None, hours=0, days=0):
     artifacts = load_inventory(artifacts_path)
     state = json.loads(Path(state_path).read_text())
     decisions = classify(artifacts, state, now=now, hours=hours, days=days)
@@ -144,8 +135,8 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--summary", required=True)
     p.add_argument("--now", default=None)
-    p.add_argument("--hours", type=int, default=24)
-    p.add_argument("--days", type=int, default=30)
+    p.add_argument("--hours", type=int, default=0)
+    p.add_argument("--days", type=int, default=0)
     args = parser.parse_args(argv)
     now = _parse_time(args.now) if args.now else None
     try:

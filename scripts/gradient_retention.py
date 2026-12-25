@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Deployment-aware retention for historical gradient snapshot artifacts.
 
-Policy (per gradient, never globally):
+Zero-history policy (per gradient, never globally):
 
 A. current deployed snapshot ......... keep while current
 B. pending / ambiguous / unclassified . keep
-C. superseded ........................ keep 7 full days after the *superseding
-                                       successful deployment*, then eligible
-D. unknown ........................... keep forever
+C. superseded ........................ eligible immediately after the
+                                       *superseding successful deployment*
+D. unknown ........................... keep until authoritative lineage
+                                       identifies it
 
 An artifact is only classifiable when authoritative deployment lineage can
 identify it: the deployment state records its transport artifact, its run and
@@ -32,7 +33,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-GRACE = dt.timedelta(days=7)
+GRACE = dt.timedelta(0)
 TRANSPORT_PREFIX = "github-pages"
 GRADIENT_PREFIX = "site-"
 COVERAGE_SUFFIXES = ("_basin", "_global")
@@ -241,10 +242,6 @@ def classify(artifact, index, now):
     if run and run in info["current_runs"]:
         result.update(status="current", reason="current deployed snapshot")
         return result
-    if run and run in info["high_water_runs"]:
-        result.update(status="high_water",
-                      reason="historical high-water snapshot retained")
-        return result
     if run and run in info["pending_runs"]:
         result.update(status="pending", reason="pending/ambiguous deployment")
         return result
@@ -274,8 +271,8 @@ def classify(artifact, index, now):
                      "page_url": superseding.get("page_url")},
         eligible_at=eligible_at.isoformat(),
         eligible=now >= eligible_at,
-        reason=("seven-day grace elapsed" if now >= eligible_at
-                else "within seven-day grace after superseding deployment"))
+        reason=("zero-history: superseded" if now >= eligible_at
+                else "superseding deployment not yet recorded as elapsed"))
     return result
 
 

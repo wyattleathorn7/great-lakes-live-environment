@@ -1244,6 +1244,19 @@ jobs:
             --source-commit "${{ github.sha }}" \
             --settle-attempts 4 --settle-delay 20 \
             --report "${{ runner.temp }}/live-report.json"
+      - name: Enforce zero history for this publication
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/zero_history_cleanup.py \
+            --mode publisher \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --run-id "${{ github.run_id }}" \
+            --parity-report "$RUNNER_TEMP/live-report.json" \
+            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+            --lease "$RUNNER_TEMP/zero-history.lease" \
+            --confirm-delete | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Record Pages deployment result
         if: success()
         run: |
@@ -1284,3 +1297,40 @@ jobs:
             --target-ref refs/heads/pages-recovery \
             --input "product=$FORWARD_VALUE" \
             --expected-input product
+
+  zero_history_failed_cleanup:
+    # Runs strictly after publish, under the shared pages-publish lock, so
+    # failed or unused product snapshots from this run never accumulate and
+    # can never be deleted while another publisher is active.
+    needs: [publish]
+    if: ${{ always() && github.ref == 'refs/heads/pages-recovery' }}
+    concurrency:
+      group: pages-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Fetch deployment state
+        run: |
+          python scripts/deployment_state_ref.py fetch \
+            --out "$RUNNER_TEMP/deployment_state.json" \
+            --sha-out "$RUNNER_TEMP/deployment_state.sha"
+      - name: Delete unused artifacts from this run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/zero_history_cleanup.py \
+            --mode failed-run \
+            --state "$RUNNER_TEMP/deployment_state.json" \
+            --run-id "${{ github.run_id }}" \
+            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+            --lease "$RUNNER_TEMP/zero-history.lease" \
+            --confirm-delete | tee -a "$GITHUB_STEP_SUMMARY"

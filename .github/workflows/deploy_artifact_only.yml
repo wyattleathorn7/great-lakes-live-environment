@@ -210,3 +210,16 @@ jobs:
             --source-commit "$LINEAGE_COMMIT" \
             --settle-attempts 4 --settle-delay 20 \
             --report "$RUNNER_TEMP/live-report.json"
+      - name: Enforce zero history for this publication
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/zero_history_cleanup.py \
+            --mode publisher \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --run-id "${{ github.run_id }}" \
+            --parity-report "$RUNNER_TEMP/live-report.json" \
+            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+            --lease "$RUNNER_TEMP/zero-history.lease" \
+            --confirm-delete | tee -a "$GITHUB_STEP_SUMMARY"

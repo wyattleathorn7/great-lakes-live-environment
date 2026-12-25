@@ -162,3 +162,30 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           DEPLOY_STEP_OUTCOME: ${{ steps.deployment.outcome }}
         run: bash scripts/deploy_state_finish.sh failed
+      - name: Verify live site parity with the deployed manifest
+        if: success()
+        working-directory: tooling
+        env:
+          STATE_DIR: ${{ runner.temp }}/deployment-state
+        run: |
+          python scripts/verify_live_site.py \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --site "${{ runner.temp }}/pages-payload" \
+            --deployment-state "$STATE_DIR/deployment_state.json" \
+            --source-commit "${{ steps.target.outputs.commit }}" \
+            --settle-attempts 4 --settle-delay 20 \
+            --report "${{ runner.temp }}/live-report.json"
+      - name: Enforce zero history for this publication
+        if: success()
+        working-directory: tooling
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/zero_history_cleanup.py \
+            --mode publisher \
+            --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
+            --run-id "${{ github.run_id }}" \
+            --parity-report "$RUNNER_TEMP/live-report.json" \
+            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+            --lease "$RUNNER_TEMP/zero-history.lease" \
+            --confirm-delete | tee -a "$GITHUB_STEP_SUMMARY"

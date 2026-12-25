@@ -9,14 +9,14 @@
 | **Historical snapshots** | Old Actions artifacts, old Git versions | Zero by policy | Lightweight diagnostic first; full artifact only after verification |
 | **Canonical recovery archives** | `recovery-evidence/` and the external recovery volume | Permanent | Never deleted by cleanup |
 
-## Zero-retention rules
+## Zero-retention rules (actively enforced)
 
 - The default snapshot limits are zero successful and zero failed full snapshots.
-- Only the current last-known-good product survives.
-- Failed snapshots become lightweight JSONL diagnostics.
-- Pinning a full snapshot is rejected; protected recovery assets belong outside Actions.
-- Unknown materiality blocks pruning.
-- The Actions platform minimum retention is one day; true zero requires post-publication deletion after verified replacement.
+- Only currently deployed products and artifacts needed by an active or incomplete publication are protected.
+- GitHub Actions enforces a 1-day minimum retention on uploaded artifacts, so `scripts/zero_history_cleanup.py` actively deletes product snapshots and Pages transport artifacts immediately after verified publication (publisher mode), on failed/terminal runs (failed-run mode), and daily (sweep mode).
+- Cleanup is idempotent, lease-protected, serialized with publishing, and fails closed when deployment-state has a pending/ambiguous intent, an owning run is nonterminal, or the artifact inventory is incomplete.
+- Audit output is written to the workflow step summary and a local JSONL file; no retention-plan or audit artifacts are uploaded.
+- Protected recovery archives live outside Actions (`recovery-evidence/` and the external recovery volume); new backups are not generated.
 
 ## Post-publication cleanup
 

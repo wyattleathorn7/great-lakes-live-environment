@@ -54,6 +54,8 @@ jobs:
         run: python scripts/test_git_policy.py
       - name: Storage and cleanup policy tests
         run: python scripts/test_storage_policy.py
+      - name: Zero-history enforcement tests
+        run: python scripts/test_zero_history_cleanup.py
       - name: Git growth policy (committed content)
         run: python scripts/repo_size_guard.py --history
       - name: Git growth policy (packed size)

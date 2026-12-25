@@ -2342,11 +2342,11 @@ class RetentionPolicyTests(_ServerTestCase):
         self.assertEqual(record["status"], "unknown")
         self.assertFalse(record["eligible"])
 
-    def test_superseded_younger_than_seven_days_retained(self):
+    def test_superseded_immediately_eligible_under_zero_history(self):
         record = self._classify(self._artifact(11))
         self.assertEqual(record["status"], "superseded")
-        self.assertFalse(record["eligible"])
-        self.assertEqual(record["eligible_at"], "2026-12-17T00:00:00+00:00")
+        self.assertTrue(record["eligible"])
+        self.assertEqual(record["eligible_at"], "2026-12-10T00:00:00+00:00")
 
     def test_superseded_at_seven_days_is_eligible(self):
         record = self._classify(
@@ -2354,11 +2354,12 @@ class RetentionPolicyTests(_ServerTestCase):
             now=dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))
         self.assertTrue(record["eligible"])
 
-    def test_seven_day_clock_uses_superseding_deployment(self):
-        # The artifact is old, but the superseding deployment was 2026-12-10.
+    def test_zero_history_clock_uses_superseding_deployment(self):
+        # Eligibility is determined by the superseding successful deployment,
+        # with no grace period once that deployment is recorded.
         record = self._classify(
             self._artifact(11, created="2026-11-01T00:00:00Z"))
-        self.assertFalse(record["eligible"])
+        self.assertTrue(record["eligible"])
         self.assertEqual(record["superseding"]["recorded_utc"],
                          "2026-12-10T00:00:00+00:00")
 
@@ -2466,7 +2467,7 @@ class RetentionPolicyTests(_ServerTestCase):
         self.assertEqual(self.server.deleted,
                          ["/repos/o/r/actions/artifacts/123"])
 
-    def test_high_water_artifact_retained_after_rollback(self):
+    def test_high_water_artifact_not_retained_under_zero_history(self):
         state = self._state()
         state["deployed"]["cloud_cover_na"] = self._entry(
             "v1", 100, 100, "2026-11-01T00:00:00Z")
@@ -2475,8 +2476,8 @@ class RetentionPolicyTests(_ServerTestCase):
         record = self._classify(
             self._artifact(22, run=200, head="h200"), state,
             now=dt.datetime(2030, 1, 1, tzinfo=dt.timezone.utc))
-        self.assertEqual(record["status"], "high_water")
-        self.assertFalse(record["eligible"])
+        self.assertNotEqual(record["status"], "high_water")
+        self.assertEqual(record["status"], "unknown")
 
     def test_gamefish_hyphen_name_resolves_to_underscore_family(self):
         state = {"deployed": {"gamefish_walleye": self._entry(
@@ -2486,13 +2487,14 @@ class RetentionPolicyTests(_ServerTestCase):
              "created": "", "run_id": 10, "head_sha": "h"}, state)
         self.assertEqual(record["status"], "current")
 
-    def test_cleanup_workflow_is_locked_and_dry_run_by_default(self):
+    def test_cleanup_workflow_is_locked_and_enforced(self):
         text = (REPO / ".github" / "workflows" /
                 "cleanup_artifacts.yml").read_text()
         self.assertIn("group: artifact-cleanup", text)
-        self.assertIn('default: "dry-run"', text)
-        self.assertIn("confirmation == 'DELETE'", text)
+        self.assertIn("--mode sweep", text)
         self.assertIn("--confirm-delete", text)
+        self.assertNotIn("upload-artifact", text)
+        self.assertNotIn('default: "dry-run"', text)
 
 
 class CleanupSafetyTests(_ServerTestCase):
@@ -2676,27 +2678,25 @@ class CleanupSafetyTests(_ServerTestCase):
             self.assertEqual(gradient_retention.artifact_kind(name), "other", name)
 
     # ---- A: lock placement ----
-    def test_cleanup_inventory_runs_outside_publish_lock(self):
+    def test_cleanup_sweep_runs_outside_publish_lock(self):
         text = (REPO / ".github" / "workflows" /
                 "cleanup_artifacts.yml").read_text()
         self.assertEqual(text.count("group: artifact-cleanup"), 1)
-        self.assertGreater(text.index("group: artifact-cleanup"),
-                           text.index("\n  delete:\n"))
-        self.assertLess(text.index("\n  inventory:\n"),
-                        text.index("\n  delete:\n"))
+        self.assertNotIn("group: pages-publish", text)
+        self.assertIn("--mode sweep", text)
 
-    def test_cleanup_scheduled_runs_cannot_delete(self):
+    def test_cleanup_scheduled_runs_enforce_zero_history(self):
         text = (REPO / ".github" / "workflows" /
                 "cleanup_artifacts.yml").read_text()
-        self.assertIn('default: "dry-run"', text)
-        self.assertIn("inputs.confirmation == 'DELETE'", text)
+        self.assertIn("schedule:", text)
+        self.assertIn("--mode sweep", text)
         self.assertIn("--confirm-delete", text)
 
-    def test_cleanup_audit_uploaded_even_on_failure(self):
+    def test_cleanup_writes_audit_without_uploading_history(self):
         text = (REPO / ".github" / "workflows" /
                 "cleanup_artifacts.yml").read_text()
-        segment = text[text.index("Upload deletion audit"):]
-        self.assertIn("if: always()", segment)
+        self.assertIn("--audit", text)
+        self.assertNotIn("upload-artifact", text)
 
 
 class ActionPinningTests(unittest.TestCase):
@@ -3447,7 +3447,8 @@ class PublisherSourceRefTests(unittest.TestCase):
             text = self._text(name)
             self.assertEqual(
                 len(re.findall(r"^\s{6}name: github-pages$", text, re.M)), 1, name)
-            self.assertEqual(text.count("group: pages-publish"), 1, name)
+            # The publisher and its zero-history cleanup share the same lock.
+            self.assertGreaterEqual(text.count("group: pages-publish"), 1, name)
             self.assertEqual(text.count("deploy-pages@"), 1, name)
             self.assertEqual(text.count("pages: write"), 1, name)
             self.assertEqual(text.count("id-token: write"), 1, name)
@@ -4526,9 +4527,11 @@ class WorkflowSafetyTests(unittest.TestCase):
         main = self.read("update_environment.yml")
         recovery = self.read("deploy_pages_only.yml")
         self.assertEqual(fast.count("actions: read"), 1)   # full_refresh_gate
-        self.assertEqual(fast.count("actions: write"), 1)  # forward only
+        # forward + zero-history cleanup
+        self.assertEqual(fast.count("actions: write"), 2)
         self.assertEqual(main.count("actions: read"), 1)   # publish
-        self.assertEqual(main.count("actions: write"), 1)  # forward only
+        # publish + zero-history cleanup
+        self.assertEqual(main.count("actions: write"), 2)
         self.assertEqual(recovery.count("actions: read"), 1)
         for name, job in (("update_environment.yml", "publish"),
                           ("update_fast_live.yml", "persist")):

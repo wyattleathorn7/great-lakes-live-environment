@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """Per-product snapshot retention for GLLE artifact snapshots.
 
-Policy:
-  * exactly 10 successful verified snapshots per product;
-  * exactly 10 full failed snapshots per product;
-  * separate rings;
-  * failed snapshots must meet materiality thresholds;
-  * pinned snapshots count toward the same ceiling;
-  * all-pinned overflow and minor failures become lightweight diagnostics;
-  * last-known-good successful snapshot is never deleted.
+Zero-history policy:
+  * zero successful historical snapshots per product;
+  * zero failed historical snapshots per product;
+  * only currently deployed products and artifacts needed by an active or
+    incomplete publication are protected;
+  * failed snapshots become lightweight diagnostics, never full archives;
+  * active deletion is enforced automatically by zero_history_cleanup.py
+    under the deployment-state CAS and active-run checks.
 
-This module is a planner. It never deletes an artifact. The existing cleanup
-workflow keeps its dry-run default, manual confirmation, concurrency lock and
-audit trail.
+This module is a classification planner. It never deletes an artifact.
 """
 from __future__ import annotations
 
@@ -627,8 +625,8 @@ def plan(records: list[dict], state: dict, *, now: dt.datetime | None = None,
             "count": sum(1 for d in decisions if d["action"] == "blocked"),
             "bytes": sum(d["size"] for d in decisions
                          if d["action"] == "blocked"),
-            "note": "physically retained artifacts outside the 10-item ring; "
-                    "operator must unpin or delete after review",
+            "note": "artifacts blocked by unknown dependency or active "
+                    "publication; retained until safely classifiable",
         },
         "products": products,
     }
