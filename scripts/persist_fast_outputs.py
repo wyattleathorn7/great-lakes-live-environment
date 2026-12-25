@@ -282,6 +282,7 @@ def apply_plan_artifact_only(out_dir, planned, state_path=None):
                 "deployment state changed before staging and candidates are "
                 f"now stale: {problems[0]}")
         print("deployment state advanced before staging; candidates revalidated")
+    print(f"product_dirs={','.join(directories)}")
     print(f"staged {staged} site files into artifact payload {out_dir}")
     return staged
 
