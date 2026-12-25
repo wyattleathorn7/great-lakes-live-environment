@@ -44,7 +44,7 @@ jobs:
           python scripts/snapshot_retention.py runs-cache \
             --repo "${{ github.repository }}" \
             --out "$RUNNER_TEMP/runs-cache.json" \
-            --max-pages 300
+            --max-pages 500
       - name: Enforce zero-history sweep
         env:
           GITHUB_TOKEN: ${{ github.token }}
