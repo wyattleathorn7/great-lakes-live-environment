@@ -403,14 +403,12 @@ def main(argv=None):
         if args.runs_cache and Path(args.runs_cache).is_file():
             raw = json.loads(Path(args.runs_cache).read_text())
             if isinstance(raw, dict) and "runs" in raw:
-                if raw.get("complete") is False:
+                if raw.get("complete") is not True:
                     raise CleanupError("workflow-run cache is incomplete; refusing sweep")
                 cache = raw.get("runs") or {}
-            elif isinstance(raw, dict):
-                # Backward compatibility with the legacy {run_id: conclusion} cache.
-                cache = raw
             else:
-                raise CleanupError("workflow-run cache has an invalid structure")
+                # Legacy conclusion-only caches cannot prove complete pagination.
+                raise CleanupError("workflow-run cache lacks completeness metadata; refusing sweep")
         if args.mode in ("publisher", "failed-run"):
             artifacts = fetch_run_inventory(
                 args.api_url, args.repo, token, args.run_id)
