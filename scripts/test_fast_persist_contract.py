@@ -567,6 +567,7 @@ class LiveBaselineTests(unittest.TestCase):
         (served / "wind_na").mkdir(parents=True)
         (served / "wind_na" / "current.png").write_bytes(b"wind-png")
         (served / "index.html").write_bytes(b"<html>ok</html>")
+        (served / ".nojekyll").write_bytes(b"")
         handler = functools.partial(http.server.SimpleHTTPRequestHandler,
                                     directory=str(served))
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -577,7 +578,9 @@ class LiveBaselineTests(unittest.TestCase):
             out = self.root / "baseline"
             report = fetch_live_baseline.materialize(
                 served, out, base, workers=2, attempts=1)
-            self.assertEqual(report["files"], 3)
+            self.assertEqual(report["files"], 2)
+            self.assertTrue((out / ".nojekyll").is_file())
+            self.assertEqual((out / ".nojekyll").read_bytes(), b"")
             self.assertEqual((out / "wind_na" / "current.png").read_bytes(), b"wind-png")
             (served / "index.html").unlink()
             with self.assertRaises(RuntimeError):

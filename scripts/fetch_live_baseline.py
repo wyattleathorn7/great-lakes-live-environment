@@ -22,7 +22,8 @@ UA = {"User-Agent": "great-lakes-live-environment baseline/1"}
 
 def live_paths(site: Path) -> list[str]:
     return sorted(p.relative_to(site).as_posix() for p in site.rglob("*")
-                  if p.is_file() and not p.name.startswith("._"))
+                  if p.is_file() and not p.name.startswith("._")
+                  and p.name != ".nojekyll")
 
 
 def fetch_one(base_url: str, rel: str, out: Path,
@@ -52,6 +53,10 @@ def materialize(site: Path, out: Path, base_url: str, workers: int = 8,
     if not paths:
         raise ValueError(f"no baseline paths found under {site}")
     out.mkdir(parents=True, exist_ok=True)
+    if (site / ".nojekyll").is_file():
+        # Pages does not serve the zero-byte marker; recreate it locally so
+        # staged artifacts retain the exact 257-file payload identity.
+        (out / ".nojekyll").write_bytes(b"")
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(
             lambda rel: fetch_one(base_url, rel, out, attempts), paths))

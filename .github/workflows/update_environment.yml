@@ -1077,6 +1077,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
+      # Start from the exact currently served site so products not rebuilt in
+      # this cadence keep their current live versions instead of regressing to
+      # the frozen repository baseline.  Any fetch failure fails closed.
+      - name: Fetch live baseline into site/
+        run: |
+          python scripts/fetch_live_baseline.py \
+            --site site \
+            --out "$RUNNER_TEMP/site-live" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          rm -rf site
+          cp -r "$RUNNER_TEMP/site-live" site
       - name: Merge product artifacts into site/
         run: |
           shopt -s nullglob
