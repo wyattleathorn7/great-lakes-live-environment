@@ -234,9 +234,18 @@ def check(state, candidate, ledger=None, allow_rollback=False,
 
 def begin(state, candidate, *, run_id, commit, job, ledger=None,
           allow_rollback=False, reason=None, operator=None,
-          payload=None, payload_sha=None):
+          payload=None, payload_sha=None, products=None):
     if payload is None or payload_sha is None:
         raise ValueError("complete payload manifest is required")
+    # Fast-lane payloads include the full live site as a deployment base, but
+    # only validated artifact products are candidates for this publication.
+    if products is not None:
+        selected = set(products)
+        candidate = {name: entry for name, entry in candidate.items()
+                     if name in selected}
+        if not candidate:
+            raise ValueError("scoped deployment contains no selected product metadata")
+        ledger = None  # The artifact persistence gate already checked these products.
     problems = check(state, candidate, ledger, allow_rollback, payload_sha)
     if problems:
         raise ValueError("; ".join(problems))
@@ -530,6 +539,8 @@ def main(argv=None):
     p_begin.add_argument("--run-id", required=True)
     p_begin.add_argument("--commit", required=True)
     p_begin.add_argument("--job", required=True)
+    p_begin.add_argument("--product", action="append", default=[],
+                         help="validated changed product directory; repeatable")
     p_begin.add_argument("--allow-rollback", action="store_true")
     p_begin.add_argument("--reason")
     p_begin.add_argument("--operator")
@@ -592,7 +603,8 @@ def main(argv=None):
                         commit=args.commit, job=args.job, ledger=ledger,
                         allow_rollback=args.allow_rollback,
                         reason=args.reason, operator=args.operator,
-                        payload=payload, payload_sha=payload_sha)
+                        payload=payload, payload_sha=payload_sha,
+                        products=args.product or None)
             write_atomic(args.state, new)
             print(f"deployment intent recorded: revision {new['revision']}, "
                   f"payload {new['pending']['manifest_sha256'][:16]} "
