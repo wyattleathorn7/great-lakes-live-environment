@@ -39,21 +39,46 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
         self.parity.write_text(json.dumps(
             {"ok": True, "manifest_sha256": "m1", "source_commit": "abc123"}))
 
-    def test_publisher_deletes_verified_product_and_transport(self):
+    def test_publisher_deletes_only_its_own_verified_artifacts(self):
         artifacts = [artifact(1, "site-wind_na", 100),
                      artifact(2, "site-precipitation_na", 200),
                      artifact(900, "github-pages", 100),
                      artifact(901, "github-pages", 50)]
-        cache = {"200": {"status": "completed", "conclusion": "success"},
-                 "50": {"status": "completed", "conclusion": "failure"}}
         decisions, summary = zh.plan_cleanup(
             artifacts, state(), mode="publisher", run_id=100,
-            parity_report=self.parity, runs_cache=cache)
+            parity_report=self.parity)
         by_id = {str(d["artifact_id"]): d["action"] for d in decisions}
-        self.assertEqual(by_id, {"1": "delete", "2": "delete",
-                                 "900": "delete", "901": "delete"})
-        self.assertEqual(summary["delete"], 4)
+        self.assertEqual(by_id, {"1": "delete", "2": "keep",
+                                 "900": "delete", "901": "keep"})
+        self.assertEqual(summary["delete"], 2)
         self.assertFalse(summary["blocked"])
+
+    def test_legacy_string_and_null_run_cache_entries_are_safe(self):
+        cache = {"1": "success", "2": "failure", "3": None,
+                 "4": {"status": "in_progress", "conclusion": None}}
+        self.assertEqual(zh.run_status("", "", "", "1", cache=cache),
+                         (True, "completed", "success"))
+        self.assertEqual(zh.run_status("", "", "", "2", cache=cache),
+                         (True, "completed", "failure"))
+        self.assertEqual(zh.run_status("", "", "", "3", cache=cache),
+                         (False, None, None))
+        self.assertEqual(zh.run_status("", "", "", "4", cache=cache),
+                         (False, "in_progress", None))
+
+    def test_sweep_respects_oldest_first_deletion_budget(self):
+        artifacts = [artifact(1, "site-a", 1), artifact(2, "site-b", 1),
+                     artifact(3, "site-c", 1)]
+        for item, created in zip(artifacts, ("2026-12-03T00:00:00Z",
+                                              "2026-12-02T00:00:00Z",
+                                              "2026-12-01T00:00:00Z")):
+            item["created_at"] = created
+        decisions, summary = zh.plan_cleanup(
+            artifacts, state(), mode="sweep",
+            runs_cache={"1": {"status": "completed", "conclusion": "success"}},
+            max_deletes=2)
+        by_id = {str(d["artifact_id"]): d["action"] for d in decisions}
+        self.assertEqual(by_id, {"1": "keep", "2": "delete", "3": "delete"})
+        self.assertEqual(summary["delete"], 2)
 
     def test_publisher_blocks_without_verified_parity(self):
         artifacts = [artifact(1, "site-wind_na", 100)]
@@ -169,12 +194,14 @@ class WorkflowEnforcementTests(unittest.TestCase):
             self.assertIn("--parity-report", text, name)
             self.assertIn("verify_live_site.py", text, name)
 
-    def test_failed_snapshots_do_not_accumulate(self):
-        for name in ("update_environment.yml", "update_fast_live.yml"):
+    def test_failed_snapshot_cleanup_is_run_scoped_and_outside_publish_lock(self):
+        for name, prerequisite in (("update_environment.yml", "needs.publish.result != 'success'"),
+                                   ("update_fast_live.yml", "needs.persist.result != 'success'")):
             text = self.text(name)
-            self.assertIn("zero_history_failed_cleanup:", text, name)
-            self.assertIn("--mode failed-run", text, name)
-            self.assertIn("group: pages-publish", text, name)
+            block = text[text.index("  zero_history_failed_cleanup:"):]
+            self.assertIn("--mode failed-run", block, name)
+            self.assertIn(prerequisite, block, name)
+            self.assertNotIn("group: pages-publish", block, name)
 
     def test_no_historical_report_uploads(self):
         for name in ("cleanup_artifacts.yml", "shadow_payload_audit.yml"):
