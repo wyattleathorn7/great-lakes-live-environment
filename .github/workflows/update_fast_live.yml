@@ -236,6 +236,7 @@ jobs:
     if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && needs.full_refresh_gate.outputs.active != 'true' && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
     concurrency:
       group: pages-publish
+      queue: max
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
