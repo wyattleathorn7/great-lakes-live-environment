@@ -1137,8 +1137,19 @@ jobs:
             --all-products
       - name: Verify LIVE WIND KML token matches metadata
         run: python scripts/verify_wind_tokens.py
+      - name: Determine rebuilt products for freshness gate
+        run: |
+          shopt -s nullglob
+          products=()
+          for a in artifacts/site-*/; do
+            [ -d "$a" ] || continue
+            products+=("$(basename "$a" | sed 's/^site-//')")
+          done
+          [ "${#products[@]}" -gt 0 ] || { echo "FAIL: no product artifacts to publish"; exit 1; }
+          printf '%s\n' "${products[@]}" > "$RUNNER_TEMP/fresh-products.txt"
+          echo "freshness gate products: ${products[*]}"
       - name: Validate outputs
-        run: python scripts/validate_outputs.py
+        run: python scripts/validate_outputs.py --freshness-products "$RUNNER_TEMP/fresh-products.txt"
       - name: Verify complete site integrity
         run: |
           python scripts/verify_site_integrity.py \

@@ -4403,6 +4403,17 @@ class WorkflowSafetyTests(unittest.TestCase):
             self.read("update_environment.yml").count("contents: write"), 2)
         self.assertEqual(self.read("deploy_pages_only.yml").count("contents: write"), 1)
 
+    def test_freshness_gate_scoped_to_rebuilt_products(self):
+        workflow = self.read("update_environment.yml")
+        self.assertIn("Determine rebuilt products for freshness gate", workflow)
+        self.assertIn("--freshness-products", workflow)
+        validator = (REPO / "scripts" / "validate_outputs.py").read_text()
+        self.assertIn("--freshness-products", validator)
+        # Default remains full enforcement; scoping only narrows the 6 h
+        # freshness check while leaving all raster/metadata/KML checks intact.
+        self.assertIn("fresh_products is None or product in fresh_products",
+                      validator)
+
     def test_state_ref_push_is_compare_and_swap(self):
         text = (REPO / "scripts" / "deployment_state_ref.py").read_text()
         # Fast-forward-only push: the new commit's parent is the fetched SHA,

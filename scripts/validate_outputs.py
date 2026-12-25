@@ -194,7 +194,20 @@ def main(argv=None):
     parser.add_argument(
         "--base-url", default=os.environ.get("PAGES_BASE_URL", ""),
         help="public Pages base URL (default: $PAGES_BASE_URL)")
+    parser.add_argument(
+        "--freshness-products",
+        help="optional comma-separated product list or path to a newline list; "
+             "when set, >6h freshness is enforced only for these products "
+             "rebuilt in this run (default: enforce for all products)")
     args = parser.parse_args(argv)
+    fresh_products = None
+    if args.freshness_products:
+        spec = args.freshness_products
+        if os.path.isfile(spec):
+            with open(spec, encoding="utf-8") as _fh:
+                fresh_products = {line.strip() for line in _fh if line.strip()}
+        else:
+            fresh_products = {p.strip() for p in spec.split(",") if p.strip()}
     # The checks below resolve everything through these module globals; the
     # defaults keep production behavior byte-identical while an explicit
     # --site now actually validates that tree (it was silently ignored).
@@ -389,25 +402,31 @@ def main(argv=None):
                 if not isinstance(meta.get("stats", {}).get("depth_labels"), int):
                     failures.append(f"{product}: metadata missing depth_labels")
                 # Freshness: a stale artifact must never be published as live.
-                _dv = meta.get("data_valid_utc")
-                if not _dv:
-                    failures.append(f"{product}: metadata missing 'data_valid_utc'")
-                else:
-                    try:
-                        from datetime import datetime as _dtv, timezone as _tzv
-                        _t = _dtv.strptime(_dv, "%Y-%m-%dT%H:%MZ").replace(
-                            tzinfo=_tzv.utc)
-                        _age = (_dtv.now(_tzv.utc) - _t).total_seconds() / 3600.0
-                        if _age > 6.0:
+                # Partial cadences may inherit an older snow_coverage from the
+                # current live site; still validate all rasters and metadata,
+                # but only enforce the 6 h freshness limit on products rebuilt
+                # in this run (deployment-state high-water still blocks any
+                # regression of inherited products).
+                if fresh_products is None or product in fresh_products:
+                    _dv = meta.get("data_valid_utc")
+                    if not _dv:
+                        failures.append(f"{product}: metadata missing 'data_valid_utc'")
+                    else:
+                        try:
+                            from datetime import datetime as _dtv, timezone as _tzv
+                            _t = _dtv.strptime(_dv, "%Y-%m-%dT%H:%MZ").replace(
+                                tzinfo=_tzv.utc)
+                            _age = (_dtv.now(_tzv.utc) - _t).total_seconds() / 3600.0
+                            if _age > 6.0:
+                                failures.append(
+                                    f"{product}: STALE artifact, data {_age:.1f} h "
+                                    f"old (> 6 h); refusing to publish it")
+                            elif _age < -1.0:
+                                failures.append(
+                                    f"{product}: data time is in the future")
+                        except ValueError:
                             failures.append(
-                                f"{product}: STALE artifact, data {_age:.1f} h "
-                                f"old (> 6 h); refusing to publish it")
-                        elif _age < -1.0:
-                            failures.append(
-                                f"{product}: data time is in the future")
-                    except ValueError:
-                        failures.append(
-                            f"{product}: bad data_valid_utc {_dv!r}")
+                                f"{product}: bad data_valid_utc {_dv!r}")
             if product in ("water_clarity", "solar_radiation"):
                 _h = meta.get("historical", {})
                 for _k in ("low", "high", "percentiles"):
