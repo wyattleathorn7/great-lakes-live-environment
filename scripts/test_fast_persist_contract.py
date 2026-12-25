@@ -557,6 +557,13 @@ class CompletePublishingPathTests(unittest.TestCase):
 
 
 class LiveBaselineTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
     def test_materialize_from_live_server_and_fail_closed_on_missing(self):
         import functools
         import http.server
@@ -582,9 +589,12 @@ class LiveBaselineTests(unittest.TestCase):
             self.assertTrue((out / ".nojekyll").is_file())
             self.assertEqual((out / ".nojekyll").read_bytes(), b"")
             self.assertEqual((out / "wind_na" / "current.png").read_bytes(), b"wind-png")
+            checkout = self.root / "checkout"
+            import shutil
+            shutil.copytree(served, checkout)
             (served / "index.html").unlink()
             with self.assertRaises(RuntimeError):
-                fetch_live_baseline.materialize(served, self.root / "missing",
+                fetch_live_baseline.materialize(checkout, self.root / "missing",
                                                 base, workers=2, attempts=1)
         finally:
             server.shutdown()

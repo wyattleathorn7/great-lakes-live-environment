@@ -4022,12 +4022,17 @@ class FastOutputPersistenceTests(unittest.TestCase):
         out = self.root / "payload"
         count = persist_fast_outputs.apply_plan_artifact_only(
             out, planned, state_path=state)
-        self.assertEqual(count, len(planned))
+        expected = {rel[len("site/"):] for rel in planned
+                    if rel.startswith("site/")}
+        self.assertEqual(count, len(expected))
         written = {p.relative_to(out).as_posix() for p in out.rglob("*")
                    if p.is_file()}
-        self.assertEqual(written, set(planned))
+        self.assertEqual(written, expected)
+        self.assertFalse((out / "site").exists())
         for rel, source in planned.items():
-            self.assertEqual((out / rel).read_bytes(), source.read_bytes())
+            if rel.startswith("site/"):
+                self.assertEqual(
+                    (out / rel[len("site/"):]).read_bytes(), source.read_bytes())
         after = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"],
                                capture_output=True, text=True,
                                check=True).stdout.strip()
@@ -4066,7 +4071,9 @@ class FastOutputPersistenceTests(unittest.TestCase):
         self.assertIn("content_commit=abc1234", result.stdout)
         written = {p.relative_to(out_ok).as_posix() for p in out_ok.rglob("*")
                    if p.is_file()}
-        self.assertEqual(written, set(planned))
+        self.assertEqual(written, {rel[len("site/"):] for rel in planned
+                                   if rel.startswith("site/")})
+        self.assertFalse((out_ok / "site").exists())
         self.assertEqual(subprocess.run(
             ["git", "-C", str(work), "status", "--porcelain"],
             capture_output=True, text=True, check=True).stdout.strip(), "")

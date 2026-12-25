@@ -260,10 +260,19 @@ def apply_plan_artifact_only(out_dir, planned, state_path=None):
                 f"{len(problems)} candidate problem(s); no payload staged")
         print(f"high-water gate passed for {len(directories)} product dirs "
               f"({len(products) * 2} deployed/high-water comparisons)")
+    staged = 0
     for rel, source in sorted(planned.items()):
-        target = out_dir / rel
+        # The artifact-only payload directory is the Pages site root itself.
+        # Only site/ files belong there, written without the site/ prefix;
+        # kml/ and output/ are repository-side state, not served content.
+        if not rel.startswith("site/"):
+            continue
+        target = out_dir / rel[len("site/"):]
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(source.read_bytes())
+        staged += 1
+    if (out_dir / "site").exists():
+        raise PersistError("artifact-only payload must not contain a nested site/ directory")
     if state_path is not None and _state_digest(state_path) != state_digest:
         state = _load_state(state_path)
         _, products = candidate_products(planned)
@@ -273,8 +282,8 @@ def apply_plan_artifact_only(out_dir, planned, state_path=None):
                 "deployment state changed before staging and candidates are "
                 f"now stale: {problems[0]}")
         print("deployment state advanced before staging; candidates revalidated")
-    print(f"staged {len(planned)} generated files into artifact payload {out_dir}")
-    return len(planned)
+    print(f"staged {staged} site files into artifact payload {out_dir}")
+    return staged
 
 
 def _git(*args, check=True):
