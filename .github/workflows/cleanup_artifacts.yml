@@ -10,7 +10,7 @@ name: Enforce zero-history artifact retention
 
 on:
   schedule:
-    - cron: "17 8 * * *"
+    - cron: "17 */2 * * *"
   workflow_dispatch:
 
 permissions:
@@ -49,10 +49,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           python scripts/zero_history_cleanup.py \
             --mode sweep \
             --state "$RUNNER_TEMP/deployment_state.json" \
             --runs-cache "$RUNNER_TEMP/runs-cache.json" \
             --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
             --lease "$RUNNER_TEMP/zero-history.lease" \
+            --max-deletes 100 \
             --confirm-delete | tee -a "$GITHUB_STEP_SUMMARY"
