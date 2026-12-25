@@ -232,8 +232,8 @@ jobs:
     # Single serialization point: validated builder outputs are staged into an
     # immutable Pages payload artifact and deployed under the deployment-state
     # CAS protocol. Generated products never enter Git history.
-    needs: [precipitation_na, cloud_cover_na, full_refresh_gate]
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && needs.full_refresh_gate.outputs.active != 'true' && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
+    needs: [precipitation_na, cloud_cover_na]
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
     concurrency:
       group: pages-publish
       queue: max
