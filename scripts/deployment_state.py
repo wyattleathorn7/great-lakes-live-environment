@@ -176,7 +176,7 @@ def _capture(site):
 
 
 def compare(state, candidate, ledger=None, allow_rollback=False,
-            payload_sha=None):
+            payload_sha=None, require_all=True):
     """Return {'pending', 'missing', 'regressions', 'ledger'} problem lists.
 
     Regressions are checked against BOTH the current deployed state and the
@@ -205,13 +205,14 @@ def compare(state, candidate, ledger=None, allow_rollback=False,
             if reason:
                 result["regressions"].append(
                     f"{directory}: {reason} ({label})")
-    for directory in sorted(floors):
-        if directory in (state.get("retired") or {}):
-            # Explicitly retired products may disappear from the candidate;
-            # their high-water entry is retained for stale-resurrection checks.
-            continue
-        if directory not in candidate:
-            result["missing"].append(f"{directory}: missing from candidate")
+    if require_all:
+        for directory in sorted(floors):
+            if directory in (state.get("retired") or {}):
+                # Explicitly retired products may disappear from the candidate;
+                # their high-water entry is retained for stale-resurrection checks.
+                continue
+            if directory not in candidate:
+                result["missing"].append(f"{directory}: missing from candidate")
     if ledger is not None:
         for directory, reason in publish_ledger.check_candidate(
                 ledger, candidate, require_all=True):
@@ -226,18 +227,30 @@ def compare(state, candidate, ledger=None, allow_rollback=False,
 
 
 def check(state, candidate, ledger=None, allow_rollback=False,
-          payload_sha=None):
-    result = compare(state, candidate, ledger, allow_rollback, payload_sha)
+          payload_sha=None, require_all=True):
+    result = compare(state, candidate, ledger, allow_rollback, payload_sha,
+                     require_all=require_all)
     return [p for key in ("pending", "missing", "regressions", "ledger")
             for p in result[key]]
 
 
 def begin(state, candidate, *, run_id, commit, job, ledger=None,
           allow_rollback=False, reason=None, operator=None,
-          payload=None, payload_sha=None):
+          payload=None, payload_sha=None, products=None):
     if payload is None or payload_sha is None:
         raise ValueError("complete payload manifest is required")
-    problems = check(state, candidate, ledger, allow_rollback, payload_sha)
+    # Full-site payloads may inherit unchanged layers; only rebuilt products
+    # are candidates in a scoped publication.
+    if products is not None:
+        selected = tuple(products)
+        candidate = {name: entry for name, entry in candidate.items()
+                     if any(name == product or name.startswith(product + "_")
+                            for product in selected)}
+        if not candidate:
+            raise ValueError("scoped deployment contains no selected product metadata")
+        ledger = None
+    problems = check(state, candidate, ledger, allow_rollback, payload_sha,
+                     require_all=products is None)
     if problems:
         raise ValueError("; ".join(problems))
     if allow_rollback and (compare(state, candidate)["regressions"]
@@ -530,6 +543,7 @@ def main(argv=None):
     p_begin.add_argument("--run-id", required=True)
     p_begin.add_argument("--commit", required=True)
     p_begin.add_argument("--job", required=True)
+    p_begin.add_argument("--product", action="append", default=[])
     p_begin.add_argument("--allow-rollback", action="store_true")
     p_begin.add_argument("--reason")
     p_begin.add_argument("--operator")
@@ -592,7 +606,8 @@ def main(argv=None):
                         commit=args.commit, job=args.job, ledger=ledger,
                         allow_rollback=args.allow_rollback,
                         reason=args.reason, operator=args.operator,
-                        payload=payload, payload_sha=payload_sha)
+                        payload=payload, payload_sha=payload_sha,
+                        products=args.product or None)
             write_atomic(args.state, new)
             print(f"deployment intent recorded: revision {new['revision']}, "
                   f"payload {new['pending']['manifest_sha256'][:16]} "
