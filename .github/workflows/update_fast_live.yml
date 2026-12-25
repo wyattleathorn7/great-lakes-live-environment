@@ -243,6 +243,7 @@ jobs:
       contents: write    # compare-and-swap update of the deployment-state ref
       pages: write
       id-token: write
+      actions: write      # delete temporary artifacts after verified publication
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
