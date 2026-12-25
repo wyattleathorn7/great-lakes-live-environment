@@ -1047,6 +1047,7 @@ jobs:
     # cannot overwrite one another while either is in flight.
     concurrency:
       group: pages-publish
+      queue: max
       cancel-in-progress: false
     needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, fog, dew_point, wind_na, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
     # Publish whatever succeeded; a single-product failure must not block
