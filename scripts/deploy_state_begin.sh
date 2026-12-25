@@ -24,7 +24,11 @@ python scripts/deployment_state_ref.py --ref "$REF" fetch \
 
 ARGS=(--site "$SITE" --ledger "$LEDGER" --run-id "$RUN_ID" \
       --commit "$COMMIT" --job "$JOB_NAME")
-if [ -n "${PRODUCTS:-}" ]; then
+if [ -n "${PRODUCTS_FILE:-}" ]; then
+  while IFS= read -r product; do
+    [ -n "$product" ] && ARGS+=(--product "$product")
+  done < "$PRODUCTS_FILE"
+elif [ -n "${PRODUCTS:-}" ]; then
   IFS=, read -r -a PRODUCT_LIST <<< "$PRODUCTS"
   for product in "${PRODUCT_LIST[@]}"; do
     [ -n "$product" ] && ARGS+=(--product "$product")
