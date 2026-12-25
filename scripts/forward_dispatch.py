@@ -56,18 +56,32 @@ def _request(url, token, *, method="GET", body=None, timeout=30,
                 raw = response.read()
             return status, (json.loads(raw) if raw else None)
         except urllib.error.HTTPError as exc:
-            message = exc.read().decode("utf-8", "replace")[:300]
-            if exc.code not in RETRYABLE_STATUS:
+            message = exc.read().decode("utf-8", "replace")[:500]
+            headers = exc.headers or {}
+            rate_limited = (exc.code == 403 and (
+                headers.get("X-RateLimit-Remaining") == "0"
+                or "rate limit" in message.lower()))
+            if exc.code not in RETRYABLE_STATUS and not rate_limited:
                 raise ForwardError(f"HTTP {exc.code}: {message}") from exc
             last_error = exc
             if attempt == max_attempts - 1:
                 break
-            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            retry_after = headers.get("Retry-After")
+            reset = headers.get("X-RateLimit-Reset")
             try:
-                delay = float(retry_after) if retry_after else 2 ** attempt
+                if retry_after:
+                    delay = float(retry_after)
+                elif rate_limited and reset:
+                    delay = max(1.0, float(reset) - time.time())
+                elif rate_limited:
+                    delay = 60.0
+                else:
+                    delay = 2 ** attempt
             except (TypeError, ValueError):
-                delay = 2 ** attempt
-            sleep(max(1.0, min(30.0, delay)))
+                delay = 60.0 if rate_limited else 2 ** attempt
+            # Retry rate-limit 403s without holding a dispatch runner for an
+            # entire primary-rate-limit reset window.
+            sleep(max(1.0, min(60.0, delay)))
         except (urllib.error.URLError, TimeoutError) as exc:
             last_error = exc
             if attempt == max_attempts - 1:

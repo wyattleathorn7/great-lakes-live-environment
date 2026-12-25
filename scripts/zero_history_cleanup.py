@@ -72,17 +72,32 @@ def api(url, token, *, method="GET", attempts=5, timeout=60, sleep=time.sleep):
         except urllib.error.HTTPError as exc:
             if exc.code == 404 and method == "DELETE":
                 return 404, None
-            if exc.code not in RETRYABLE:
+            body = exc.read().decode("utf-8", "replace")
+            headers = exc.headers or {}
+            rate_limited = (exc.code == 403 and (
+                headers.get("X-RateLimit-Remaining") == "0"
+                or "rate limit" in body.lower()))
+            if exc.code not in RETRYABLE and not rate_limited:
                 raise
-            last = exc
+            last = CleanupError(f"HTTP {exc.code}: {body[:300]}")
             if i == attempts - 1:
                 break
-            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            retry_after = headers.get("Retry-After")
+            reset = headers.get("X-RateLimit-Reset")
             try:
-                delay = float(retry_after) if retry_after else 2 ** i
+                if retry_after:
+                    delay = float(retry_after)
+                elif rate_limited and reset:
+                    delay = max(1.0, float(reset) - time.time())
+                elif rate_limited:
+                    delay = 60.0
+                else:
+                    delay = 2 ** i
             except (TypeError, ValueError):
-                delay = 2 ** i
-            sleep(max(1.0, min(30.0, delay)))
+                delay = 60.0 if rate_limited else 2 ** i
+            # Do not occupy a runner for an entire primary-rate-limit window.
+            # The next hourly sweep resumes from the remaining artifacts.
+            sleep(max(1.0, min(90.0, delay)))
         except (urllib.error.URLError, TimeoutError) as exc:
             last = exc
             if i == attempts - 1:
@@ -113,15 +128,49 @@ def is_historical(name):
     return str(name or "").startswith(HISTORICAL_PREFIXES)
 
 
+def fetch_run_inventory(api_url, repo, token, run_id, *, per_page=100,
+                        sleep=time.sleep):
+    """Fetch only artifacts created by one run; used by publisher cleanup."""
+    if run_id in (None, "", 0):
+        raise CleanupError("run-scoped cleanup requires --run-id")
+    items, page, total = [], 1, None
+    base = (f"{api_url.rstrip('/')}/repos/{repo}/actions/runs/"
+            f"{run_id}/artifacts")
+    while True:
+        _, data = api(f"{base}?per_page={per_page}&page={page}",
+                      token, sleep=sleep)
+        if total is None:
+            total = data.get("total_count")
+        batch = data.get("artifacts") or []
+        items.extend(batch)
+        if len(batch) < per_page:
+            break
+        page += 1
+    if total is not None and len(items) < total:
+        raise CleanupError(
+            f"incomplete run artifact inventory for {run_id}: {len(items)} < {total}")
+    return items
+
+
 def run_status(api_url, repo, token, run_id, cache=None, sleep=time.sleep):
-    """Return (terminal, status, conclusion) for an artifact's owning run."""
+    """Return (terminal, status, conclusion), accepting current and legacy caches."""
     if run_id in (None, "", 0):
         return False, None, None
     if cache is not None and str(run_id) in cache:
         entry = cache[str(run_id)]
-        return (entry.get("status") == TERMINAL_RUN_STATUS
-                and entry.get("conclusion") in TERMINAL_RUN_CONCLUSIONS,
-                entry.get("status"), entry.get("conclusion"))
+        if isinstance(entry, dict):
+            status = entry.get("status")
+            conclusion = entry.get("conclusion")
+        elif isinstance(entry, str):
+            # snapshot_retention.py historically cached conclusion strings.
+            conclusion = entry
+            status = (TERMINAL_RUN_STATUS
+                      if conclusion in TERMINAL_RUN_CONCLUSIONS else None)
+        else:
+            status, conclusion = None, None
+        return (status == TERMINAL_RUN_STATUS
+                and conclusion in TERMINAL_RUN_CONCLUSIONS,
+                status, conclusion)
     try:
         _, data = api(f"{api_url.rstrip('/')}/repos/{repo}/actions/runs/{run_id}",
                       token, sleep=sleep)
@@ -174,7 +223,8 @@ def verify_parity(report_path, state):
 
 
 def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
-                 runs_cache=None, api_url="https://api.github.com", repo="",
+                 runs_cache=None, max_deletes=0,
+                 api_url="https://api.github.com", repo="",
                  token="", sleep=time.sleep):
     """Return (decisions, summary). Pure planning with live run-state checks."""
     protected = deployment_protected_ids(state)
@@ -194,27 +244,37 @@ def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
     for artifact in artifacts:
         aid = str(artifact.get("id"))
         name = str(artifact.get("name") or "")
-        owning = str((artifact.get("workflow_run") or {}).get("id") or "")
+        owning = str((artifact.get("workflow_run") or {}).get("id")
+                     or (run_id if mode in ("publisher", "failed-run") else "")
+                     or "")
         size = int(artifact.get("size_in_bytes") or 0)
         decision = {"artifact_id": aid, "name": name, "size": size,
-                    "run_id": owning, "action": "keep", "reason": ""}
+                    "run_id": owning, "created_at": artifact.get("created_at"),
+                    "action": "keep", "reason": ""}
         if not is_historical(name):
             decision["reason"] = "not a historical artifact"
         elif aid in protected:
             decision["reason"] = "protected by pending deployment intent"
         elif problems:
             decision["reason"] = "cleanup blocked: " + "; ".join(problems)
+        elif mode in ("publisher", "failed-run") and owning != str(run_id):
+            # Run-scoped cleanup must never fan out across repository history.
+            decision["reason"] = "run-scoped cleanup: artifact belongs to another run"
         elif owning == str(run_id) and run_id not in (None, "", 0):
-            # The current run's own artifacts are authenticated by the Actions
-            # inventory itself; deletion is gated by parity/pending checks.
+            # Current-run artifacts are authenticated by the run-scoped
+            # Actions inventory; publisher deletion is gated by verified parity.
             decision["action"] = "delete"
             decision["reason"] = f"current verified run {owning} artifact"
+        elif mode == "sweep" and owning not in cache:
+            # Never fall back to one API request per artifact when the bulk
+            # workflow-run cache is absent or incomplete.
+            decision["reason"] = f"owning run {owning} missing from complete workflow-run cache"
         else:
             terminal, status, conclusion = run_status(
                 api_url, repo, token, owning, cache=cache, sleep=sleep)
             if not terminal:
                 decision["reason"] = f"owning run {owning} is nonterminal ({status})"
-            elif mode in ("sweep", "publisher"):
+            elif mode == "sweep":
                 if aid == active_transport and not parity_ok:
                     decision["reason"] = "active transport without verified replacement"
                 else:
@@ -222,6 +282,14 @@ def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
                     decision["reason"] = (f"superseded historical artifact from "
                                           f"terminal run {owning}")
         decisions.append(decision)
+    if max_deletes and max_deletes > 0:
+        candidates = sorted(
+            (d for d in decisions if d["action"] == "delete"),
+            key=lambda d: (not bool(d.get("created_at")),
+                           d.get("created_at") or ""))
+        for deferred in candidates[max_deletes:]:
+            deferred["action"] = "keep"
+            deferred["reason"] = "deferred by per-sweep deletion budget"
     summary = {
         "mode": mode, "total": len(decisions),
         "delete": sum(1 for d in decisions if d["action"] == "delete"),
@@ -318,6 +386,8 @@ def main(argv=None):
     parser.add_argument("--audit", default="")
     parser.add_argument("--lease", default="")
     parser.add_argument("--confirm-delete", action="store_true")
+    parser.add_argument("--max-deletes", type=int, default=0,
+                        help="maximum artifacts to delete in this sweep; 0 is unlimited")
     args = parser.parse_args(argv)
     token = os.environ.get(args.token_env, "")
     if not args.repo or not token:
@@ -329,17 +399,27 @@ def main(argv=None):
         print(f"FAIL: unreadable deployment state: {exc}", file=sys.stderr)
         return 2
     cache = {}
-    if args.runs_cache and Path(args.runs_cache).is_file():
-        try:
-            raw = json.loads(Path(args.runs_cache).read_text())
-            cache = raw.get("runs") if isinstance(raw, dict) and "runs" in raw else raw
-        except (OSError, ValueError):
-            cache = {}
     try:
-        artifacts = fetch_inventory(args.api_url, args.repo, token)
+        if args.runs_cache and Path(args.runs_cache).is_file():
+            raw = json.loads(Path(args.runs_cache).read_text())
+            if isinstance(raw, dict) and "runs" in raw:
+                if raw.get("complete") is not True:
+                    raise CleanupError("workflow-run cache is incomplete; refusing sweep")
+                cache = raw.get("runs") or {}
+            else:
+                # Legacy conclusion-only caches cannot prove complete pagination.
+                raise CleanupError("workflow-run cache lacks completeness metadata; refusing sweep")
+        if args.mode in ("publisher", "failed-run"):
+            artifacts = fetch_run_inventory(
+                args.api_url, args.repo, token, args.run_id)
+        else:
+            if not args.runs_cache:
+                raise CleanupError("sweep requires a complete --runs-cache")
+            artifacts = fetch_inventory(args.api_url, args.repo, token)
         decisions, plan_summary = plan_cleanup(
             artifacts, state, mode=args.mode, run_id=args.run_id,
             parity_report=args.parity_report, runs_cache=cache,
+            max_deletes=(args.max_deletes if args.mode == "sweep" else 0),
             api_url=args.api_url, repo=args.repo, token=token)
         audit_stream = open(args.audit, "a", encoding="utf-8") if args.audit else None
         try:
@@ -355,6 +435,10 @@ def main(argv=None):
         return 1
     print(json.dumps({"plan": plan_summary, "applied": result}, indent=1,
                      sort_keys=True))
+    if result["failed"]:
+        print(f"FAIL: {result['failed']} artifact deletion(s) failed",
+              file=sys.stderr)
+        return 1
     return 0
 
 
