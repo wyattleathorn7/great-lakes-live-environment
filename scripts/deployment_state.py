@@ -242,9 +242,10 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
     # Fast-lane payloads include the full live site as a deployment base, but
     # only validated artifact products are candidates for this publication.
     if products is not None:
-        selected = set(products)
+        selected = tuple(products)
         candidate = {name: entry for name, entry in candidate.items()
-                     if name in selected}
+                     if any(name == product or name.startswith(product + "_")
+                            for product in selected)}
         if not candidate:
             raise ValueError("scoped deployment contains no selected product metadata")
         ledger = None  # The artifact persistence gate already checked these products.
