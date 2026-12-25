@@ -239,8 +239,8 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
           payload=None, payload_sha=None, products=None):
     if payload is None or payload_sha is None:
         raise ValueError("complete payload manifest is required")
-    # Fast-lane payloads include the full live site as a deployment base, but
-    # only validated artifact products are candidates for this publication.
+    # Full-site payloads may inherit unchanged layers; only rebuilt products
+    # are candidates in a scoped publication.
     if products is not None:
         selected = tuple(products)
         candidate = {name: entry for name, entry in candidate.items()
@@ -248,7 +248,7 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
                             for product in selected)}
         if not candidate:
             raise ValueError("scoped deployment contains no selected product metadata")
-        ledger = None  # The artifact persistence gate already checked these products.
+        ledger = None
     problems = check(state, candidate, ledger, allow_rollback, payload_sha,
                      require_all=products is None)
     if problems:
@@ -544,8 +544,7 @@ def main(argv=None):
     p_begin.add_argument("--run-id", required=True)
     p_begin.add_argument("--commit", required=True)
     p_begin.add_argument("--job", required=True)
-    p_begin.add_argument("--product", action="append", default=[],
-                         help="validated changed product directory; repeatable")
+    p_begin.add_argument("--product", action="append", default=[])
     p_begin.add_argument("--allow-rollback", action="store_true")
     p_begin.add_argument("--reason")
     p_begin.add_argument("--operator")
