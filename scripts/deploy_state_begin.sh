@@ -24,6 +24,12 @@ python scripts/deployment_state_ref.py --ref "$REF" fetch \
 
 ARGS=(--site "$SITE" --ledger "$LEDGER" --run-id "$RUN_ID" \
       --commit "$COMMIT" --job "$JOB_NAME")
+if [ -n "${PRODUCTS:-}" ]; then
+  IFS=, read -r -a PRODUCT_LIST <<< "$PRODUCTS"
+  for product in "${PRODUCT_LIST[@]}"; do
+    [ -n "$product" ] && ARGS+=(--product "$product")
+  done
+fi
 if [ "${ALLOW_ROLLBACK:-false}" = "true" ]; then
   ARGS+=(--allow-rollback --reason "${ROLLBACK_REASON:-}" \
          --operator "${OPERATOR:-unknown}")
