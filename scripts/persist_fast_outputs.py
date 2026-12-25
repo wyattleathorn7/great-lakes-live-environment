@@ -245,6 +245,7 @@ def apply_plan_artifact_only(out_dir, planned, state_path=None):
     stages or commits anything in Git.  Returns the number of files written.
     """
     out_dir = Path(out_dir)
+    directories = []
     if state_path is not None:
         state_digest = _state_digest(state_path)
         state = _load_state(state_path)
