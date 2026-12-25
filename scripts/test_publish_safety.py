@@ -4522,22 +4522,22 @@ class WorkflowSafetyTests(unittest.TestCase):
                     "GITHUB_REPOSITORY: ${{ github.repository }}"):
                 self.assertIn(marker, text, f"{name}:{marker}")
 
-    def test_publish_jobs_request_actions_read(self):
+    def test_publish_jobs_request_artifact_cleanup_permission(self):
         fast = self.read("update_fast_live.yml")
         main = self.read("update_environment.yml")
         recovery = self.read("deploy_pages_only.yml")
         self.assertEqual(fast.count("actions: read"), 1)   # full_refresh_gate
-        # forward + zero-history cleanup
-        self.assertEqual(fast.count("actions: write"), 2)
-        self.assertEqual(main.count("actions: read"), 1)   # publish
-        # publish + zero-history cleanup
-        self.assertEqual(main.count("actions: write"), 2)
+        # persist + forward + zero-history cleanup
+        self.assertEqual(fast.count("actions: write"), 3)
+        self.assertEqual(main.count("actions: read"), 0)
+        # publish + forward + zero-history cleanup
+        self.assertEqual(main.count("actions: write"), 3)
         self.assertEqual(recovery.count("actions: read"), 1)
         for name, job in (("update_environment.yml", "publish"),
                           ("update_fast_live.yml", "persist")):
             body = DispatchForwardingWorkflowTests.jobs(self.read(name))[job]
-            self.assertNotIn("actions: write", body, f"{name}:{job}")
-        self.assertIn("actions: read",
+            self.assertIn("actions: write", body, f"{name}:{job}")
+        self.assertIn("actions: write",
                       DispatchForwardingWorkflowTests.jobs(main)["publish"])
         self.assertIn("actions: read",
                       DispatchForwardingWorkflowTests.jobs(fast)["full_refresh_gate"])
