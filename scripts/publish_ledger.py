@@ -213,15 +213,30 @@ def main(argv=None):
     parser.add_argument("--ledger", default=DEFAULT_LEDGER)
     parser.add_argument("--check-only", action="store_true",
                         help="verify without writing the ledger")
+    parser.add_argument("--products-file",
+                        help="newline list of product roots rebuilt in this publication")
     args = parser.parse_args(argv)
 
     try:
         ledger = load(args.ledger)
         candidate = capture(args.site)
+        if args.products_file:
+            products = {line.strip() for line in
+                        Path(args.products_file).read_text().splitlines()
+                        if line.strip()}
+            candidate = {
+                directory: entry for directory, entry in candidate.items()
+                if any(directory == product
+                       or directory.startswith(product + "_")
+                       for product in products)
+            }
+            if not candidate:
+                raise ValueError("no rebuilt product metadata found in the site tree")
     except (OSError, ValueError) as exc:
         print(f"FAIL: {exc}")
         return 1
-    problems = check_candidate(ledger, candidate)
+    problems = check_candidate(ledger, candidate,
+                               require_all=args.products_file is None)
     if problems:
         for directory, reason in problems:
             print(f"FAIL {directory}: {reason}")
