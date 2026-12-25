@@ -380,6 +380,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           python scripts/zero_history_cleanup.py \
             --mode publisher \
             --state "$RUNNER_TEMP/deployment-state/deployment_state.json" \
@@ -430,10 +431,7 @@ jobs:
 
   zero_history_failed_cleanup:
     needs: [persist]
-    if: ${{ always() && github.ref == 'refs/heads/pages-recovery' }}
-    concurrency:
-      group: pages-publish
-      cancel-in-progress: false
+    if: ${{ always() && github.ref == 'refs/heads/pages-recovery' && needs.persist.result != 'success' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -454,6 +452,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           python scripts/zero_history_cleanup.py \
             --mode failed-run \
             --state "$RUNNER_TEMP/deployment_state.json" \
