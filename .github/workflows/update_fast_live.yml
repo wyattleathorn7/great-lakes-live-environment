@@ -55,7 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
-      actions: read
+      actions: write
     outputs:
       active: ${{ steps.check.outputs.active }}
     steps:
