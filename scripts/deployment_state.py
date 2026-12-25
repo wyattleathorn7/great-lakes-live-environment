@@ -253,8 +253,9 @@ def begin(state, candidate, *, run_id, commit, job, ledger=None,
                      require_all=products is None)
     if problems:
         raise ValueError("; ".join(problems))
-    if allow_rollback and (compare(state, candidate)["regressions"]
-                           or compare(state, candidate)["missing"]):
+    if allow_rollback and (
+            compare(state, candidate, require_all=products is None)["regressions"]
+            or compare(state, candidate, require_all=products is None)["missing"]):
         if not reason or not operator:
             raise ValueError(
                 "rollback requires an explicit --reason and --operator")
