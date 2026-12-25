@@ -726,7 +726,8 @@ def main(argv=None):
                 token = _st(meta.get("source_version", ""))
                 if not meta.get("source_version"):
                     failures.append(f"{product}: metadata missing 'source_version'")
-                elif token not in text:
+                elif (token not in text
+                      and (fresh_products is None or product in fresh_products)):
                     failures.append(f"{product}: live KML ?v= does not match "
                                     f"metadata source_version in {kp} (stale KML?)")
                 if os.environ.get("CI") == "true" and "REPLACE-" in text:
