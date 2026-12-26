@@ -124,7 +124,7 @@ def verify_asset(base_url, expected, *, fetch=fetch, timeout=60,
     # content update; integrity is still proven by the downloaded body hash.
     parsed = urllib.parse.urlsplit(url)
     query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-    query.append(("__live_verify", expected["sha256"]))
+    query.append(("__live_verify", expected["sha256"] + "-" + str(time.time_ns())))
     url = urllib.parse.urlunsplit((
         parsed.scheme, parsed.netloc, parsed.path,
         urllib.parse.urlencode(query), parsed.fragment))
