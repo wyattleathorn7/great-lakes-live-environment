@@ -34,7 +34,7 @@ permissions:
   contents: write    # compare-and-swap update of the deployment-state ref
   pages: write
   id-token: write
-  actions: read      # read the payload artifact and this run's uploaded identity
+  actions: write    # read the payload artifact and its identity; delete temporary artifacts after verified publication
 
 concurrency:
   group: pages-publish

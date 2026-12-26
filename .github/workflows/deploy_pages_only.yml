@@ -31,7 +31,7 @@ permissions:
   contents: write   # compare-and-swap update of the deployment-state ref
   pages: write
   id-token: write
-  actions: read     # read the uploaded Pages artifact identity
+  actions: write    # read the uploaded Pages artifact identity and delete temporary artifacts after verified publication
 
 # Same lock as every other Pages publisher, so a recovery deploy cannot race
 # the fast lane or the full environment publisher.

@@ -222,6 +222,12 @@ class WorkflowEnforcementTests(unittest.TestCase):
                      if "  schedule:" in p.read_text()]
         self.assertEqual(scheduled, ["cleanup_artifacts.yml"])
 
+    def test_every_cleanup_caller_has_delete_permission(self):
+        for path in (REPO / ".github" / "workflows").glob("*.yml"):
+            text = path.read_text()
+            if "zero_history_cleanup.py" in text and "--confirm-delete" in text:
+                self.assertIn("actions: write", text, path.name)
+
     def test_generated_products_never_enter_git(self):
         text = (REPO / ".githooks" / "pre-commit").read_text()
         self.assertIn("git_generated_guard.py --staged", text)

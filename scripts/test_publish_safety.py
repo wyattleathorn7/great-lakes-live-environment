@@ -4532,7 +4532,9 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertEqual(main.count("actions: read"), 0)
         # publish + forward + zero-history cleanup
         self.assertEqual(main.count("actions: write"), 3)
-        self.assertEqual(recovery.count("actions: read"), 1)
+        # Recovery publisher reads artifact identity and deletes temporary
+        # artifacts after verified live parity.
+        self.assertEqual(recovery.count("actions: write"), 1)
         for name, job in (("update_environment.yml", "publish"),
                           ("update_fast_live.yml", "persist")):
             body = DispatchForwardingWorkflowTests.jobs(self.read(name))[job]
@@ -4541,7 +4543,7 @@ class WorkflowSafetyTests(unittest.TestCase):
                       DispatchForwardingWorkflowTests.jobs(main)["publish"])
         self.assertIn("actions: read",
                       DispatchForwardingWorkflowTests.jobs(fast)["full_refresh_gate"])
-        self.assertIn("actions: read", recovery)
+        self.assertIn("actions: write", recovery)
 
     def test_all_publishers_validate_integrity_before_upload(self):
         # The fast lane validates the staged fast-payload tree; the full and
