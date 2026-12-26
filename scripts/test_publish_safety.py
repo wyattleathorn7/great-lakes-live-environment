@@ -3466,9 +3466,25 @@ class PublisherSourceRefTests(unittest.TestCase):
                 len(re.findall(r"^\s{6}name: github-pages$", text, re.M)), 1, name)
             # The publisher and its zero-history cleanup share the same lock.
             self.assertGreaterEqual(text.count("group: pages-publish"), 1, name)
-            self.assertEqual(text.count("deploy-pages@"), 1, name)
+            self.assertEqual(text.count("deploy_pages_unique.py"), 1, name)
             self.assertEqual(text.count("pages: write"), 1, name)
             self.assertEqual(text.count("id-token: write"), 1, name)
+
+    def test_pages_deployments_use_unique_state_commit_versions(self):
+        helper = (REPO / "scripts" / "deploy_pages_unique.py").read_text()
+        self.assertIn('"pages_build_version": build_version', helper)
+        self.assertIn('BUILD_VERSION_FILE', helper)
+        self.assertIn('re.fullmatch(r"[0-9a-f]{40}", build_version)', helper)
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_pages_only.yml", "deploy_artifact_only.yml"):
+            text = self._text(name)
+            self.assertIn("deploy_pages_unique.py", text, name)
+            self.assertIn("BUILD_VERSION_FILE:", text, name)
+            self.assertIn("deployment_state.sha", text, name)
+            self.assertIn(
+                "ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}",
+                text, name)
+            self.assertNotIn("actions/deploy-pages@", text, name)
 
     def test_publisher_inputs_unchanged(self):
         self.assertIn("product:", self._text("update_environment.yml"))
@@ -3743,7 +3759,7 @@ class DispatchForwardingWorkflowTests(unittest.TestCase):
         self.assertIn('elif [ "$rc" -ne 0 ]; then', stage)
         self.assertIn('exit "$rc"', stage)
         self.assertIn("--artifact-only", stage)
-        self.assertLess(persist.index("deploy-pages@"),
+        self.assertLess(persist.index("deploy_pages_unique.py"),
                         persist.index("- name: Fail when an artifact was rejected"))
         self.assertIn("if: ${{ steps.persist.outputs.partial == '1' }}", fail)
         self.assertIn("::error::", fail)
@@ -3787,7 +3803,7 @@ class DispatchForwardingWorkflowTests(unittest.TestCase):
             self.assertNotIn(old_job, fast)
         # The fast lane deploys its own immutable Pages payload artifact, but
         # generated products still never enter Git or get synced/handed off.
-        for marker in ("upload-pages-artifact@", "deploy-pages@",
+        for marker in ("upload-pages-artifact@", "deploy_pages_unique.py",
                        "pages: write", "id-token: write", "name: github-pages",
                        "Record deployment intent", "Record Pages artifact identity",
                        "Verify deployment payload is unchanged",
@@ -3949,7 +3965,7 @@ class FastOutputPersistenceTests(unittest.TestCase):
         self.assertIn("upload-pages-artifact@", persist)
         self.assertIn("deploy_state_artifact.sh", persist)
         self.assertIn("deploy_state_verify.sh", persist)
-        self.assertIn("deploy-pages@", persist)
+        self.assertIn("deploy_pages_unique.py", persist)
         self.assertIn("verify_live_site.py", persist)
         self.assertIn("github.ref == 'refs/heads/pages-recovery'", persist)
         # Strict ordering: authoritative state -> high-water staging ->
@@ -3964,7 +3980,7 @@ class FastOutputPersistenceTests(unittest.TestCase):
             "upload-pages-artifact@",
             "Record Pages artifact identity",
             "Verify deployment payload is unchanged",
-            "deploy-pages@",
+            "deploy_pages_unique.py",
             "Verify live site parity with the deployed manifest",
         )
         positions = [persist.index(marker) for marker in markers]
@@ -4225,7 +4241,7 @@ class WorkflowSafetyTests(unittest.TestCase):
                           "live_sync_audit"):
             self.assertNotIn(forbidden, text, forbidden)
         self.assertIn("verify_site_integrity.py", text)
-        self.assertIn("deploy-pages", text)
+        self.assertIn("deploy_pages_unique.py", text)
 
     def test_main_integrity_gates_precede_immutable_payload_staging(self):
         text = self.read("update_environment.yml")
@@ -4320,7 +4336,7 @@ class WorkflowSafetyTests(unittest.TestCase):
                    "upload-pages-artifact@",
                    "Record Pages artifact identity",
                    "Verify deployment payload is unchanged",
-                   "deploy-pages@")
+                   "deploy_pages_unique.py")
         positions = [persist.index(marker) for marker in markers]
         self.assertEqual(positions, sorted(positions))
         for name in ("Record deployment success",
@@ -4349,7 +4365,7 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertLess(text.index("Record Pages artifact identity"),
                         text.index("Verify deployment payload is unchanged"))
         self.assertLess(text.index("Verify deployment payload is unchanged"),
-                        text.index("deploy-pages@"))
+                        text.index("deploy_pages_unique.py"))
 
     def test_deployment_workflow_rejects_a_target_that_is_not_the_executing_ref(self):
         text = self.read("deploy_pages_only.yml")
@@ -4406,7 +4422,7 @@ class WorkflowSafetyTests(unittest.TestCase):
             markers = ("Record deployment intent", "upload-pages-artifact",
                        "Record Pages artifact identity",
                        "Verify deployment payload is unchanged",
-                       "deploy-pages@", "Record deployment success")
+                       "deploy_pages_unique.py", "Record deployment success")
             positions = [text.index(marker) for marker in markers]
             self.assertEqual(positions, sorted(positions), name)
 
@@ -4513,7 +4529,7 @@ class WorkflowSafetyTests(unittest.TestCase):
             verify = text.index("Verify deployment payload is unchanged")
             upload = text.rindex("upload-pages-artifact", 0, verify)
             identity = text.rindex("Record Pages artifact identity", 0, verify)
-            deploy = text.index("deploy-pages@", verify)
+            deploy = text.index("deploy_pages_unique.py", verify)
             self.assertLess(upload, identity, name)
             self.assertLess(identity, verify, name)
             self.assertLess(verify, deploy, name)
@@ -4526,7 +4542,7 @@ class WorkflowSafetyTests(unittest.TestCase):
             record = text.index("Record Pages artifact identity")
             upload = text.rindex("upload-pages-artifact", 0, record)
             verify = text.index("Verify deployment payload is unchanged", record)
-            deploy = text.index("deploy-pages@", verify)
+            deploy = text.index("deploy_pages_unique.py", verify)
             self.assertLess(upload, record, name)
             self.assertLess(record, verify, name)
             self.assertLess(verify, deploy, name)
