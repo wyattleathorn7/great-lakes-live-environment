@@ -357,8 +357,13 @@ jobs:
           STATE_DIR: ${{ runner.temp }}/deployment-state
           SITE: ${{ runner.temp }}/pages-payload
         run: bash scripts/deploy_state_verify.sh
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+      - name: Deploy uniquely versioned Pages artifact
+        id: deployment
+        env:
+          ARTIFACT_ID: ${{ steps.pages_artifact.outputs.artifact_id }}
+          BUILD_VERSION_FILE: ${{ runner.temp }}/deployment-state/deployment_state.sha
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/deploy_pages_unique.py
       - name: Record deployment success
         if: success()
         env:
