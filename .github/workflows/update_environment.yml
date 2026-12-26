@@ -53,11 +53,11 @@ jobs:
       - name: Update wave height
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
-        # Exit 2 = source unavailable/invalid -> keep previous raster, stay green.
+        # Exit 2 = source unavailable/invalid: keep prior live layer, fail this product job, and never upload stale files.
         id: build
         run: |
           rc=0; python scripts/build_wave_height.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Wave source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Wave source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -94,7 +94,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_water_temperature.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Temperature source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Temperature source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -133,7 +133,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_ice_coverage.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Ice source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Ice source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -170,7 +170,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_ice_thickness.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Ice thickness source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Ice thickness source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -207,7 +207,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_ice_type.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Ice type source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Ice type source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -244,7 +244,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_leaf_color.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Leaf source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Leaf source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -282,7 +282,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_water_clarity.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Clarity source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Clarity source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -320,7 +320,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_solar_radiation.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Solar source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Solar source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -396,7 +396,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_uv_index.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "UV source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "UV source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -434,7 +434,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_surface_pressure.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Pressure source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Pressure source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -471,7 +471,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_wave_direction.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Wave direction source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Wave direction source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -508,7 +508,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_wave_combined.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Wave combined source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Wave combined source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -545,7 +545,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_surface_currents.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Surface currents source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Surface currents source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -582,7 +582,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_aurora_global.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Aurora source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Aurora source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -619,7 +619,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_bacteria.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Bacteria source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Bacteria source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -657,7 +657,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_visibility.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Visibility source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Visibility source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -694,7 +694,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_humidity.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Humidity source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Humidity source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -731,7 +731,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_light_pollution.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Light-pollution source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Light-pollution source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -768,7 +768,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_air_quality.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Air-quality source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Air-quality source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -805,7 +805,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_fog.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Fog source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Fog source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -842,7 +842,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_dew_point.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Dew-point source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Dew-point source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -879,7 +879,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_wind_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA wind source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA wind source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -918,7 +918,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_air_temperature_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA air temp source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA air temp source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -961,7 +961,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_cloud_cover_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA cloud source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA cloud source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1004,7 +1004,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_precipitation_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA precipitation source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA precipitation source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1050,11 +1050,11 @@ jobs:
       - name: Update game-fish gradient (${{ matrix.species }})
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
-        # Exit 2 = source unavailable/invalid -> keep previous raster, stay green.
+        # Exit 2 = source unavailable/invalid: keep prior live layer, fail this product job, and never upload stale files.
         id: build
         run: |
           rc=0; python scripts/build_gamefish.py --species ${{ matrix.species }} || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Gamefish ${{ matrix.species }} source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Gamefish ${{ matrix.species }} source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - name: Resolve KML filename
