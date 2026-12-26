@@ -115,7 +115,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_precipitation_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA precipitation source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA precipitation source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -190,7 +190,7 @@ jobs:
         id: build
         run: |
           rc=0; python scripts/build_cloud_cover_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA cloud source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA cloud source unavailable; previous raster kept."; exit 2; fi
           if [ $rc -ne 0 ]; then exit "$rc"; fi
           echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
