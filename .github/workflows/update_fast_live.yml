@@ -89,6 +89,8 @@ jobs:
       group: fast-precipitation-na
       cancel-in-progress: false
     runs-on: ubuntu-24.04
+    outputs:
+      updated: ${{ steps.build.outputs.updated }}
     permissions:
       contents: read
     steps:
@@ -110,12 +112,14 @@ jobs:
       - name: Update NA precipitation
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        id: build
         run: |
           rc=0; python scripts/build_precipitation_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "NA precipitation source unavailable; previous raster kept."; exit 0; fi
-          exit $rc
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA precipitation source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -ne 0 ]; then exit "$rc"; fi
+          echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: steps.build.outputs.updated == 'true'
         with:
           name: site-precipitation_na
           path: |
@@ -163,6 +167,8 @@ jobs:
       group: fast-cloud-cover-na
       cancel-in-progress: false
     runs-on: ubuntu-24.04
+    outputs:
+      updated: ${{ steps.build.outputs.updated }}
     permissions:
       contents: read
     steps:
@@ -181,12 +187,14 @@ jobs:
       - name: Update NA cloud cover
         env:
           PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        id: build
         run: |
           rc=0; python scripts/build_cloud_cover_na.py || rc=$?
-          if [ $rc -eq 2 ]; then echo "NA cloud source unavailable; previous raster kept."; exit 0; fi
-          exit $rc
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "NA cloud source unavailable; previous raster kept."; exit 0; fi
+          if [ $rc -ne 0 ]; then exit "$rc"; fi
+          echo "updated=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always()
+        if: steps.build.outputs.updated == 'true'
         with:
           name: site-cloud_cover_na
           path: |
@@ -229,7 +237,7 @@ jobs:
     # immutable Pages payload artifact and deployed under the deployment-state
     # CAS protocol. Generated products never enter Git history.
     needs: [precipitation_na, cloud_cover_na]
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && (needs.precipitation_na.result == 'success' || needs.cloud_cover_na.result == 'success') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && always() && (needs.precipitation_na.outputs.updated == 'true' || needs.cloud_cover_na.outputs.updated == 'true') }}
     concurrency:
       group: pages-publish
       queue: max
@@ -253,13 +261,13 @@ jobs:
       - name: Install validation dependencies
         run: pip install "pillow>=10.1"
       - name: Download precipitation artifact
-        if: needs.precipitation_na.result == 'success'
+        if: needs.precipitation_na.outputs.updated == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: site-precipitation_na
           path: artifacts/site-precipitation_na
       - name: Download cloud artifact
-        if: needs.cloud_cover_na.result == 'success'
+        if: needs.cloud_cover_na.outputs.updated == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: site-cloud_cover_na
