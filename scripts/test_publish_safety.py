@@ -2828,6 +2828,23 @@ class LiveSiteVerifierTests(_ServerTestCase):
         self.assertEqual(record["actual_sha256"],
                          hashlib.sha256(self.files["index.html"]).hexdigest())
 
+    def test_live_verifier_uses_content_addressed_cache_bypass(self):
+        expected = next(e for e in self.manifest["files"]
+                        if e["path"] == "index.html")
+        captured = {}
+
+        def fake_fetch(url, **kwargs):
+            captured["url"] = url
+            captured["headers"] = kwargs.get("headers", {})
+            return 200, {"Content-Type": "text/html"}, self.files["index.html"]
+
+        record = verify_live_site.verify_asset(
+            self.base, expected, fetch=fake_fetch, sleep=lambda _s: None)
+        self.assertEqual(record["status"], "ok")
+        self.assertIn("__live_verify=" + expected["sha256"], captured["url"])
+        self.assertEqual(captured["headers"].get("Cache-Control"), "no-cache")
+        self.assertEqual(captured["headers"].get("Pragma"), "no-cache")
+
     def test_control_file_is_reported_as_a_note_not_failure(self):
         note = verify_live_site.asset_line(
             {"path": ".nojekyll", "status": "not_applicable", "reason": "control"})
