@@ -1196,10 +1196,21 @@ jobs:
         run: |
           shopt -s nullglob
           products=()
+          # Multiple artifacts retain their site-<product> directories.
           for a in artifacts/site-*/; do
             [ -d "$a" ] || continue
             products+=("$(basename "$a" | sed 's/^site-//')")
           done
+          # A single artifact is extracted flat by download-artifact v8.
+          # Recover the rebuilt product IDs from metadata files; otherwise a
+          # valid one-product run (notably light_pollution) merges successfully
+          # and then fails with "no product artifacts".
+          if [ "${#products[@]}" -eq 0 ] && [ -d artifacts/output/state ]; then
+            for meta in artifacts/output/state/*.json; do
+              [ -f "$meta" ] || continue
+              products+=("$(basename "$meta" .json)")
+            done
+          fi
           [ "${#products[@]}" -gt 0 ] || { echo "FAIL: no product artifacts to publish"; exit 1; }
           printf '%s\n' "${products[@]}" > "$RUNNER_TEMP/fresh-products.txt"
           echo "freshness gate products: ${products[*]}"
