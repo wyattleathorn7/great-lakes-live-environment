@@ -118,6 +118,16 @@ def verify_asset(base_url, expected, *, fetch=fetch, timeout=60,
                  max_attempts=4, sleep=time.sleep):
     path = expected["path"]
     url = urllib.parse.urljoin(base_url.rstrip("/") + "/", path)
+    # A content-addressed query key prevents a Pages/CDN edge from serving a
+    # cached prior deployment while the verifier is checking the new manifest.
+    # The expected digest is stable across retries and changes on every real
+    # content update; integrity is still proven by the downloaded body hash.
+    parsed = urllib.parse.urlsplit(url)
+    query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    query.append(("__live_verify", expected["sha256"]))
+    url = urllib.parse.urlunsplit((
+        parsed.scheme, parsed.netloc, parsed.path,
+        urllib.parse.urlencode(query), parsed.fragment))
     record = {"path": path, "url": url,
               "expected_bytes": expected["bytes"],
               "expected_sha256": expected["sha256"],
@@ -129,8 +139,9 @@ def verify_asset(base_url, expected, *, fetch=fetch, timeout=60,
                       reason="Pages control file must be zero bytes")
         return record
     try:
-        status, headers, body = fetch(url, timeout=timeout,
-                                     max_attempts=max_attempts, sleep=sleep)
+        status, headers, body = fetch(
+            url, headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+            timeout=timeout, max_attempts=max_attempts, sleep=sleep)
     except Exception as exc:  # noqa: BLE001 - transport failure is not success
         record.update(status="http_error",
                       reason=f"request failed: {type(exc).__name__}: {exc}")
