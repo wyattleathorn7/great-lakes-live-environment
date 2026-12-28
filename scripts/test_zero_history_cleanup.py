@@ -202,6 +202,14 @@ class WorkflowEnforcementTests(unittest.TestCase):
             self.assertIn("--mode failed-run", block, name)
             self.assertIn(prerequisite, block, name)
             self.assertNotIn("group: pages-publish", block, name)
+        # Recovery deploy workflows serialize at workflow level, so their
+        # failed-run cleanup jobs need no job-level lock but must exist.
+        for name in ("deploy_pages_only.yml", "deploy_artifact_only.yml"):
+            text = self.text(name)
+            block = text[text.index("  zero_history_failed_cleanup:"):]
+            self.assertIn("--mode failed-run", block, name)
+            self.assertIn("needs.deploy.result != 'success'", block, name)
+            self.assertIn("group: pages-publish", text.split("jobs:")[0], name)
 
     def test_no_historical_report_uploads(self):
         for name in ("cleanup_artifacts.yml", "shadow_payload_audit.yml"):

@@ -4567,7 +4567,8 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertEqual(main.count("actions: write"), 3)
         # Recovery publisher reads artifact identity and deletes temporary
         # artifacts after verified live parity.
-        self.assertEqual(recovery.count("actions: write"), 1)
+        # deploy job + zero-history failed-cleanup job
+        self.assertEqual(recovery.count("actions: write"), 2)
         for name, job in (("update_environment.yml", "publish"),
                           ("update_fast_live.yml", "persist")):
             body = DispatchForwardingWorkflowTests.jobs(self.read(name))[job]
