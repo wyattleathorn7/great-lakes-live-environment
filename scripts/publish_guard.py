@@ -39,6 +39,110 @@ UA = {"User-Agent": "great-lakes-live-environment publish-guard/1"}
 FAST_FAMILIES = [f"cloud_cover_na{s}" for s in ("", "_basin", "_global")] + \
                 [f"precipitation_na{s}" for s in ("", "_basin", "_global")]
 
+# Site KMLs that must travel with each fast-lane family when a newer live
+# layer is carried forward; otherwise the deployed KML would keep pointing
+# at an older cache-buster token.
+FAST_KMLS = {
+    "cloud_cover_na": ("North_America_Live_Cloud_Cover.kml",),
+    "precipitation_na": ("North_America_Live_Precipitation.kml",),
+}
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def _write_atomic(path, data):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".carry.tmp")
+    tmp.write_bytes(data)
+    tmp.replace(path)
+
+
+def _png_ok(data):
+    return bool(data) and len(data) > len(PNG_SIG) and data.startswith(PNG_SIG)
+
+
+def _kml_ok(data):
+    if not data:
+        return False
+    return (b"<kml" in data and b"<GroundOverlay>" in data
+            and b"REPLACE-" not in data)
+
+
+def _carry_forward_fast_live(base, site, product, threshold_min):
+    """Replace a stale fast-lane candidate with the newer verified live copy.
+
+    Returns True when files were carried forward. Any fetch/validation
+    failure leaves the candidate untouched so the guard fails closed.
+    """
+    live_meta = _fetch_json(f"{base}{product}/metadata.json")
+    if not live_meta:
+        return False
+    cand_path = Path(site) / product / "metadata.json"
+    try:
+        with open(cand_path, "r") as stream:
+            c_meta = json.load(stream)
+    except Exception:
+        return False
+    if live_meta.get("source_version") == c_meta.get("source_version"):
+        return False
+    live_ts, cand_ts = _ts(live_meta), _ts(c_meta)
+    if live_ts is None or cand_ts is None:
+        return False
+    if (live_ts - cand_ts).total_seconds() / 60.0 <= threshold_min:
+        return False
+
+    # Fetch and validate everything in memory first: all-or-nothing.
+    payloads = {}
+    for fname in _sync_files_for_directory(product, product):
+        try:
+            data = _fetch_bytes(f"{base}{product}/{fname}", timeout=60)
+        except Exception as exc:
+            print(f"[{product}] carry-forward skipped: {fname} unavailable "
+                  f"({type(exc).__name__}: {exc})")
+            return False
+        if data is None:
+            if fname == "provenance.png":
+                continue
+            print(f"[{product}] carry-forward skipped: live {fname} 404")
+            return False
+        if fname == "metadata.json":
+            try:
+                validate_json_bytes(data, what=fname, require_object=True)
+            except Exception as exc:
+                print(f"[{product}] carry-forward skipped: live metadata "
+                      f"invalid ({exc})")
+                return False
+        elif fname.endswith(".png") and not _png_ok(data):
+            print(f"[{product}] carry-forward skipped: live {fname} is not "
+                  f"a valid PNG")
+            return False
+        payloads[Path(site) / product / fname] = data
+
+    root = product[:-len("_basin")] if product.endswith("_basin") \
+        else product[:-len("_global")] if product.endswith("_global") \
+        else product
+    for kml in FAST_KMLS.get(root, ()):
+        for rel in (f"kml/{kml}", f"kml/live/{kml}"):
+            try:
+                data = _fetch_bytes(f"{base}{rel}", timeout=60)
+            except Exception as exc:
+                print(f"[{product}] carry-forward skipped: live {rel} "
+                      f"unavailable ({type(exc).__name__}: {exc})")
+                return False
+            if data is None or not _kml_ok(data):
+                print(f"[{product}] carry-forward skipped: live {rel} "
+                      f"missing or invalid")
+                return False
+            payloads[Path(site) / rel] = data
+
+    for path, data in payloads.items():
+        _write_atomic(path, data)
+    print(f"[{product}] CARRIED FORWARD newer live layer "
+          f"(live {live_ts:%Y-%m-%d %H:%M} > candidate "
+          f"{cand_ts:%Y-%m-%d %H:%M} UTC)")
+    return True
+
+
 def _sync_files_for_directory(root, directory):
     """Return the Pages files actually emitted for this product directory.
 
@@ -160,10 +264,21 @@ def main():
                         "advisory remains limited to the fast families")
     p.add_argument("--no-live", action="store_true",
                    help="skip the advisory live Pages readback")
+    p.add_argument("--carry-forward-fast-live", action="store_true",
+                   help="replace fast-lane candidates that are older than the "
+                        "live Pages copy with the verified newer live files")
     a = p.parse_args()
     products = a.product or FAST_FAMILIES
 
     base = a.base.rstrip("/") + "/"
+    if a.carry_forward_fast_live:
+        for product in FAST_FAMILIES:
+            try:
+                _carry_forward_fast_live(base, a.site, product,
+                                         a.threshold_min)
+            except Exception as exc:
+                print(f"[{product}] carry-forward error (candidate "
+                      f"unchanged): {type(exc).__name__}: {exc}")
     try:
         ledger = publish_ledger.load(a.ledger)
     except (OSError, ValueError) as exc:

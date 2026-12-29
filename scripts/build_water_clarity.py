@@ -86,6 +86,9 @@ KML_FILE = "Great_Lakes_Live_Water_Clarity_Turbidity.kml"
 OVERLAY_NAME = "\U0001F30A LIVE WATER CLARITY / TURBIDITY"
 SKIP_NOTE = "Turn on/off independently of all other layers."
 MOSAIC_DAYS = 7
+# Normal daily Kd(PAR) production lag is 1-2 days. Older than this is an
+# upstream stall and is reported loudly while the previous valid raster stays.
+STALE_SOURCE_WARN_DAYS = 7
 
 # Fixed absolute KdPAR scale, built the same way as the other working
 # products (cf. UV_STOPS, P_STOPS): hand-placed anchors in the master
@@ -206,6 +209,21 @@ def run():
     except Exception as e:
         print(f"[{PRODUCT}] DOWNLOAD FAILED (keeping previous): {e}")
         return 2
+    # Make an upstream stall visible instead of silently keeping an old
+    # mosaic: the newest available Kd(PAR) day is the honest data time, and
+    # when it falls outside the normal daily production lag this emits a
+    # GitHub warning annotation (the pipeline itself is working).
+    try:
+        import datetime as _dt
+        _anchor_dt = _dt.datetime.fromisoformat(anchor.replace("Z", "+00:00"))
+        _age_days = (_dt.datetime.now(_dt.timezone.utc) - _anchor_dt).days
+        if _age_days > STALE_SOURCE_WARN_DAYS:
+            print(f"::warning::[{PRODUCT}] upstream Kd(PAR) source is "
+                  f"stalled: newest day {anchor} is {_age_days} days old. "
+                  f"Previous valid raster is kept; this is an upstream "
+                  f"outage, not a pipeline defect.")
+    except Exception:
+        pass
     prev = read_state(PRODUCT)
     # Skip only when the anchor window is unchanged AND the previous mosaic
     # covered the whole window: transient per-day gaps (503s, missing

@@ -739,6 +739,58 @@ class PublishLedgerTests(_ServerTestCase):
             sys.argv = old
 
 
+    def _carry_guard(self):
+        old = sys.argv
+        sys.argv = ["publish_guard.py", "--base", self.base, "--site",
+                    str(self.site), "--product", self.PRODUCT,
+                    "--ledger", str(self.ledger),
+                    "--carry-forward-fast-live"]
+        try:
+            return publish_guard.main()
+        finally:
+            sys.argv = old
+
+    def _serve_live_layer(self, version, obs, png=None):
+        live_meta = dict(META, product=self.PRODUCT, source_version=version,
+                         observation_time_utc=obs,
+                         processing_time_utc="2026-12-13 09:00 PM EST")
+        self._serve(json.dumps(live_meta).encode())
+        self.server.routes[f"/{self.PRODUCT}/current.png"] = (
+            200, png if png is not None else make_png(size=(1800, 1175)),
+            "image/png")
+        self.server.routes[f"/{self.PRODUCT}/legend.png"] = (
+            200, make_png(), "image/png")
+        self.server.routes[f"/{self.PRODUCT}/provenance.png"] = (
+            200, make_png(), "image/png")
+        kml = TOKENIZED_KML.replace(b"?v=v1", ("?v=" + version).encode())
+        for rel in ("kml/North_America_Live_Cloud_Cover.kml",
+                    "kml/live/North_America_Live_Cloud_Cover.kml"):
+            self.server.routes["/" + rel] = (
+                200, kml, "application/xml")
+
+    def test_carry_forward_replaces_older_fast_candidate(self):
+        directory = self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        meta = json.loads((directory / "metadata.json").read_text())
+        meta["observation_time_utc"] = "2026-12-13 00:00 UTC"
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        self._seed_ledger()
+        self._serve_live_layer("v9", "2026-12-13 04:00 UTC")
+        self.assertEqual(self._carry_guard(), 0)
+        replaced = json.loads((directory / "metadata.json").read_text())
+        self.assertEqual(replaced["source_version"], "v9")
+
+    def test_carry_forward_aborts_on_invalid_live_png(self):
+        directory = self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        meta = json.loads((directory / "metadata.json").read_text())
+        meta["observation_time_utc"] = "2026-12-13 00:00 UTC"
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        self._seed_ledger()
+        self._serve_live_layer("v9", "2026-12-13 04:00 UTC", png=b"not-a-png")
+        self.assertEqual(self._carry_guard(), 1)
+        unchanged = json.loads((directory / "metadata.json").read_text())
+        self.assertEqual(unchanged["source_version"], "v1")
+
+
 class DeploymentLineageTests(_ServerTestCase):
     """A -> B -> C deployment lineage enforced by the deployment-state protocol.
 

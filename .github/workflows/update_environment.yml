@@ -224,8 +224,14 @@ jobs:
           retention-days: 1
 
   leaf_color:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'weekly') || inputs.product == 'leaf_color') }}
+    # Weekly composite. It builds a full basin HLS mosaic (~1,100 scenes,
+    # ~2 h), so it must never run on the hourly full refresh: doing so held
+    # the hourly `publish` job open for hours and stalled every hourly
+    # product behind it. The job timeout bounds the damage if the STAC or
+    # scene downloads ever hang.
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental' || inputs.product == 'weekly') || inputs.product == 'leaf_color') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 240
     permissions:
       contents: read
     steps:
@@ -941,7 +947,7 @@ jobs:
     # cloud cadence). Keep this builder for explicit full/environmental and
     # single-product dispatches. The main publisher synchronizes newer live
     # fast-layer files before deploying whenever this job is skipped.
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'cloud_cover_na') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'cloud_cover_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -984,7 +990,7 @@ jobs:
     # cadence). Keep this builder for explicit full/environmental and
     # single-product dispatches; publish_guard carries forward newer live
     # files during routine main-workflow deploys.
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'precipitation_na') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'precipitation_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -1182,6 +1188,17 @@ jobs:
           # outgrows the pipe buffer — must not fail the publish job.
           ls -R site | head -30 || true
         shell: bash
+      # The fast lane (cloud + precipitation) publishes every 5 minutes. A
+      # slower cadence can reach this point with fast-lane artifacts older
+      # than what Pages already serves. Replace those candidate files with
+      # the verified newer live files instead of regressing them, then let
+      # the guard below verify the merged tree.
+      - name: Carry forward newer fast-lane live layers
+        run: |
+          python scripts/publish_guard.py \
+            --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --site site \
+            --carry-forward-fast-live
       # Same regression guard as the fast lane: never publish stale
       # merge-lane copies of the 5-minute layers over fresher live ones.
       - name: Guard against stale publish
