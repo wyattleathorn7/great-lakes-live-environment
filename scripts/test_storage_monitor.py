@@ -95,6 +95,94 @@ class SummarizeTests(unittest.TestCase):
         self.assertEqual(summary["artifact_stale_count"], 1)
 
 
+class WorkflowLog90dTests(unittest.TestCase):
+    def test_count_day_paginates_past_total_count_cap(self):
+        # Day total saturates at the 2,500 cap; exact-hour buckets (125/h)
+        # sum past it without truncation.
+        day = dt.date(2026, 12, 27)
+
+        def fake_get(url):
+            import re as _re
+            if _re.search(r"created=\d{4}-\d{2}-\d{2}T\d{2}(?![0-9:])", url):
+                return {"total_count": 125}
+            return {"total_count": 2500}
+
+        self.assertEqual(
+            sm.count_runs_on_day(fake_get, "/runs", day), 3000)
+
+    def test_count_hour_paginates_when_hour_at_cap(self):
+        day = dt.date(2026, 12, 27)
+
+        def fake_get(url):
+            import re as _re
+            m = _re.search(r"[?&]page=(\d+)", url)
+            if m:
+                page = int(m.group(1))
+                # 26 pages of 100 in-hour runs, then a next-hour page.
+                entries = ([{"created_at": "2026-12-27T05:10:00Z"}] * 100
+                           if page <= 26 else
+                           [{"created_at": "2026-12-27T06:00:00Z"}] * 100)
+                return {"total_count": 2500, "workflow_runs": entries}
+            if _re.search(r"created=\d{4}-\d{2}-\d{2}T05(?![0-9:])", url):
+                return {"total_count": 2500}
+            if _re.search(r"created=\d{4}-\d{2}-\d{2}T\d{2}", url):
+                return {"total_count": 0}
+            return {"total_count": 2500}
+
+        self.assertEqual(
+            sm.count_runs_on_day(fake_get, "/runs", day), 2600)
+
+    def test_count_day_uses_total_count_below_cap(self):
+        day = dt.date(2026, 12, 27)
+        got = sm.count_runs_on_day(
+            lambda url: {"total_count": 730}, "/runs", day)
+        self.assertEqual(got, 730)
+
+    def test_runs_90d_window_excludes_older_days(self):
+        now = dt.datetime(2026, 12, 29, 12, 0, tzinfo=dt.timezone.utc)
+
+        def fake_get(url):
+            return {"total_count": 10}
+
+        total = sm.runs_90d_population(fake_get, "/runs", now, days=90)
+        self.assertEqual(total, 900)
+
+    def test_estimate_math_and_missing_samples(self):
+        estimate, detail = sm.estimate_log_bytes(
+            10000, {"a.yml": 75, "b.yml": 25},
+            {"a.yml": [100, 300], "b.yml": [400]})
+        # a: avg 200 x 7500 = 1,500,000; b: avg 400 x 2500 = 1,000,000
+        self.assertEqual(estimate, 2500000)
+        self.assertEqual(detail["log_measurement"], "estimated_from_samples")
+        estimate2, detail2 = sm.estimate_log_bytes(10000, {"a.yml": 1}, {})
+        self.assertIsNone(estimate2)
+        self.assertEqual(detail2["log_measurement"], "unavailable")
+
+    def test_classify_log_layer_uses_population_proxy_without_samples(self):
+        verdict = sm.classify(base_metrics(runs_90d=50000,
+                                           estimated_90d_log_bytes=None))
+        self.assertEqual(verdict["layers"]["workflow-logs"], "warn")
+        verdict = sm.classify(base_metrics(runs_90d=90000,
+                                           estimated_90d_log_bytes=None))
+        self.assertEqual(verdict["layers"]["workflow-logs"], "critical")
+        verdict = sm.classify(base_metrics(
+            runs_90d=1000, estimated_90d_log_bytes=30 * GIB))
+        self.assertEqual(verdict["layers"]["workflow-logs"], "critical")
+
+    def test_collect_api_failure_raises(self):
+        original = sm._get
+
+        def boom(url, token, **kwargs):
+            raise sm.MonitorError("boom")
+
+        sm._get = boom
+        try:
+            with self.assertRaises(sm.MonitorError):
+                sm.collect("https://api.github.com", "o/r", "tok")
+        finally:
+            sm._get = original
+
+
 class WorkflowPreventionTests(unittest.TestCase):
     def text(self, name):
         return (REPO / ".github" / "workflows" / name).read_text()
@@ -115,6 +203,12 @@ class WorkflowPreventionTests(unittest.TestCase):
         self.assertIn("compact_deployment_state.py", text)
         self.assertIn("--evict-caches", text)
         self.assertIn("contents: write", text)
+        # Automatic log-growth prevention disables only optional diagnostic
+        # workflows, never essential product publishers.
+        self.assertIn("shadow_payload_audit.yml", text)
+        self.assertIn("/disable", text)
+        self.assertNotIn("update_environment.yml/disable", text)
+        self.assertNotIn("update_fast_live.yml/disable", text)
 
     def test_monitor_never_deletes_directly(self):
         source = (REPO / "scripts" / "storage_monitor.py").read_text()

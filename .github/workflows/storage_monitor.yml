@@ -110,6 +110,49 @@ jobs:
           code=$?
           set -e
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+      - name: Reduce optional log generation at critical log storage
+        # Automatic prevention that never touches essential weather updates:
+        # disable only the dispatch-only diagnostic workflows, whose logs are
+        # optional. Product publishers are never disabled by this workflow.
+        # (The dominant run volume is the external cron-job.org dispatch to
+        # both refs; consolidating it to pages-recovery only is an operator
+        # action outside this repository, surfaced in the step summary.)
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          report = json.load(open(os.environ["RUNNER_TEMP"] + "/storage-report.json"))
+          level = report.get("layers", {}).get("workflow-logs", "ok")
+          est = report.get("metrics", {}).get("estimated_90d_log_bytes")
+          detail = ("estimated retained 90-day log bytes: "
+                    f"{est} (estimate from sampled log sizes; population measured)"
+                    if est is not None else
+                    "log byte estimate unavailable; population proxy used")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+              fh.write(f"\nWorkflow-log layer: **{level}** ({detail}). "
+                       "Essential product workflows are never disabled. "
+                       "Optional diagnostic workflows are disabled only at "
+                       "critical; consolidating the external cron dispatch to "
+                       "pages-recovery only would halve product run volume.\n")
+          if level != "critical":
+              raise SystemExit(0)
+          token = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          for path in ("shadow_payload_audit.yml", "leaf_hls_check.yml"):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/workflows/{path}/disable",
+                  method="PUT",
+                  headers={"Authorization": f"Bearer {token}",
+                           "Accept": "application/vnd.github+json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      print(f"disabled {path}: HTTP {resp.status}")
+              except Exception as exc:  # noqa: BLE001 - best-effort prevention
+                  print(f"disable {path} skipped: {exc}")
+          PY
       - name: Report draining progress
         if: ${{ steps.remeasure.outputs.exit_code == '1' && (steps.sweep.outputs.deleted_count != '0' && steps.sweep.outputs.deleted_count != '' || steps.compact.outputs.compacted == 'true') }}
         run: |

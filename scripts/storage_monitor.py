@@ -11,7 +11,14 @@ against operational thresholds (far below platform quotas):
   releases      Release asset bytes (policy: workflows create no releases)
   transport     github-pages artifacts still present (should be ~0)
   dep-state     deployment_state.json blob size on the deployment-state ref
-  runs          workflow-run count (run-log metadata is platform-expired)
+  runs          workflow-run rate (last 24 h)
+  workflow-logs complete rolling 90-day run population (exact-day sums that
+                cannot silently truncate at the API's 2,500 total_count cap)
+                plus retained log bytes estimated from sampled per-workflow
+                log zip sizes. GitHub exposes no aggregate retained-log
+                storage measurement and no per-run log-size field, so the
+                byte figure is always labelled an estimate; the population
+                count is measured.
 
 Exit codes: 0 = ok/warn, 1 = critical threshold exceeded, 2 = collection
 failure (fail safely: the scheduling workflow alerts and attempts the
@@ -47,6 +54,8 @@ DEFAULT_THRESHOLDS = {
     "dep_state_bytes": {"warn": 256 * 1024, "critical": 1024 * 1024},
     "dep_state_commits": {"warn": 2000, "critical": 5000},
     "runs_24h": {"warn": 2000, "critical": 5000},
+    "runs_90d": {"warn": 40000, "critical": 80000},
+    "log_bytes_estimated": {"warn": 10 * GIB, "critical": 25 * GIB},
 }
 
 
@@ -98,6 +107,12 @@ def classify(metrics, thresholds=None):
                                  th["dep_state_commits"])),
                          key=("ok", "warn", "critical").index),
         "runs": _level(metrics.get("runs_24h", 0), th["runs_24h"]),
+        "workflow-logs": max(
+            (_level(metrics.get("runs_90d", 0), th["runs_90d"]),
+             _level(metrics.get("estimated_90d_log_bytes") or 0,
+                    th["log_bytes_estimated"])
+             if metrics.get("estimated_90d_log_bytes") is not None else "ok"),
+            key=("ok", "warn", "critical").index),
     }
     overall = max(layers.values(), key=("ok", "warn", "critical").index)
     return {"layers": layers, "overall": overall}
@@ -231,8 +246,143 @@ def dep_state_commit_count(remote="origin", ref="deployment-state"):
         return None
 
 
+RUN_COUNT_CAP = 2500
+
+
+def _paginate_count_day(get, prefix, created_param, day, hour=None):
+    count, page = 0, 1
+    while True:
+        batch = (get(f"{prefix}?per_page=100&page={page}"
+                     f"&created={created_param}") or {}
+                 ).get("workflow_runs") or []
+        if not batch:
+            break
+        for run in batch:
+            created = _parse_time(run.get("created_at"))
+            if created is None or created.date() != day:
+                continue
+            if hour is not None and created.hour != hour:
+                continue
+            count += 1
+        if len(batch) < 100:
+            break
+        page += 1
+        if page > 500:
+            break
+    return count
+
+
+def count_runs_on_day(get, prefix, day):
+    """Exact-day run count without silent truncation at GitHub's 2,500 cap.
+
+    ``created=YYYY-MM-DD`` returns that day's total_count, but the API caps
+    total_count at RUN_COUNT_CAP. At/above the cap, sum the 24 exact-hour
+    buckets (``created=YYYY-MM-DDTHH``); an hour still at the cap is counted
+    by paginating its entries directly.
+    """
+    day_str = day.strftime('%Y-%m-%d')
+    data = get(f"{prefix}?per_page=1&created={day_str}") or {}
+    total = int(data.get("total_count") or 0)
+    if total < RUN_COUNT_CAP:
+        return total
+    hourly_total = 0
+    for hour in range(24):
+        hour_param = f"{day_str}T{hour:02d}"
+        hour_data = get(f"{prefix}?per_page=1&created={hour_param}") or {}
+        hour_total = int(hour_data.get("total_count") or 0)
+        if hour_total >= RUN_COUNT_CAP:
+            hour_total = _paginate_count_day(
+                get, prefix, hour_param, day, hour=hour)
+        hourly_total += hour_total
+    return hourly_total
+
+
+def runs_90d_population(get, prefix, now, days=90):
+    """Complete rolling-window run population (exact-day sums)."""
+    today = now.date()
+    return sum(count_runs_on_day(get, prefix, today - dt.timedelta(days=i))
+               for i in range(days))
+
+
+def download_log_size(api_url, repo, token, run_id, cap=8 * 1024 * 1024,
+                      timeout=120):
+    """Measure one run's retained log zip size, capped. None = unavailable.
+
+    GitHub exposes no log-size field and no aggregate retained-log endpoint;
+    the logs endpoint 303-redirects to a signed zip with no Content-Length,
+    so size must be measured by streaming the download (capped).
+    """
+    import io as _io  # noqa: F401  (kept for symmetry with zip handling)
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    url = (f"{api_url.rstrip('/')}/repos/{repo}/actions/runs/"
+           f"{run_id}/logs")
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(url, headers=_headers(token))
+    try:
+        with opener.open(req, timeout=60) as resp:
+            location = resp.headers.get("Location")
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (301, 302, 303, 307, 308):
+            return None
+        location = exc.headers.get("Location")
+    except Exception:  # noqa: BLE001
+        return None
+    if not location:
+        return None
+    total = 0
+    try:
+        req2 = urllib.request.Request(location,
+                                      headers={"User-Agent": "GLLE log-size/1"})
+        with urllib.request.urlopen(req2, timeout=timeout) as resp:
+            while True:
+                chunk = resp.read(1 << 20)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > cap:
+                    return total
+    except Exception:  # noqa: BLE001
+        return None
+    return total
+
+
+def estimate_log_bytes(population_90d, mix_7d, samples):
+    """Estimate retained 90-day log bytes from sampled per-workflow sizes.
+
+    samples: {workflow_path: [bytes, ...]} (measured downloads).
+    mix_7d: {workflow_path: run count in last 7 days} (measured counts).
+    Returns (estimate_or_None, detail_dict). The estimate is labelled as an
+    estimate everywhere it is reported; measured inputs are the exact-day
+    population counts and the sampled zip sizes.
+    """
+    measured = {k: v for k, v in samples.items() if v}
+    if not measured or not mix_7d:
+        return None, {"log_measurement": "unavailable",
+                      "sampled_runs": sum(len(v) for v in samples.values())}
+    all_sizes = [s for sizes in measured.values() for s in sizes]
+    overall_avg = sum(all_sizes) / len(all_sizes)
+    mix_total = sum(mix_7d.values()) or 1
+    estimate = 0.0
+    for path, count7 in mix_7d.items():
+        avg = (sum(measured[path]) / len(measured[path])
+               if path in measured else overall_avg)
+        estimate += population_90d * (count7 / mix_total) * avg
+    return int(estimate), {
+        "log_measurement": "estimated_from_samples",
+        "sampled_runs": sum(len(v) for v in samples.values()),
+        "sampled_avg_bytes": int(overall_avg),
+        "sampled_max_bytes": max(all_sizes),
+        "per_workflow_avg_bytes": {
+            k: int(sum(v) / len(v)) for k, v in sorted(measured.items())},
+    }
+
+
 def collect(api_url, repo, token, *, now=None, sleep=time.sleep,
-            dep_commits=None):
+            dep_commits=None, log_size_fetcher=None, sample_per_workflow=2):
     """Collect all layer metrics; any API failure raises (fail closed)."""
     base = f"{api_url.rstrip('/')}/repos/{repo}"
     repo_data = _get(base, token, sleep=sleep)
@@ -287,6 +437,46 @@ def collect(api_url, repo, token, *, now=None, sleep=time.sleep,
         runs_24h += recent
         if recent < len(batch):
             break
+    def _get_url(url):
+        return _get(url, token, sleep=sleep)
+
+    runs_90d = runs_90d_population(_get_url, f"{base}/actions/runs", now)
+    mix_7d = {}
+    samples = {}
+    try:
+        workflows = (_get_url(f"{base}/actions/workflows?per_page=100")
+                     or {}).get("workflows") or []
+    except MonitorError:
+        workflows = []
+    fetcher = log_size_fetcher or (
+        lambda rid: download_log_size(api_url, repo, token, rid))
+    for workflow in workflows:
+        wid = workflow.get("id")
+        path = workflow.get("path") or str(wid)
+        if wid is None:
+            continue
+        prefix = f"{base}/actions/workflows/{wid}/runs"
+        mix_7d[path] = sum(
+            count_runs_on_day(_get_url, prefix,
+                              now.date() - dt.timedelta(days=i))
+            for i in range(7))
+        try:
+            recent = (_get_url(f"{prefix}?per_page=3&status=completed")
+                      or {}).get("workflow_runs") or []
+        except MonitorError:
+            recent = []
+        sizes = []
+        for run in recent[:sample_per_workflow]:
+            try:
+                size = fetcher(run.get("id"))
+            except Exception:  # noqa: BLE001 - missing measurement tolerated
+                size = None
+            if size is not None:
+                sizes.append(int(size))
+        if sizes:
+            samples[path] = sizes
+    estimated_log_bytes, log_detail = estimate_log_bytes(
+        runs_90d, mix_7d, samples)
     if dep_commits is None:
         dep_commits = dep_state_commit_count()
     metrics = {"repo_bytes": repo_bytes,
@@ -297,7 +487,10 @@ def collect(api_url, repo, token, *, now=None, sleep=time.sleep,
                "release_count": len(releases),
                "dep_state_bytes": dep_state_bytes,
                "run_count": int(runs.get("total_count") or 0),
-               "runs_24h": runs_24h}
+               "runs_24h": runs_24h,
+               "runs_90d": runs_90d,
+               "estimated_90d_log_bytes": estimated_log_bytes,
+               **log_detail}
     metrics.update(summarize_artifacts(artifacts, now=now))
     return metrics
 
