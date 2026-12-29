@@ -3502,7 +3502,10 @@ class PublisherSourceRefTests(unittest.TestCase):
             "shadow_payload_audit.yml",
             # Artifact-mode recovery: dispatch-only, deploys a retained
             # payload artifact and writes only the deployment-state ref.
-            "deploy_artifact_only.yml"})
+            "deploy_artifact_only.yml",
+            # Storage monitor: scheduled measurement only; protective sweep
+            # uses the verified-replacement cleanup, never deletes directly.
+            "storage_monitor.yml"})
 
 
 class ValidateOutputsSiteArgumentTests(unittest.TestCase):

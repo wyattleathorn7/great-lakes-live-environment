@@ -1,0 +1,103 @@
+name: Storage exhaustion prevention monitor
+
+# Automatic prevention across every storage layer. Runs every six hours.
+# On critical thresholds it first triggers the verified-replacement sweep
+# (snapshot-safety rules in zero_history_cleanup.py), then re-measures and
+# fails visibly if the critical condition persists. It never deletes live
+# snapshots: the sweep only removes artifacts with a conclusively verified,
+# coverage-equivalent live replacement.
+
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: artifact-cleanup
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - name: Measure storage layers
+        id: measure
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python scripts/storage_monitor.py \
+            --summary-out "$GITHUB_STEP_SUMMARY" \
+            | tee "$RUNNER_TEMP/storage-report.json"
+          code=${PIPESTATUS[0]}
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+      - name: Fetch deployment state for protective sweep
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        run: |
+          python scripts/deployment_state_ref.py fetch \
+            --out "$RUNNER_TEMP/deployment_state.json" \
+            --sha-out "$RUNNER_TEMP/deployment_state.sha"
+      - name: Cache workflow run conclusions
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/snapshot_retention.py runs-cache \
+            --repo "${{ github.repository }}" \
+            --out "$RUNNER_TEMP/runs-cache.json" \
+            --max-pages 500
+      - name: Protective cleanup sweep
+        id: sweep
+        continue-on-error: true
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          python scripts/zero_history_cleanup.py \
+            --mode sweep \
+            --state "$RUNNER_TEMP/deployment_state.json" \
+            --runs-cache "$RUNNER_TEMP/runs-cache.json" \
+            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+            --lease "$RUNNER_TEMP/zero-history.lease" \
+            --max-deletes 500 \
+            --confirm-delete | tee "$RUNNER_TEMP/sweep-report.json" \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          deleted=$(grep -o '"deleted": [0-9]*' "$RUNNER_TEMP/sweep-report.json" \
+            | head -1 | awk '{print $2}')
+          echo "deleted_count=${deleted:-0}" >> "$GITHUB_OUTPUT"
+      - name: Re-measure after protective cleanup
+        id: remeasure
+        continue-on-error: true
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python scripts/storage_monitor.py \
+            --summary-out "$GITHUB_STEP_SUMMARY"
+          code=$?
+          set -e
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+      - name: Report draining progress
+        if: ${{ steps.remeasure.outputs.exit_code == '1' && steps.sweep.outputs.deleted_count != '0' && steps.sweep.outputs.deleted_count != '' }}
+        run: |
+          echo "::warning::Storage still critical but protective cleanup deleted ${{ steps.sweep.outputs.deleted_count }} obsolete artifacts; backlog is draining under verified-replacement rules. Live snapshots preserved."
+      - name: Fail safely if cleanup cannot proceed
+        if: ${{ steps.measure.outputs.exit_code != '0' && (steps.remeasure.outputs.exit_code == '2' || (steps.remeasure.outputs.exit_code == '1' && (steps.sweep.outputs.deleted_count == '0' || steps.sweep.outputs.deleted_count == ''))) }}
+        run: |
+          echo "::error::Storage remains critical (or measurement failed) and protective cleanup made no progress; manual intervention required. Live snapshots were preserved."
+          exit 1

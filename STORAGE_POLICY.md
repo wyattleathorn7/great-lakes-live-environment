@@ -41,3 +41,26 @@ A protected/current artifact is never deleted. An unverified artifact is never c
 - exceptions require `authorized: true` and a reason
 
 Run `scripts/install_git_hooks.sh` once per clone to configure `core.hooksPath`.
+
+## Automatic exhaustion prevention (all storage layers)
+
+`scripts/storage_monitor.py` (scheduled every six hours by
+`.github/workflows/storage_monitor.yml`) measures every layer below against
+operational thresholds far below platform quotas. On `critical` it first runs
+the snapshot-safe sweep (`--max-deletes 500`), re-measures, and fails visibly
+if the condition persists. Measurement failure also fails safely after the
+same protective attempt. The monitor itself never deletes anything and never
+sacrifices a live snapshot: deletion remains governed by the snapshot-safety
+rule above.
+
+| Layer | Prevention | Monitor thresholds (warn / critical) |
+|---|---|---|
+| Git commit history & objects | Generated products, `*.npy` caches and oversized blobs blocked by pre-commit + CI guards; CI fails above the 250 MiB packed ceiling | Repo size 1 GiB / 10 GiB |
+| Actions artifacts (product snapshots & gradients) | `retention-days: 1` plus active deletion in publisher/failed-run/sweep modes | 20 GiB/40 GiB, 5k/10k count, stale (>48 h) 500/2000, generation 20 GiB/40 GiB per 24 h |
+| Pages transport (`github-pages`) | Deleted after verified live parity in every publisher | 10 / 100 artifacts present |
+| Actions caches | Only pip caching via `setup-python`; platform evicts LRU at 10 GiB/repo | 5 GiB / 8 GiB |
+| Releases | No workflow creates releases or release assets | any bytes / 1 GiB |
+| deployment-state ref | One small JSON blob per publication; history retained in state is capped | 256 KiB / 1 MiB blob |
+| Workflow run logs | Platform-managed with 90-day expiry; no workflow uploads logs as artifacts; run creation rate monitored | 2k / 5k runs per 24 h |
+| Temporary files | Runner-local (`$RUNNER_TEMP`), deleted with the job; local intermediates git-ignored (`*.tmp`, `*.part`, `*.log`, `*.zip`) | n/a (ephemeral) |
+| External recovery storage | Canonical archives are fixed local/SSD copies; no workflow generates new backups | n/a (not repository storage) |

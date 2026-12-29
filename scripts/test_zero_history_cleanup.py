@@ -368,10 +368,10 @@ class WorkflowEnforcementTests(unittest.TestCase):
             self.assertIn("workflow_dispatch:", text, name)
         self.assertIn("product:", self.text("update_environment.yml"))
         self.assertIn("force_cloud:", self.text("update_fast_live.yml"))
-        # Only the cleanup workflow retains a schedule.
+        # Only cleanup and storage-monitor workflows retain schedules.
         scheduled = [p.name for p in (REPO / ".github" / "workflows").glob("*.yml")
                      if "  schedule:" in p.read_text()]
-        self.assertEqual(scheduled, ["cleanup_artifacts.yml"])
+        self.assertEqual(sorted(scheduled), ["cleanup_artifacts.yml", "storage_monitor.yml"])
 
     def test_every_cleanup_caller_has_delete_permission(self):
         for path in (REPO / ".github" / "workflows").glob("*.yml"):
