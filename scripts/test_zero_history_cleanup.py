@@ -381,6 +381,8 @@ class WorkflowEnforcementTests(unittest.TestCase):
             text = self.text(name)
             self.assertNotIn("actions/upload-artifact", text, name)
         self.assertIn("--mode sweep", self.text("cleanup_artifacts.yml"))
+        self.assertIn("compact_deployment_state.py", self.text("cleanup_artifacts.yml"))
+        self.assertIn("contents: write", self.text("cleanup_artifacts.yml"))
         self.assertIn("--confirm-delete", self.text("cleanup_artifacts.yml"))
 
     def test_no_product_schedules_and_external_dispatch_intact(self):

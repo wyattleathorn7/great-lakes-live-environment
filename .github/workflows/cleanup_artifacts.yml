@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # lease-bound deployment-state compaction push only
   actions: write
 
 concurrency:

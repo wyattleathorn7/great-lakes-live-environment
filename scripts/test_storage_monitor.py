@@ -114,6 +114,7 @@ class WorkflowPreventionTests(unittest.TestCase):
         self.assertIn("backlog is draining", text)
         self.assertIn("compact_deployment_state.py", text)
         self.assertIn("--evict-caches", text)
+        self.assertIn("contents: write", text)
 
     def test_monitor_never_deletes_directly(self):
         source = (REPO / "scripts" / "storage_monitor.py").read_text()
