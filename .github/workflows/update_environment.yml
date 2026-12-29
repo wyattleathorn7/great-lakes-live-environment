@@ -1214,9 +1214,14 @@ jobs:
           shopt -s nullglob
           products=()
           # Multiple artifacts retain their site-<product> directories.
+          # Gamefish artifacts are named site-gamefish-<species> (hyphen),
+          # while their product directories use underscores; normalize so
+          # the scoped deployment-state/ledger update covers all species.
           for a in artifacts/site-*/; do
             [ -d "$a" ] || continue
-            products+=("$(basename "$a" | sed 's/^site-//')")
+            p="$(basename "$a" | sed 's/^site-//')"
+            case "$p" in gamefish-*) p="gamefish_${p#gamefish-}" ;; esac
+            products+=("$p")
           done
           # A single artifact is extracted flat by download-artifact v8.
           # Recover the rebuilt product IDs from metadata files; otherwise a

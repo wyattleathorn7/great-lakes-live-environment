@@ -4346,6 +4346,13 @@ class WorkflowSafetyTests(unittest.TestCase):
         self.assertIn("verify_site_integrity.py", text)
         self.assertIn("deploy_pages_unique.py", text)
 
+    def test_gamefish_artifact_names_normalize_to_product_ids(self):
+        text = self.read("update_environment.yml")
+        publish = DispatchForwardingWorkflowTests.jobs(text)["publish"]
+        self.assertIn(
+            'case "$p" in gamefish-*) p="gamefish_${p#gamefish-}" ;; esac',
+            publish)
+
     def test_main_integrity_gates_precede_immutable_payload_staging(self):
         text = self.read("update_environment.yml")
         publish = DispatchForwardingWorkflowTests.jobs(text)["publish"]
