@@ -21,6 +21,14 @@ Safety invariants (all fail closed):
   * Never delete an artifact whose owning run cannot be verified as terminal.
   * Never delete the active deployment's transport artifact unless verified
     live parity proves the replacement is served.
+  * Snapshot safety: a product/gradient snapshot is deleted only when a
+    newer replacement is conclusively established for every geographic
+    directory it covers -- deployed successfully, verified live by matching
+    metadata/current.png SHA-256 against deployment-state, and with
+    equivalent product/coverage_mode/crs/bounds signature. When replacement
+    cannot be conclusively established, the older snapshot is retained.
+  * Failed-run artifacts are deleted only when they never became the live
+    deployed snapshot for any covered directory.
   * Refuse a partial artifact inventory.
   * Idempotent: HTTP 404 / already-absent is a successful outcome.
   * Durable two-phase audit to a local JSONL file (never uploaded as a
@@ -32,12 +40,15 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import hashlib
+import io
 import json
 import os
 import sys
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 RETRYABLE = {429, 500, 502, 503, 504}
@@ -48,6 +59,9 @@ TERMINAL_RUN_CONCLUSIONS = {"success", "failure", "timed_out",
 HISTORICAL_PREFIXES = ("site-", "github-pages", "retention-plan-",
                        "artifact-retention-audit-", "shadow-audit",
                        "leaf-debug", "leaf-hls-")
+COVERAGE_SUFFIXES = ("_continental", "_basin", "_global")
+COVERAGE_KEYS = ("product", "coverage_mode", "crs", "na_bounds",
+                 "render_bounds")
 
 
 class CleanupError(RuntimeError):
@@ -222,10 +236,233 @@ def verify_parity(report_path, state):
     return not problems, problems
 
 
+def _parse_time(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def _root_gradient(directory):
+    for suffix in COVERAGE_SUFFIXES:
+        if directory.endswith(suffix):
+            return directory[:-len(suffix)]
+    return directory
+
+
+def artifact_product_dirs(name, state):
+    """Deployed product directories an artifact name purports to cover."""
+    if not str(name or "").startswith("site-"):
+        return []
+    stem = str(name)[len("site-"):]
+    roots = {stem, stem.replace("-", "_")}
+    return sorted(d for d in (state.get("deployed") or {})
+                  if d in roots or _root_gradient(d) in roots)
+
+
+def coverage_signature(meta):
+    if not isinstance(meta, dict):
+        return None
+    return {k: meta.get(k) for k in COVERAGE_KEYS if k in meta}
+
+
+def _fetch_live(base_url, rel, cache=None, attempts=2, timeout=45):
+    key = (base_url, rel)
+    if cache is not None and key in cache:
+        return cache[key]
+    url = str(base_url).rstrip("/") + "/" + rel.lstrip("/")
+    last = None
+    for attempt in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "GLLE zero-history verify/1"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read()
+            result = (resp.status == 200 and bool(body), body)
+            if cache is not None:
+                cache[key] = result
+            return result
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            time.sleep(1 + attempt)
+    result = (False, b"")
+    if cache is not None:
+        cache[key] = result
+    return result
+
+
+def live_dir_verification(directory, entry, base_url, cache=None, fetcher=None):
+    """Verify the deployed replacement for one directory is served live."""
+    fetch = fetcher or (lambda rel: _fetch_live(base_url, rel, cache=cache))
+    ok, meta_bytes = fetch(f"{directory}/metadata.json")
+    if not ok:
+        return False, None, f"live metadata unavailable for {directory}"
+    if hashlib.sha256(meta_bytes).hexdigest() != str(entry.get("metadata_sha256")):
+        return False, None, f"live metadata hash mismatch for {directory}"
+    try:
+        meta = json.loads(meta_bytes)
+    except ValueError:
+        return False, None, f"live metadata malformed for {directory}"
+    ok, png = fetch(f"{directory}/current.png")
+    if not ok:
+        return False, meta, f"live current.png unavailable for {directory}"
+    if hashlib.sha256(png).hexdigest() != str(entry.get("current_png_sha256")):
+        return False, meta, f"live current.png hash mismatch for {directory}"
+    return True, meta, ""
+
+
+def download_artifact_metadata(artifact_id, api_url, repo, token,
+                               timeout=300, sleep=time.sleep):
+    """Return {directory: metadata} from an artifact zip, or None (fail closed)."""
+    try:
+        _, info = api(f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts/{artifact_id}",
+                      token, sleep=sleep)
+        download_url = info.get("archive_download_url")
+        if not download_url:
+            return None
+        # Fetch the signed redirect target without forwarding Authorization.
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = urllib.request.build_opener(_NoRedirect)
+        req = urllib.request.Request(download_url, headers=_headers(token))
+        try:
+            with opener.open(req, timeout=60) as resp:
+                blob = resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (301, 302, 307, 308):
+                return None
+            location = exc.headers.get("Location")
+            if not location:
+                return None
+            with urllib.request.urlopen(location, timeout=timeout) as resp:
+                blob = resp.read()
+        metas = {}
+        with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+            for name in archive.namelist():
+                parts = [p for p in name.split("/") if p not in ("", ".")]
+                if len(parts) >= 2 and parts[-1] == "metadata.json":
+                    try:
+                        metas[parts[-2]] = json.loads(archive.read(name))
+                    except (KeyError, ValueError):
+                        return None
+        return metas or None
+    except Exception:  # noqa: BLE001 - unavailable content fails closed
+        return None
+
+
+def evaluate_snapshot_replacement(artifact, state, *, mode, run_id=None,
+                                  base_url="", parity_ok=False,
+                                  live_cache=None, live_fetcher=None,
+                                  artifact_meta_fetcher=None, token="",
+                                  api_url="https://api.github.com", repo="",
+                                  sleep=time.sleep):
+    """Conclusively establish a verified, coverage-equivalent replacement.
+
+    Returns (eligible, reason, details). Any missing evidence fails closed.
+    """
+    name = str(artifact.get("name") or "")
+    owning = str((artifact.get("workflow_run") or {}).get("id") or "")
+    dirs = artifact_product_dirs(name, state)
+    if not dirs:
+        return False, "no deployed product directory identified; replacement cannot be established", {}
+    deployed = state.get("deployed") or {}
+    created = _parse_time(artifact.get("created_at") or artifact.get("created"))
+    replacement_runs, replacement_manifests = {}, {}
+    for directory in dirs:
+        entry = deployed.get(directory) or {}
+        entry_run = str(entry.get("run_id") or "")
+        if not entry_run:
+            return False, f"deployed replacement for {directory} has no run identity", {}
+        if mode == "publisher":
+            if entry_run != str(run_id or ""):
+                return False, (f"deployed replacement for {directory} is not from "
+                               f"current verified run"), {}
+            if not parity_ok:
+                return False, "live parity not proven for replacement", {}
+        else:  # sweep
+            if entry_run == owning:
+                return False, f"artifact is the current live snapshot for {directory}", {}
+        deployed_at = _parse_time(entry.get("deployed_utc"))
+        if created and deployed_at and deployed_at < created:
+            return False, f"replacement for {directory} predates artifact", {}
+        replacement_runs[directory] = entry_run
+        replacement_manifests[directory] = entry.get("manifest_sha256")
+    if not base_url and live_fetcher is None:
+        return False, "no live base URL configured; replacement availability unverifiable", {}
+    live_metas = {}
+    for directory in dirs:
+        ok, meta, reason = live_dir_verification(
+            directory, deployed[directory], base_url,
+            cache=live_cache, fetcher=live_fetcher)
+        if not ok:
+            return False, f"replacement not verified live: {reason}", {}
+        live_metas[directory] = meta
+    fetch_meta = artifact_meta_fetcher or (
+        lambda aid: download_artifact_metadata(aid, api_url, repo, token, sleep=sleep))
+    try:
+        artifact_metas = fetch_meta(str(artifact.get("id")))
+    except Exception:  # noqa: BLE001
+        artifact_metas = None
+    if not artifact_metas:
+        return False, "artifact content unavailable; geographic coverage cannot be established", {}
+    for directory in dirs:
+        art_meta = artifact_metas.get(directory)
+        if art_meta is None:
+            return False, f"artifact lacks {directory}/metadata.json; coverage cannot be established", {}
+        if coverage_signature(art_meta) != coverage_signature(live_metas[directory]):
+            return False, f"coverage signature mismatch for {directory}", {}
+        if not coverage_signature(live_metas[directory]):
+            return False, f"live metadata for {directory} carries no coverage signature", {}
+    details = {"product_dirs": dirs, "replacement_runs": replacement_runs,
+               "replacement_manifests": replacement_manifests}
+    return True, ("verified live replacement with equivalent coverage for "
+                  + ", ".join(dirs)), details
+
+
+def evaluate_transport_replacement(artifact, state, *, mode, parity_ok=False,
+                                   base_url="", live_cache=None,
+                                   live_fetcher=None):
+    """Transport artifacts are replaced by the verified current deployment."""
+    aid = str(artifact.get("id"))
+    last = state.get("last_deployment") or {}
+    active = str((last.get("transport_artifact") or {}).get("artifact_id") or "")
+    if mode == "publisher":
+        if parity_ok:
+            return True, "transport superseded by verified live deployment", {}
+        return False, "transport replacement not verified live (no parity)", {}
+    if aid == active:
+        return False, "active transport artifact", {}
+    if last.get("status") != "success":
+        return False, "no successful replacement deployment recorded", {}
+    created = _parse_time(artifact.get("created_at") or artifact.get("created"))
+    recorded = _parse_time(last.get("recorded_utc"))
+    if created and recorded and recorded < created:
+        return False, "replacement deployment predates transport artifact", {}
+    if not base_url and live_fetcher is None:
+        return False, "no live base URL configured; replacement unverifiable", {}
+    deployed = state.get("deployed") or {}
+    if not deployed:
+        return False, "no deployed products to verify live", {}
+    for directory, entry in sorted(deployed.items()):
+        ok, _, reason = live_dir_verification(
+            directory, entry, base_url, cache=live_cache, fetcher=live_fetcher)
+        if not ok:
+            return False, f"current live deployment unverified: {reason}", {}
+    return True, (f"superseded by verified live deployment run "
+                  f"{last.get('run_id')} manifest {last.get('manifest_sha256')}"), {}
+
+
 def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
                  runs_cache=None, max_deletes=0,
                  api_url="https://api.github.com", repo="",
-                 token="", sleep=time.sleep):
+                 token="", sleep=time.sleep, base_url="",
+                 live_fetcher=None, artifact_meta_fetcher=None):
     """Return (decisions, summary). Pure planning with live run-state checks."""
     protected = deployment_protected_ids(state)
     parity_ok, parity_problems = verify_parity(parity_report, state)
@@ -240,6 +477,7 @@ def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
         problems.extend(parity_problems)
     cache = runs_cache or {}
 
+    live_cache = {}
     decisions = []
     for artifact in artifacts:
         aid = str(artifact.get("id"))
@@ -251,36 +489,72 @@ def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
         decision = {"artifact_id": aid, "name": name, "size": size,
                     "run_id": owning, "created_at": artifact.get("created_at"),
                     "action": "keep", "reason": ""}
+        is_snapshot = name.startswith("site-")
+        is_transport = name == "github-pages" or name.startswith("github-pages-")
+
+        def _apply(eligible, reason, details=None):
+            if eligible:
+                decision["action"] = "delete"
+            decision["reason"] = reason
+            if details:
+                decision.update(details)
+
         if not is_historical(name):
             decision["reason"] = "not a historical artifact"
         elif aid in protected:
             decision["reason"] = "protected by pending deployment intent"
+        elif aid == active_transport and mode == "sweep":
+            decision["reason"] = "active transport artifact"
         elif problems:
             decision["reason"] = "cleanup blocked: " + "; ".join(problems)
         elif mode in ("publisher", "failed-run") and owning != str(run_id):
             # Run-scoped cleanup must never fan out across repository history.
             decision["reason"] = "run-scoped cleanup: artifact belongs to another run"
-        elif owning == str(run_id) and run_id not in (None, "", 0):
-            # Current-run artifacts are authenticated by the run-scoped
-            # Actions inventory; publisher deletion is gated by verified parity.
-            decision["action"] = "delete"
-            decision["reason"] = f"current verified run {owning} artifact"
+        elif mode == "failed-run":
+            # Failed-run artifacts never became live. Delete only when no
+            # covered directory's deployed snapshot came from this run and
+            # this is not the active transport artifact.
+            if is_transport and aid == active_transport:
+                decision["reason"] = "active transport artifact"
+            else:
+                dirs = artifact_product_dirs(name, state) if is_snapshot else []
+                live_dirs = [d for d in dirs
+                             if str((state.get("deployed") or {}).get(d, {}).get("run_id") or "") == owning]
+                if live_dirs:
+                    decision["reason"] = ("artifact is the current live snapshot for "
+                                          + ", ".join(live_dirs))
+                else:
+                    _apply(True, "failed-run artifact never became the live snapshot")
         elif mode == "sweep" and owning not in cache:
             # Never fall back to one API request per artifact when the bulk
             # workflow-run cache is absent or incomplete.
             decision["reason"] = f"owning run {owning} missing from complete workflow-run cache"
         else:
-            terminal, status, conclusion = run_status(
-                api_url, repo, token, owning, cache=cache, sleep=sleep)
-            if not terminal:
-                decision["reason"] = f"owning run {owning} is nonterminal ({status})"
-            elif mode == "sweep":
-                if aid == active_transport and not parity_ok:
-                    decision["reason"] = "active transport without verified replacement"
-                else:
-                    decision["action"] = "delete"
-                    decision["reason"] = (f"superseded historical artifact from "
-                                          f"terminal run {owning}")
+            terminal = True
+            if mode == "sweep":
+                terminal, status, _conclusion = run_status(
+                    api_url, repo, token, owning, cache=cache, sleep=sleep)
+                if not terminal:
+                    decision["reason"] = f"owning run {owning} is nonterminal ({status})"
+            if terminal or mode == "publisher":
+                if is_snapshot:
+                    eligible, reason, details = evaluate_snapshot_replacement(
+                        artifact, state, mode=mode, run_id=run_id,
+                        base_url=base_url, parity_ok=parity_ok,
+                        live_cache=live_cache, live_fetcher=live_fetcher,
+                        artifact_meta_fetcher=artifact_meta_fetcher,
+                        token=token, api_url=api_url, repo=repo, sleep=sleep)
+                    _apply(eligible, reason, details)
+                elif is_transport:
+                    eligible, reason, details = evaluate_transport_replacement(
+                        artifact, state, mode=mode, parity_ok=parity_ok,
+                        base_url=base_url, live_cache=live_cache,
+                        live_fetcher=live_fetcher)
+                    _apply(eligible, reason, details)
+                elif mode == "sweep":
+                    _apply(True, f"historical report/diagnostic from terminal run {owning}")
+                elif mode == "publisher":
+                    _apply(True, f"current verified run {owning} artifact")
         decisions.append(decision)
     if max_deletes and max_deletes > 0:
         candidates = sorted(
@@ -347,7 +621,12 @@ def apply_cleanup(decisions, api_url, repo, token, *, confirm=False,
     for decision in planned:
         aid = decision["artifact_id"]
         entry = {"artifact_id": aid, "name": decision["name"],
-                 "size": decision["size"], "run_id": decision["run_id"]}
+                 "size": decision["size"], "run_id": decision["run_id"],
+                 "reason": decision.get("reason", "")}
+        for key in ("product_dirs", "replacement_runs",
+                    "replacement_manifests"):
+            if decision.get(key):
+                entry[key] = decision[key]
         _audit(audit_sink, dict(entry, status="attempted"))
         try:
             status, _ = api(f"{base}/{aid}", token, method="DELETE", sleep=sleep)
@@ -388,7 +667,13 @@ def main(argv=None):
     parser.add_argument("--confirm-delete", action="store_true")
     parser.add_argument("--max-deletes", type=int, default=0,
                         help="maximum artifacts to delete in this sweep; 0 is unlimited")
+    parser.add_argument("--base-url", default="",
+                        help="public Pages base URL for live replacement verification "
+                             "(default: derived from --repo owner/name)")
     args = parser.parse_args(argv)
+    if not args.base_url and "/" in (args.repo or ""):
+        owner, repo_name = args.repo.split("/", 1)
+        args.base_url = f"https://{owner}.github.io/{repo_name}"
     token = os.environ.get(args.token_env, "")
     if not args.repo or not token:
         print("FAIL: repo and token are required", file=sys.stderr)
@@ -420,7 +705,8 @@ def main(argv=None):
             artifacts, state, mode=args.mode, run_id=args.run_id,
             parity_report=args.parity_report, runs_cache=cache,
             max_deletes=(args.max_deletes if args.mode == "sweep" else 0),
-            api_url=args.api_url, repo=args.repo, token=token)
+            api_url=args.api_url, repo=args.repo, token=token,
+            base_url=args.base_url)
         audit_stream = open(args.audit, "a", encoding="utf-8") if args.audit else None
         try:
             with cleanup_lease(args.lease):

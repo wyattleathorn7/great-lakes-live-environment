@@ -2,6 +2,7 @@
 """Regression tests for automatic zero-history artifact enforcement."""
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import sys
@@ -16,9 +17,52 @@ import zero_history_cleanup as zh  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 
 
-def artifact(aid, name, run_id, size=1000):
-    return {"id": aid, "name": name, "size_in_bytes": size,
+def artifact(aid, name, run_id, size=1000, created=None):
+    item = {"id": aid, "name": name, "size_in_bytes": size,
             "workflow_run": {"id": run_id}}
+    if created:
+        item["created_at"] = created
+    return item
+
+
+def make_meta(directory, **overrides):
+    meta = {"product": directory,
+            "coverage_mode": "global" if directory.endswith("_global") else "basin",
+            "crs": "EPSG:4326",
+            "render_bounds": {"lon_min": -93.0, "lon_max": -73.5,
+                              "lat_min": 40.5, "lat_max": 49.5},
+            "na_bounds": {"lon_min": -93.0, "lon_max": -73.5,
+                          "lat_min": 40.5, "lat_max": 49.5,
+                          "canvas_width": 1800, "canvas_height": 1175}}
+    meta.update(overrides)
+    return meta
+
+
+def deployed_entry(directory, run_id, deployed_utc="2026-12-25T00:00:00Z",
+                   meta=None):
+    meta = meta or make_meta(directory)
+    meta_bytes = json.dumps(meta, sort_keys=True).encode()
+    png = b"png:" + directory.encode()
+    entry = {"run_id": str(run_id), "deployed_utc": deployed_utc,
+             "commit": "deadbeef", "manifest_sha256": "manifest-" + directory,
+             "source_version": f"v-{directory}",
+             "metadata_sha256": hashlib.sha256(meta_bytes).hexdigest(),
+             "current_png_sha256": hashlib.sha256(png).hexdigest(),
+             "legend_png_sha256": hashlib.sha256(b"legend").hexdigest()}
+    return entry, {f"{directory}/metadata.json": meta_bytes,
+                   f"{directory}/current.png": png}
+
+
+def state_with(replacements):
+    """replacements: {directory: run_id}; returns (state, live_fetcher)."""
+    deployed, live = {}, {}
+    for directory, run_id in replacements.items():
+        entry, files = deployed_entry(directory, run_id)
+        deployed[directory] = entry
+        live.update(files)
+    merged = state()
+    merged["deployed"] = deployed
+    return merged, (lambda rel: (rel in live, live.get(rel, b"")))
 
 
 def state(*, pending=None, manifest="m1", transport="900"):
@@ -44,9 +88,12 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
                      artifact(2, "site-precipitation_na", 200),
                      artifact(900, "github-pages", 100),
                      artifact(901, "github-pages", 50)]
+        merged, live = state_with({"wind_na": 100})
         decisions, summary = zh.plan_cleanup(
-            artifacts, state(), mode="publisher", run_id=100,
-            parity_report=self.parity)
+            artifacts, merged, mode="publisher", run_id=100,
+            parity_report=self.parity, base_url="https://example.invalid",
+            live_fetcher=live,
+            artifact_meta_fetcher=lambda aid: {"wind_na": make_meta("wind_na")})
         by_id = {str(d["artifact_id"]): d["action"] for d in decisions}
         self.assertEqual(by_id, {"1": "delete", "2": "keep",
                                  "900": "delete", "901": "keep"})
@@ -66,8 +113,9 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
                          (False, "in_progress", None))
 
     def test_sweep_respects_oldest_first_deletion_budget(self):
-        artifacts = [artifact(1, "site-a", 1), artifact(2, "site-b", 1),
-                     artifact(3, "site-c", 1)]
+        artifacts = [artifact(1, "retention-plan-a", 1),
+                     artifact(2, "retention-plan-b", 1),
+                     artifact(3, "retention-plan-c", 1)]
         for item, created in zip(artifacts, ("2026-12-03T00:00:00Z",
                                               "2026-12-02T00:00:00Z",
                                               "2026-12-01T00:00:00Z")):
@@ -114,7 +162,7 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
 
     def test_active_run_artifacts_protected_in_sweep(self):
         artifacts = [artifact(10, "site-wind_na", 200),
-                     artifact(11, "github-pages", 201)]
+                     artifact(11, "retention-plan-201", 201)]
         cache = {"200": {"status": "in_progress", "conclusion": None},
                  "201": {"status": "completed", "conclusion": "failure"}}
         decisions, summary = zh.plan_cleanup(
@@ -129,10 +177,83 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
                      artifact(3, "shadow-audit-123", 300),
                      artifact(4, "site-wind_na", 300)]
         cache = {"300": {"status": "completed", "conclusion": "failure"}}
+        merged, live = state_with({"wind_na": 999})
         decisions, summary = zh.plan_cleanup(
-            artifacts, state(), mode="sweep", runs_cache=cache)
+            artifacts, merged, mode="sweep", runs_cache=cache,
+            base_url="https://example.invalid", live_fetcher=live,
+            artifact_meta_fetcher=lambda aid: {"wind_na": make_meta("wind_na")})
         self.assertEqual(summary["delete"], 4)
         self.assertEqual(summary["blocked"], False)
+
+    def test_sweep_retains_snapshot_without_verified_live_replacement(self):
+        artifacts = [artifact(4, "site-wind_na", 300)]
+        cache = {"300": {"status": "completed", "conclusion": "failure"}}
+        merged, live = state_with({"wind_na": 999})
+
+        def bad_live(rel):
+            ok, body = live(rel)
+            return ok, (b"stale" if rel.endswith("current.png") else body)
+
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="sweep", runs_cache=cache,
+            base_url="https://example.invalid", live_fetcher=bad_live,
+            artifact_meta_fetcher=lambda aid: {"wind_na": make_meta("wind_na")})
+        self.assertEqual(summary["delete"], 0)
+        self.assertIn("not verified live", decisions[0]["reason"])
+        self.assertNotIn("product_dirs", decisions[0])
+
+    def test_sweep_retains_snapshot_on_coverage_mismatch(self):
+        artifacts = [artifact(4, "site-wind_na", 300)]
+        cache = {"300": {"status": "completed", "conclusion": "failure"}}
+        merged, live = state_with({"wind_na": 999})
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="sweep", runs_cache=cache,
+            base_url="https://example.invalid", live_fetcher=live,
+            artifact_meta_fetcher=lambda aid: {
+                "wind_na": make_meta("wind_na", coverage_mode="global")})
+        self.assertEqual(summary["delete"], 0)
+        self.assertIn("coverage signature mismatch", decisions[0]["reason"])
+
+    def test_sweep_retains_current_live_snapshot(self):
+        artifacts = [artifact(4, "site-wind_na", 999)]
+        cache = {"999": {"status": "completed", "conclusion": "success"}}
+        merged, live = state_with({"wind_na": 999})
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="sweep", runs_cache=cache,
+            base_url="https://example.invalid", live_fetcher=live,
+            artifact_meta_fetcher=lambda aid: {"wind_na": make_meta("wind_na")})
+        self.assertEqual(summary["delete"], 0)
+        self.assertIn("current live snapshot", decisions[0]["reason"])
+
+    def test_sweep_retains_unknown_product_snapshot(self):
+        artifacts = [artifact(4, "site-unknown_thing", 300)]
+        cache = {"300": {"status": "completed", "conclusion": "failure"}}
+        merged, live = state_with({"wind_na": 999})
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="sweep", runs_cache=cache,
+            base_url="https://example.invalid", live_fetcher=live,
+            artifact_meta_fetcher=lambda aid: {"unknown_thing": make_meta("unknown_thing")})
+        self.assertEqual(summary["delete"], 0)
+        self.assertIn("replacement cannot be established", decisions[0]["reason"])
+
+    def test_failed_run_retains_artifact_that_became_live(self):
+        artifacts = [artifact(1, "site-wind_na", 100)]
+        merged, _live = state_with({"wind_na": 100})
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="failed-run", run_id=100)
+        self.assertEqual(summary["delete"], 0)
+        self.assertIn("current live snapshot", decisions[0]["reason"])
+
+    def test_publisher_retains_snapshot_not_deployed_by_current_run(self):
+        artifacts = [artifact(1, "site-wind_na", 100)]
+        merged, live = state_with({"wind_na": 55})
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="publisher", run_id=100,
+            parity_report=self.parity, base_url="https://example.invalid",
+            live_fetcher=live,
+            artifact_meta_fetcher=lambda aid: {"wind_na": make_meta("wind_na")})
+        self.assertEqual(summary["delete"], 0)
+        self.assertIn("not from current verified run", decisions[0]["reason"])
 
     def test_apply_cleanup_is_idempotent_and_audited(self):
         decisions = [{"artifact_id": "1", "name": "site-wind_na",
@@ -235,6 +356,17 @@ class WorkflowEnforcementTests(unittest.TestCase):
             text = path.read_text()
             if "zero_history_cleanup.py" in text and "--confirm-delete" in text:
                 self.assertIn("actions: write", text, path.name)
+
+    def test_snapshot_deletion_requires_verified_live_replacement(self):
+        source = (REPO / "scripts" / "zero_history_cleanup.py").read_text()
+        for marker in ("evaluate_snapshot_replacement",
+                       "evaluate_transport_replacement",
+                       "coverage_signature",
+                       "live metadata hash mismatch",
+                       "current live snapshot"):
+            self.assertIn(marker, source, marker)
+        # CLI derives the live base URL from the repository when not given.
+        self.assertIn('github.io/{repo_name}', source)
 
     def test_generated_products_never_enter_git(self):
         text = (REPO / ".githooks" / "pre-commit").read_text()
