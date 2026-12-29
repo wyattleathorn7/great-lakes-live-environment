@@ -808,6 +808,25 @@ class PublishLedgerTests(_ServerTestCase):
         self.assertEqual((directory / "current.png").read_bytes(),
                          before_png)
 
+    def test_carry_forward_moves_kml_tokens_with_metadata(self):
+        directory = self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        meta = json.loads((directory / "metadata.json").read_text())
+        meta["observation_time_utc"] = "2026-12-13 00:00 UTC"
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        kml = TOKENIZED_KML.replace(
+            b"precipitation_na", b"cloud_cover_na")
+        for rel in ("kml/North_America_Live_Cloud_Cover.kml",
+                    "kml/live/North_America_Live_Cloud_Cover.kml"):
+            target = self.site / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(kml)
+        self._seed_ledger()
+        self._serve_live_layer("v9", "2026-12-13 04:00 UTC")
+        self.assertEqual(self._carry_guard(), 0)
+        for rel in ("kml/North_America_Live_Cloud_Cover.kml",
+                    "kml/live/North_America_Live_Cloud_Cover.kml"):
+            self.assertIn(b"?v=v9", (self.site / rel).read_bytes())
+
     def test_carry_forward_aborts_on_invalid_live_png(self):
         directory = self._product(version="v1", proc="2026-12-13 07:00 PM EST")
         meta = json.loads((directory / "metadata.json").read_text())

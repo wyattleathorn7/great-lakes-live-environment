@@ -306,7 +306,7 @@ jobs:
           retention-days: 1
 
   solar_radiation:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'solar_radiation') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'solar_radiation') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -382,7 +382,7 @@ jobs:
           retention-days: 1
 
   uv_index:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'uv_index') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'uv_index') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -420,7 +420,7 @@ jobs:
           retention-days: 1
 
   surface_pressure:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'surface_pressure') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'surface_pressure') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -643,7 +643,7 @@ jobs:
           retention-days: 1
 
   visibility:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'visibility') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'visibility') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -680,7 +680,7 @@ jobs:
           retention-days: 1
 
   humidity:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'humidity') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'humidity') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -754,7 +754,7 @@ jobs:
           retention-days: 1
 
   air_quality:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_quality') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_quality') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -791,7 +791,7 @@ jobs:
           retention-days: 1
 
   fog:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'fog') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'fog') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -828,7 +828,7 @@ jobs:
           retention-days: 1
 
   dew_point:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'dew_point') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'dew_point') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -865,7 +865,7 @@ jobs:
           retention-days: 1
 
   wind_na:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'wind_na') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'wind_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -904,7 +904,7 @@ jobs:
           retention-days: 1
 
   air_temperature_na:
-    if: ${{ github.ref == 'refs/heads/pages-recovery' && (inputs.product == 'hourly' || (inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_temperature_na') }}
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_temperature_na') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

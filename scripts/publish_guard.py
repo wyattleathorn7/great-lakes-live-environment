@@ -39,14 +39,25 @@ UA = {"User-Agent": "great-lakes-live-environment publish-guard/1"}
 FAST_FAMILIES = [f"cloud_cover_na{s}" for s in ("", "_basin", "_global")] + \
                 [f"precipitation_na{s}" for s in ("", "_basin", "_global")]
 
-# Site KMLs that must travel with each fast-lane family when a newer live
-# layer is carried forward; otherwise the deployed KML would keep pointing
-# at an older cache-buster token.
-FAST_KMLS = {
-    "cloud_cover_na": ("North_America_Live_Cloud_Cover.kml",),
-    "precipitation_na": ("North_America_Live_Precipitation.kml",),
-}
+COVERAGE_SUFFIXES = ("_basin", "_global", "_continental")
 PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def _family_root(directory):
+    """Product family root: strip a coverage suffix when present."""
+    for suffix in COVERAGE_SUFFIXES:
+        if directory.endswith(suffix):
+            return directory[:-len(suffix)]
+    return directory
+
+
+def _discover_families(site):
+    """Map family root -> candidate product directories present under site/."""
+    families = {}
+    for meta in sorted(Path(site).glob("*/metadata.json")):
+        directory = meta.parent.name
+        families.setdefault(_family_root(directory), []).append(directory)
+    return families
 
 
 def _write_atomic(path, data):
@@ -68,76 +79,110 @@ def _kml_ok(data):
             and b"REPLACE-" not in data)
 
 
-def _carry_forward_fast_live(base, site, product, threshold_min):
-    """Replace a stale fast-lane candidate with the newer verified live copy.
+def _carry_forward_family(base, site, root, directories, threshold_min):
+    """Replace stale candidate product files with the newer live Pages copies.
 
-    Returns True when files were carried forward. Any fetch/validation
-    failure leaves the candidate untouched so the guard fails closed.
+    Applies family-wide (root plus coverage variants plus every candidate
+    KML that references one of its directories) so metadata, PNGs, and KML
+    cache-buster tokens always move together. Returns True when files were
+    carried forward. Any fetch/validation failure leaves the candidate
+    untouched so the guard fails closed.
     """
-    live_meta = _fetch_json(f"{base}{product}/metadata.json")
-    if not live_meta:
+    products = {}
+    live_metas = {}
+    cand_metas = {}
+    for directory in directories:
+        try:
+            with open(Path(site) / directory / "metadata.json", "r") as stream:
+                cand_metas[directory] = json.load(stream)
+        except Exception:
+            return False
+        try:
+            live_meta = _fetch_json(f"{base}{directory}/metadata.json")
+        except Exception as exc:
+            print(f"[{root}] carry-forward skipped: live {directory} "
+                  f"metadata unavailable ({type(exc).__name__}: {exc})")
+            return False
+        if not live_meta:
+            return False
+        live_metas[directory] = live_meta
+
+    newer, cand_newer = [], []
+    for directory in directories:
+        live_ts = _ts(live_metas[directory])
+        cand_ts = _ts(cand_metas[directory])
+        if live_ts is None or cand_ts is None:
+            return False
+        delta = (live_ts - cand_ts).total_seconds() / 60.0
+        if delta > threshold_min:
+            newer.append((directory, live_ts, cand_ts))
+        elif delta < -threshold_min:
+            cand_newer.append((directory, live_ts, cand_ts))
+    if not newer:
         return False
-    cand_path = Path(site) / product / "metadata.json"
-    try:
-        with open(cand_path, "r") as stream:
-            c_meta = json.load(stream)
-    except Exception:
-        return False
-    if live_meta.get("source_version") == c_meta.get("source_version"):
-        return False
-    live_ts, cand_ts = _ts(live_meta), _ts(c_meta)
-    if live_ts is None or cand_ts is None:
-        return False
-    if (live_ts - cand_ts).total_seconds() / 60.0 <= threshold_min:
+    if cand_newer:
+        print(f"[{root}] carry-forward skipped: mixed freshness "
+              f"(newer live: {[x[0] for x in newer]}; newer candidate: "
+              f"{[x[0] for x in cand_newer]})")
         return False
 
     # Fetch and validate everything in memory first: all-or-nothing.
     payloads = {}
     deletions = []
-    for fname in _sync_files_for_directory(product, product):
-        try:
-            data = _fetch_bytes(f"{base}{product}/{fname}", timeout=60)
-        except Exception as exc:
-            print(f"[{product}] carry-forward skipped: {fname} unavailable "
-                  f"({type(exc).__name__}: {exc})")
-            return False
-        if data is None:
-            if fname == "provenance.png":
-                # Live has no diagnostic; drop a stale candidate copy.
-                deletions.append(Path(site) / product / fname)
-                continue
-            print(f"[{product}] carry-forward skipped: live {fname} 404")
-            return False
-        if fname == "metadata.json":
+    for directory in directories:
+        for fname in _sync_files_for_directory(root, directory):
             try:
-                validate_json_bytes(data, what=fname, require_object=True)
+                data = _fetch_bytes(f"{base}{directory}/{fname}", timeout=60)
             except Exception as exc:
-                print(f"[{product}] carry-forward skipped: live metadata "
-                      f"invalid ({exc})")
-                return False
-        elif fname.endswith(".png") and not _png_ok(data):
-            print(f"[{product}] carry-forward skipped: live {fname} is not "
-                  f"a valid PNG")
-            return False
-        payloads[Path(site) / product / fname] = data
-
-    root = product[:-len("_basin")] if product.endswith("_basin") \
-        else product[:-len("_global")] if product.endswith("_global") \
-        else product
-    for kml in FAST_KMLS.get(root, ()):
-        for rel in (f"kml/{kml}", f"kml/live/{kml}"):
-            try:
-                data = _fetch_bytes(f"{base}{rel}", timeout=60)
-            except Exception as exc:
-                print(f"[{product}] carry-forward skipped: live {rel} "
+                print(f"[{root}] carry-forward skipped: {directory}/{fname} "
                       f"unavailable ({type(exc).__name__}: {exc})")
                 return False
-            if data is None or not _kml_ok(data):
-                print(f"[{product}] carry-forward skipped: live {rel} "
-                      f"missing or invalid")
+            if data is None:
+                if fname == "provenance.png":
+                    # Live has no diagnostic; drop a stale candidate copy.
+                    deletions.append(Path(site) / directory / fname)
+                    continue
+                print(f"[{root}] carry-forward skipped: live "
+                      f"{directory}/{fname} 404")
                 return False
-            payloads[Path(site) / rel] = data
+            if fname == "metadata.json":
+                try:
+                    validate_json_bytes(data, what=fname,
+                                        require_object=True)
+                except Exception as exc:
+                    print(f"[{root}] carry-forward skipped: live metadata "
+                          f"invalid ({exc})")
+                    return False
+            elif fname.endswith(".png") and not _png_ok(data):
+                print(f"[{root}] carry-forward skipped: live "
+                      f"{directory}/{fname} is not a valid PNG")
+                return False
+            payloads[Path(site) / directory / fname] = data
 
+    # Every candidate KML that points at one of these directories must move
+    # with them, or its hrefs/legend tokens would describe the old layer.
+    kml_rels = set()
+    tokens = tuple(f"/{directory}/".encode() for directory in directories)
+    for sub in ("kml", "kml/live"):
+        for path in sorted((Path(site) / sub).glob("*.kml")):
+            try:
+                body = path.read_bytes()
+            except OSError:
+                return False
+            if any(token in body for token in tokens):
+                kml_rels.add(f"{sub}/{path.name}")
+    for rel in sorted(kml_rels):
+        try:
+            data = _fetch_bytes(f"{base}{rel}", timeout=60)
+        except Exception as exc:
+            print(f"[{root}] carry-forward skipped: live {rel} "
+                  f"unavailable ({type(exc).__name__}: {exc})")
+            return False
+        if data is None or not _kml_ok(data):
+            print(f"[{root}] carry-forward skipped: live {rel} "
+                  f"missing or invalid")
+            return False
+        payloads[Path(site) / rel] = data
     # Write metadata LAST so an interrupted write leaves the older (guard-
     # blocking) metadata in place, never new metadata with an old raster.
     ordered = sorted(payloads.items(),
@@ -171,12 +216,13 @@ def _carry_forward_fast_live(base, site, product, threshold_min):
                     _write_atomic(path, original)
             except Exception:
                 pass
-        print(f"[{product}] carry-forward aborted and rolled back: "
+        print(f"[{root}] carry-forward aborted and rolled back: "
               f"{type(exc).__name__}: {exc}")
         return False
-    print(f"[{product}] CARRIED FORWARD newer live layer "
-          f"(live {live_ts:%Y-%m-%d %H:%M} > candidate "
-          f"{cand_ts:%Y-%m-%d %H:%M} UTC)")
+    detail = ", ".join(
+        f"{d} live {lt:%Y-%m-%d %H:%M} > candidate {ct:%Y-%m-%d %H:%M}"
+        for d, lt, ct in newer)
+    print(f"[{root}] CARRIED FORWARD newer live layer(s): {detail}")
     return True
 
 
@@ -309,12 +355,13 @@ def main():
 
     base = a.base.rstrip("/") + "/"
     if a.carry_forward_fast_live:
-        for product in FAST_FAMILIES:
+        for root, directories in sorted(
+                _discover_families(a.site).items()):
             try:
-                _carry_forward_fast_live(base, a.site, product,
-                                         a.threshold_min)
+                _carry_forward_family(base, a.site, root, directories,
+                                      a.threshold_min)
             except Exception as exc:
-                print(f"[{product}] carry-forward error (candidate "
+                print(f"[{root}] carry-forward error (candidate "
                       f"unchanged): {type(exc).__name__}: {exc}")
     try:
         ledger = publish_ledger.load(a.ledger)
