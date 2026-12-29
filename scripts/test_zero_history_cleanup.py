@@ -128,6 +128,28 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
         self.assertEqual(by_id, {"1": "keep", "2": "delete", "3": "delete"})
         self.assertEqual(summary["delete"], 2)
 
+    def test_sweep_budget_stops_evaluating_extra_snapshots(self):
+        artifacts = [artifact(i, "site-wind_na", 300,
+                              created=f"2026-12-0{i}T00:00:00Z")
+                     for i in range(1, 6)]
+        cache = {"300": {"status": "completed", "conclusion": "failure"}}
+        merged, live = state_with({"wind_na": 999})
+        calls = []
+
+        def counting_fetcher(aid):
+            calls.append(aid)
+            return {"wind_na": make_meta("wind_na")}
+
+        decisions, summary = zh.plan_cleanup(
+            artifacts, merged, mode="sweep", runs_cache=cache,
+            max_deletes=2, base_url="https://example.invalid",
+            live_fetcher=live, artifact_meta_fetcher=counting_fetcher)
+        self.assertEqual(summary["delete"], 2)
+        self.assertEqual(len(calls), 2)
+        deferred = [d for d in decisions
+                    if d["reason"] == "deferred by per-sweep deletion budget"]
+        self.assertEqual(len(deferred), 3)
+
     def test_publisher_blocks_without_verified_parity(self):
         artifacts = [artifact(1, "site-wind_na", 100)]
         decisions, summary = zh.plan_cleanup(

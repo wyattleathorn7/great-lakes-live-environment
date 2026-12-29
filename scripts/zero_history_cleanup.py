@@ -478,6 +478,15 @@ def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
     cache = runs_cache or {}
 
     live_cache = {}
+    if max_deletes and max_deletes > 0:
+        # Oldest first so the bounded budget deletes the oldest eligible
+        # snapshots; evaluation stops once the budget is met instead of
+        # downloading every historical artifact in the repository.
+        artifacts = sorted(
+            artifacts,
+            key=lambda a: (not bool(a.get("created_at") or a.get("created")),
+                           a.get("created_at") or a.get("created") or ""))
+    delete_count = 0
     decisions = []
     for artifact in artifacts:
         aid = str(artifact.get("id"))
@@ -493,14 +502,19 @@ def plan_cleanup(artifacts, state, *, mode, run_id=None, parity_report=None,
         is_transport = name == "github-pages" or name.startswith("github-pages-")
 
         def _apply(eligible, reason, details=None):
+            nonlocal delete_count
             if eligible:
                 decision["action"] = "delete"
+                delete_count += 1
             decision["reason"] = reason
             if details:
                 decision.update(details)
 
         if not is_historical(name):
             decision["reason"] = "not a historical artifact"
+        elif (mode == "sweep" and max_deletes and max_deletes > 0
+              and delete_count >= max_deletes):
+            decision["reason"] = "deferred by per-sweep deletion budget"
         elif aid in protected:
             decision["reason"] = "protected by pending deployment intent"
         elif aid == active_transport and mode == "sweep":
