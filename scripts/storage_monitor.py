@@ -45,6 +45,7 @@ DEFAULT_THRESHOLDS = {
     "release_bytes": {"warn": 1, "critical": 1 * GIB},
     "transport_count": {"warn": 10, "critical": 100},
     "dep_state_bytes": {"warn": 256 * 1024, "critical": 1024 * 1024},
+    "dep_state_commits": {"warn": 2000, "critical": 5000},
     "runs_24h": {"warn": 2000, "critical": 5000},
 }
 
@@ -91,8 +92,11 @@ def classify(metrics, thresholds=None):
         "releases": _level(metrics.get("release_bytes", 0), th["release_bytes"]),
         "transport": _level(metrics.get("transport_count", 0),
                             th["transport_count"]),
-        "dep-state": _level(metrics.get("dep_state_bytes", 0),
-                            th["dep_state_bytes"]),
+        "dep-state": max((_level(metrics.get("dep_state_bytes", 0),
+                                  th["dep_state_bytes"]),
+                          _level(metrics.get("dep_state_commits", 0),
+                                 th["dep_state_commits"])),
+                         key=("ok", "warn", "critical").index),
         "runs": _level(metrics.get("runs_24h", 0), th["runs_24h"]),
     }
     overall = max(layers.values(), key=("ok", "warn", "critical").index)
@@ -154,7 +158,81 @@ def _get(url, token, attempts=4, timeout=90, sleep=time.sleep):
     raise MonitorError(f"GET {url} failed after retries: {last}")
 
 
-def collect(api_url, repo, token, *, now=None, sleep=time.sleep):
+def fetch_caches(api_url, repo, token, *, sleep=time.sleep):
+    base = f"{api_url.rstrip('/')}/repos/{repo}/actions/caches"
+    rows = []
+    page = 1
+    total = None
+    while True:
+        data = _get(f"{base}?per_page=100&page={page}", token, sleep=sleep) or {}
+        if total is None:
+            total = data.get("total_count")
+        batch = data.get("caches") or []
+        rows.extend(batch)
+        if len(batch) < 100 or (total is not None and len(rows) >= total):
+            break
+        page += 1
+        if page > 10:
+            break
+    return rows
+
+
+def plan_cache_eviction(rows, target_bytes):
+    """Oldest-accessed cache ids to delete until total is below target."""
+    ordered = sorted(rows, key=lambda c: (c.get("last_accessed_at")
+                                          or c.get("created_at") or ""))
+    total = sum(int(c.get("size_in_bytes") or 0) for c in ordered)
+    plan = []
+    remaining = total
+    for cache in ordered:
+        if remaining < target_bytes:
+            break
+        plan.append(str(cache.get("id")))
+        remaining -= int(cache.get("size_in_bytes") or 0)
+    return plan
+
+
+def evict_caches(api_url, repo, token, cache_ids, *, sleep=time.sleep):
+    deleted = failed = 0
+    for cache_id in cache_ids:
+        url = (f"{api_url.rstrip('/')}/repos/{repo}/actions/caches/"
+               f"{cache_id}")
+        req = urllib.request.Request(url, method="DELETE",
+                                     headers=_headers(token))
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                resp.read()
+            deleted += 1
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                deleted += 1
+            else:
+                failed += 1
+        except Exception:  # noqa: BLE001
+            failed += 1
+    return {"deleted": deleted, "failed": failed}
+
+
+def dep_state_commit_count(remote="origin", ref="deployment-state"):
+    """Reachable commit count via a blob-less fetch; None when unavailable."""
+    import subprocess
+    try:
+        fetch = subprocess.run(
+            ["git", "fetch", "-q", "--filter=blob:none", remote,
+             f"refs/heads/{ref}"], capture_output=True, timeout=300)
+        if fetch.returncode != 0:
+            return None
+        out = subprocess.run(["git", "rev-list", "--count", "FETCH_HEAD"],
+                             capture_output=True, text=True, timeout=60)
+        if out.returncode != 0:
+            return None
+        return int(out.stdout.strip())
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def collect(api_url, repo, token, *, now=None, sleep=time.sleep,
+            dep_commits=None):
     """Collect all layer metrics; any API failure raises (fail closed)."""
     base = f"{api_url.rstrip('/')}/repos/{repo}"
     repo_data = _get(base, token, sleep=sleep)
@@ -176,8 +254,7 @@ def collect(api_url, repo, token, *, now=None, sleep=time.sleep):
     if total_count is not None and len(artifacts) < total_count:
         raise MonitorError(f"partial artifact inventory: {len(artifacts)} < {total_count}")
 
-    caches = _get(f"{base}/actions/caches?per_page=100", token, sleep=sleep) or {}
-    cache_rows = caches.get("caches") or []
+    cache_rows = fetch_caches(api_url, repo, token, sleep=sleep)
     cache_bytes = sum(int(c.get("size_in_bytes") or 0) for c in cache_rows)
 
     releases = _get(f"{base}/releases?per_page=100", token, sleep=sleep) or []
@@ -206,9 +283,12 @@ def collect(api_url, repo, token, *, now=None, sleep=time.sleep):
         runs_24h += recent
         if recent < len(batch):
             break
+    if dep_commits is None:
+        dep_commits = dep_state_commit_count()
     metrics = {"repo_bytes": repo_bytes,
                "cache_bytes": cache_bytes,
-               "cache_count": caches.get("total_count", len(cache_rows)),
+               "cache_count": len(cache_rows),
+               "dep_state_commits": dep_commits if dep_commits is not None else 0,
                "release_bytes": release_bytes,
                "release_count": len(releases),
                "dep_state_bytes": dep_state_bytes,
@@ -228,6 +308,9 @@ def main(argv=None):
     parser.add_argument("--thresholds", default="",
                         help="optional JSON thresholds file")
     parser.add_argument("--summary-out", default="")
+    parser.add_argument("--evict-caches", action="store_true",
+                        help="when cache storage is at/above warn, delete "
+                             "oldest-accessed caches until below warn")
     args = parser.parse_args(argv)
     token = os.environ.get(args.token_env, "")
     if not args.repo or not token:
@@ -243,7 +326,22 @@ def main(argv=None):
         print(f"FAIL: storage collection failed: {exc}", file=sys.stderr)
         return 2
     verdict = classify(metrics, thresholds)
-    report = {"metrics": metrics, "thresholds": thresholds, **verdict}
+    eviction = None
+    if args.evict_caches and verdict["layers"].get("caches") in ("warn", "critical"):
+        try:
+            rows = fetch_caches(args.api_url, args.repo, token)
+            plan = plan_cache_eviction(
+                rows, thresholds["cache_bytes"]["warn"])
+            eviction = evict_caches(args.api_url, args.repo, token, plan)
+            if eviction["failed"]:
+                print(f"::error::cache eviction failures: {eviction}",
+                      file=sys.stderr)
+                return 2
+        except (MonitorError, OSError, ValueError) as exc:
+            print(f"FAIL: cache eviction failed: {exc}", file=sys.stderr)
+            return 2
+    report = {"metrics": metrics, "thresholds": thresholds,
+              "cache_eviction": eviction, **verdict}
     text = json.dumps(report, indent=1, sort_keys=True)
     print(text)
     summary_path = args.summary_out or os.environ.get("GITHUB_STEP_SUMMARY", "")

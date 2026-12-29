@@ -60,7 +60,7 @@ rule above.
 | Pages transport (`github-pages`) | Deleted after verified live parity in every publisher | 10 / 100 artifacts present |
 | Actions caches | Only pip caching via `setup-python`; platform evicts LRU at 10 GiB/repo | 5 GiB / 8 GiB |
 | Releases | No workflow creates releases or release assets | any bytes / 1 GiB |
-| deployment-state ref | One small JSON blob per publication; history retained in state is capped | 256 KiB / 1 MiB blob |
+| deployment-state ref | One small JSON blob per publication; reachable commit chain compacted to a single byte-identical orphan commit when ≥2,000 commits and no publication is pending (lease-protected) | 256 KiB/1 MiB blob, 2k/5k commits |
 | Workflow run logs | Platform-managed with 90-day expiry; no workflow uploads logs as artifacts; run creation rate monitored | 2k / 5k runs per 24 h |
 | Temporary files | Runner-local (`$RUNNER_TEMP`), deleted with the job; local intermediates git-ignored (`*.tmp`, `*.part`, `*.log`, `*.zip`) | n/a (ephemeral) |
 | External recovery storage | Canonical archives are fixed local/SSD copies; no workflow generates new backups | n/a (not repository storage) |

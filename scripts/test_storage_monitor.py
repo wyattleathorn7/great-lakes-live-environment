@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -21,7 +22,8 @@ def base_metrics(**overrides):
                "artifact_count": 100, "artifact_oldest_hours": 5.0, "artifact_stale_count": 0, "runs_24h": 100,
                "generation_24h_bytes": 1 * GIB, "cache_bytes": 0,
                "release_bytes": 0, "transport_count": 0,
-               "dep_state_bytes": 100 * 1024, "run_count": 1000}
+               "dep_state_bytes": 100 * 1024, "dep_state_commits": 100,
+               "run_count": 1000}
     metrics.update(overrides)
     return metrics
 
@@ -50,6 +52,21 @@ class ThresholdTests(unittest.TestCase):
         critical = sm.classify(base_metrics(artifact_bytes=50 * GIB))
         self.assertEqual(critical["layers"]["artifacts"], "critical")
         self.assertEqual(critical["overall"], "critical")
+
+    def test_dep_state_commit_history_layer(self):
+        verdict = sm.classify(base_metrics(dep_state_commits=3000))
+        self.assertEqual(verdict["layers"]["dep-state"], "warn")
+        verdict = sm.classify(base_metrics(dep_state_commits=6000))
+        self.assertEqual(verdict["layers"]["dep-state"], "critical")
+
+    def test_cache_eviction_plan_oldest_first_until_below_target(self):
+        rows = [
+            {"id": 1, "size_in_bytes": 100, "last_accessed_at": "2026-12-20T00:00:00Z"},
+            {"id": 2, "size_in_bytes": 100, "last_accessed_at": "2026-12-28T00:00:00Z"},
+            {"id": 3, "size_in_bytes": 100, "last_accessed_at": "2026-12-25T00:00:00Z"},
+        ]
+        self.assertEqual(sm.plan_cache_eviction(rows, 150), ["1", "3"])
+        self.assertEqual(sm.plan_cache_eviction(rows, 500), [])
 
     def test_cache_release_transport_depstate_run_layers(self):
         verdict = sm.classify(base_metrics(
@@ -95,11 +112,17 @@ class WorkflowPreventionTests(unittest.TestCase):
         self.assertIn("Live snapshots preserved", text)
         self.assertIn("deleted_count", text)
         self.assertIn("backlog is draining", text)
+        self.assertIn("compact_deployment_state.py", text)
+        self.assertIn("--evict-caches", text)
 
     def test_monitor_never_deletes_directly(self):
         source = (REPO / "scripts" / "storage_monitor.py").read_text()
-        self.assertNotIn('method="DELETE"', source)
-        self.assertNotIn("method='DELETE'", source)
+        # The only DELETE in the monitor is cache eviction; artifact and
+        # snapshot deletion remains exclusively in zero_history_cleanup.py.
+        self.assertEqual(source.count('method="DELETE"'), 1)
+        evict = source[source.index("def evict_caches"):]
+        self.assertIn("actions/caches/", evict.split("def dep_state")[0])
+        self.assertNotIn("actions/artifacts/", evict.split("def dep_state")[0])
         self.assertIn("zero_history_cleanup.py", source)
 
     def test_no_workflow_creates_releases(self):
@@ -118,6 +141,86 @@ class WorkflowPreventionTests(unittest.TestCase):
         for marker in ("Actions caches", "Releases", "deployment-state",
                        "Workflow run logs", "Temporary files"):
             self.assertIn(marker, policy, marker)
+
+
+class CompactionTests(unittest.TestCase):
+    def setUp(self):
+        import subprocess
+        import tempfile as _tf
+
+        self._tmp = _tf.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.remote = self.root / "remote.git"
+        self.seed = self.root / "seed"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.remote)],
+                       check=True)
+        subprocess.run(["git", "clone", "-q", str(self.remote), str(self.seed)],
+                       check=True)
+        self.git("config", "user.name", "Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.git("checkout", "-q", "-b", "deployment-state")
+
+    def git(self, *args, **kwargs):
+        import subprocess
+        return subprocess.run(["git", "-C", str(self.seed), *args],
+                              check=True, capture_output=True, text=True,
+                              **kwargs)
+
+    def _commit_state(self, revision, pending=None):
+        payload = {"schema": 1, "revision": revision, "pending": pending,
+                   "deployed": {}, "high_water": {}, "history": []}
+        (self.seed / "deployment_state.json").write_text(
+            json.dumps(payload, indent=1, sort_keys=True) + "\n")
+        self.git("add", "deployment_state.json")
+        self.git("commit", "-q", "-m", f"revision {revision}")
+        self.git("push", "-q", "origin", "deployment-state")
+
+    def _run_compact(self, threshold=2):
+        import os
+        import compact_deployment_state as cds
+
+        previous = os.getcwd()
+        os.chdir(self.seed)
+        try:
+            return cds.compact(str(self.remote), threshold=threshold)
+        finally:
+            os.chdir(previous)
+
+    def test_compaction_replaces_chain_with_identical_blob(self):
+        import subprocess
+
+        for rev in (1, 2, 3):
+            self._commit_state(rev)
+        before = subprocess.run(
+            ["git", "-C", str(self.seed), "show",
+             "origin/deployment-state:deployment_state.json"],
+            capture_output=True, text=True, check=True).stdout
+        status, detail = self._run_compact(threshold=2)
+        self.assertEqual(status, "compacted", detail)
+        count = subprocess.run(
+            ["git", "-C", str(self.seed), "rev-list", "--count",
+             "origin/deployment-state"], capture_output=True, text=True,
+            check=True).stdout.strip()
+        # Remote ref moved; fetch fresh in seed to verify.
+        self.git("fetch", "-q", "origin", "deployment-state")
+        count = self.git("rev-list", "--count", "FETCH_HEAD").stdout.strip()
+        self.assertEqual(count, "1")
+        after = self.git("show", "FETCH_HEAD:deployment_state.json").stdout
+        self.assertEqual(after, before)
+
+    def test_compaction_refuses_while_pending(self):
+        self._commit_state(1)
+        self._commit_state(2, pending={"run_id": "9", "state": "intent"})
+        status, detail = self._run_compact(threshold=2)
+        self.assertEqual(status, "refused")
+        self.assertIn("pending", detail)
+
+    def test_compaction_noops_below_threshold(self):
+        self._commit_state(1)
+        status, detail = self._run_compact(threshold=2000)
+        self.assertEqual(status, "noop")
+        self.assertIn("below threshold", detail)
 
 
 if __name__ == "__main__":
