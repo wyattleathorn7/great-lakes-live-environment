@@ -397,6 +397,11 @@ class WorkflowEnforcementTests(unittest.TestCase):
                      if "  schedule:" in p.read_text()]
         self.assertEqual(sorted(scheduled), ["cleanup_artifacts.yml", "storage_monitor.yml"])
 
+    def test_compaction_callers_have_contents_write(self):
+        for path in (REPO / ".github" / "workflows").glob("*.yml"):
+            if "compact_deployment_state.py" in path.read_text():
+                self.assertIn("contents: write", path.read_text(), path.name)
+
     def test_every_cleanup_caller_has_delete_permission(self):
         for path in (REPO / ".github" / "workflows").glob("*.yml"):
             text = path.read_text()

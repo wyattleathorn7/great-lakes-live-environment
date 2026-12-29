@@ -192,6 +192,7 @@ class WorkflowPreventionTests(unittest.TestCase):
         self.assertIn("storage_monitor.py", text)
         self.assertIn("--mode sweep", text)
         self.assertIn("--max-deletes 500", text)
+        self.assertIn("for pass in 1 2 3", text)
         self.assertIn("--confirm-delete", text)
         self.assertIn("group: artifact-cleanup", text)
         self.assertIn("schedule:", text)
@@ -316,6 +317,24 @@ class CompactionTests(unittest.TestCase):
         status, detail = self._run_compact(threshold=2000)
         self.assertEqual(status, "noop")
         self.assertIn("below threshold", detail)
+
+
+    def test_main_collection_failure_returns_2_not_zero(self):
+        import os
+        from unittest import mock
+
+        original_collect = sm.collect
+
+        def boom(*args, **kwargs):
+            raise sm.MonitorError("api down")
+
+        sm.collect = boom
+        try:
+            with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "tok",
+                                              "GITHUB_REPOSITORY": "o/r"}):
+                self.assertEqual(sm.main([]), 2)
+        finally:
+            sm.collect = original_collect
 
 
 if __name__ == "__main__":

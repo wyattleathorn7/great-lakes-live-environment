@@ -67,18 +67,27 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          python scripts/zero_history_cleanup.py \
-            --mode sweep \
-            --state "$RUNNER_TEMP/deployment_state.json" \
-            --runs-cache "$RUNNER_TEMP/runs-cache.json" \
-            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
-            --lease "$RUNNER_TEMP/zero-history.lease" \
-            --max-deletes 500 \
-            --confirm-delete | tee "$RUNNER_TEMP/sweep-report.json" \
-              | tee -a "$GITHUB_STEP_SUMMARY"
-          deleted=$(grep -o '"deleted": [0-9]*' "$RUNNER_TEMP/sweep-report.json" \
-            | head -1 | awk '{print $2}')
-          echo "deleted_count=${deleted:-0}" >> "$GITHUB_OUTPUT"
+          total_deleted=0
+          # Continue safe recovery within this run while full budgets are
+          # being consumed (bounded at 3 passes x 500).
+          for pass in 1 2 3; do
+            python scripts/zero_history_cleanup.py \
+              --mode sweep \
+              --state "$RUNNER_TEMP/deployment_state.json" \
+              --runs-cache "$RUNNER_TEMP/runs-cache.json" \
+              --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+              --lease "$RUNNER_TEMP/zero-history.lease" \
+              --max-deletes 500 \
+              --confirm-delete | tee "$RUNNER_TEMP/sweep-report.json" \
+                | tee -a "$GITHUB_STEP_SUMMARY"
+            deleted=$(grep -o '"deleted": [0-9]*' "$RUNNER_TEMP/sweep-report.json" \
+              | head -1 | awk '{print $2}')
+            total_deleted=$((total_deleted + ${deleted:-0}))
+            if [ "${deleted:-0}" -lt 500 ]; then
+              break
+            fi
+          done
+          echo "deleted_count=$total_deleted" >> "$GITHUB_OUTPUT"
       - name: Compact deployment-state history when eligible
         id: compact
         continue-on-error: true
