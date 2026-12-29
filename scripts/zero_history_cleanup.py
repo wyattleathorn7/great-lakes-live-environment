@@ -120,22 +120,40 @@ def api(url, token, *, method="GET", attempts=5, timeout=60, sleep=time.sleep):
     raise CleanupError(f"API request failed after retries: {last}")
 
 
-def fetch_inventory(api_url, repo, token, *, per_page=100, sleep=time.sleep):
-    """Paginate the complete artifact inventory; fail closed on partial data."""
-    items, page, total = [], 1, None
+def fetch_inventory(api_url, repo, token, *, per_page=100, sleep=time.sleep,
+                    attempts=3):
+    """Paginate the complete artifact inventory; fail closed on partial data.
+
+    Publishers create artifacts every few minutes, so total_count can move
+    during pagination. A mismatch retries the whole listing (bounded); only
+    a stable-but-incomplete inventory is a hard failure.
+    """
     base = f"{api_url.rstrip('/')}/repos/{repo}/actions/artifacts"
-    while True:
-        _, data = api(f"{base}?per_page={per_page}&page={page}", token, sleep=sleep)
-        if total is None:
-            total = data.get("total_count")
-        batch = data.get("artifacts") or []
-        items.extend(batch)
-        if len(batch) < per_page:
-            break
-        page += 1
-    if total is not None and len(items) < total:
-        raise CleanupError(f"incomplete artifact inventory: {len(items)} < {total}")
-    return items
+    last_error = None
+    for _attempt in range(attempts):
+        items, page, total = [], 1, None
+        while True:
+            _, data = api(f"{base}?per_page={per_page}&page={page}", token,
+                          sleep=sleep)
+            if total is None:
+                total = data.get("total_count")
+            batch = data.get("artifacts") or []
+            items.extend(batch)
+            if len(batch) < per_page:
+                break
+            page += 1
+        if total is None or len(items) >= total:
+            # Dedupe defensively in case pagination shifted mid-listing.
+            seen, unique = set(), []
+            for item in items:
+                key = str(item.get("id"))
+                if key not in seen:
+                    seen.add(key)
+                    unique.append(item)
+            return unique
+        last_error = CleanupError(
+            f"incomplete artifact inventory: {len(items)} < {total}")
+    raise last_error
 
 
 def is_historical(name):

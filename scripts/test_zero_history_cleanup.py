@@ -306,6 +306,28 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
         self.assertEqual([e["status"] for e in lines],
                          ["attempted", "deleted", "attempted", "already-absent"])
 
+    def test_fetch_inventory_retries_when_total_moves_mid_pagination(self):
+        original = zh.api
+        calls = {"n": 0}
+
+        def stub(url, token, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                # First listing: total claims 3 but only 2 rows arrive
+                # (a new artifact was created mid-pagination).
+                return 200, {"total_count": 3,
+                             "artifacts": [{"id": 1}, {"id": 2}]}
+            return 200, {"total_count": 3,
+                         "artifacts": [{"id": 1}, {"id": 2}, {"id": 3}]}
+
+        zh.api = stub
+        try:
+            items = zh.fetch_inventory("https://api.github.com", "o/r", "tok",
+                                       sleep=lambda *_a: None)
+        finally:
+            zh.api = original
+        self.assertEqual([i["id"] for i in items], [1, 2, 3])
+
     def test_lease_excludes_concurrent_cleanup(self):
         lease = self.root / "cleanup.lease"
         with zh.cleanup_lease(lease):

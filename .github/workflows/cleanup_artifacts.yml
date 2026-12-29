@@ -50,7 +50,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python scripts/compact_deployment_state.py \
-            --remote origin | tee -a "$GITHUB_STEP_SUMMARY"
+            --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cache workflow run conclusions
         env:
           GITHUB_TOKEN: ${{ github.token }}

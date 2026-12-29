@@ -239,20 +239,24 @@ def collect(api_url, repo, token, *, now=None, sleep=time.sleep,
     repo_bytes = int(repo_data.get("size") or 0) * 1024
 
     artifacts = []
-    page = 1
-    total_count = None
-    while True:
-        data = _get(f"{base}/actions/artifacts?per_page=100&page={page}",
-                    token, sleep=sleep)
-        if total_count is None:
-            total_count = data.get("total_count")
-        batch = data.get("artifacts") or []
-        artifacts.extend(batch)
-        if len(batch) < 100:
+    for _attempt in range(3):
+        artifacts, page, total_count = [], 1, None
+        while True:
+            data = _get(f"{base}/actions/artifacts?per_page=100&page={page}",
+                        token, sleep=sleep)
+            if total_count is None:
+                total_count = data.get("total_count")
+            batch = data.get("artifacts") or []
+            artifacts.extend(batch)
+            if len(batch) < 100:
+                break
+            page += 1
+        if total_count is None or len(artifacts) >= total_count:
             break
-        page += 1
-    if total_count is not None and len(artifacts) < total_count:
-        raise MonitorError(f"partial artifact inventory: {len(artifacts)} < {total_count}")
+    else:
+        raise MonitorError(
+            f"partial artifact inventory: {len(artifacts)} < {total_count} "
+            "after retries (inventory moving during pagination)")
 
     cache_rows = fetch_caches(api_url, repo, token, sleep=sleep)
     cache_bytes = sum(int(c.get("size_in_bytes") or 0) for c in cache_rows)

@@ -90,7 +90,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python scripts/compact_deployment_state.py \
-            --remote origin | tee "$RUNNER_TEMP/compact-report.txt" \
+            --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" | tee "$RUNNER_TEMP/compact-report.txt" \
             | tee -a "$GITHUB_STEP_SUMMARY"
           if grep -q ': compacted:' "$RUNNER_TEMP/compact-report.txt"; then
             echo "compacted=true" >> "$GITHUB_OUTPUT"
