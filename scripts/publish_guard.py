@@ -93,6 +93,7 @@ def _carry_forward_fast_live(base, site, product, threshold_min):
 
     # Fetch and validate everything in memory first: all-or-nothing.
     payloads = {}
+    deletions = []
     for fname in _sync_files_for_directory(product, product):
         try:
             data = _fetch_bytes(f"{base}{product}/{fname}", timeout=60)
@@ -102,6 +103,8 @@ def _carry_forward_fast_live(base, site, product, threshold_min):
             return False
         if data is None:
             if fname == "provenance.png":
+                # Live has no diagnostic; drop a stale candidate copy.
+                deletions.append(Path(site) / product / fname)
                 continue
             print(f"[{product}] carry-forward skipped: live {fname} 404")
             return False
@@ -135,8 +138,42 @@ def _carry_forward_fast_live(base, site, product, threshold_min):
                 return False
             payloads[Path(site) / rel] = data
 
-    for path, data in payloads.items():
-        _write_atomic(path, data)
+    # Write metadata LAST so an interrupted write leaves the older (guard-
+    # blocking) metadata in place, never new metadata with an old raster.
+    ordered = sorted(payloads.items(),
+                     key=lambda item: item[0].name == "metadata.json")
+    originals = {}
+    for path, _ in ordered:
+        originals[path] = path.read_bytes() if path.is_file() else None
+    for path in deletions:
+        if path.is_file():
+            originals.setdefault(path, path.read_bytes())
+    try:
+        for path in deletions:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+        for path, data in ordered:
+            _write_atomic(path, data)
+        for path, data in ordered:
+            if path.read_bytes() != data:
+                raise OSError(f"post-write verification failed for {path}")
+    except Exception as exc:
+        # Roll back every touched file so the guard sees the untouched
+        # (older) candidate and fails closed.
+        for path, original in originals.items():
+            try:
+                if original is None:
+                    if path.is_file():
+                        path.unlink()
+                else:
+                    _write_atomic(path, original)
+            except Exception:
+                pass
+        print(f"[{product}] carry-forward aborted and rolled back: "
+              f"{type(exc).__name__}: {exc}")
+        return False
     print(f"[{product}] CARRIED FORWARD newer live layer "
           f"(live {live_ts:%Y-%m-%d %H:%M} > candidate "
           f"{cand_ts:%Y-%m-%d %H:%M} UTC)")

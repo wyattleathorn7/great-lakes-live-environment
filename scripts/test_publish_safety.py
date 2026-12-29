@@ -779,6 +779,35 @@ class PublishLedgerTests(_ServerTestCase):
         replaced = json.loads((directory / "metadata.json").read_text())
         self.assertEqual(replaced["source_version"], "v9")
 
+    def test_carry_forward_rolls_back_on_interrupted_write(self):
+        directory = self._product(version="v1", proc="2026-12-13 07:00 PM EST")
+        meta = json.loads((directory / "metadata.json").read_text())
+        meta["observation_time_utc"] = "2026-12-13 00:00 UTC"
+        (directory / "metadata.json").write_text(json.dumps(meta))
+        before_meta = (directory / "metadata.json").read_bytes()
+        before_png = (directory / "current.png").read_bytes()
+        self._seed_ledger()
+        self._serve_live_layer("v9", "2026-12-13 04:00 UTC")
+        original_write = publish_guard._write_atomic
+        calls = {"n": 0}
+
+        def failing_write(path, data):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("disk full")
+            return original_write(path, data)
+
+        publish_guard._write_atomic = failing_write
+        try:
+            rc = self._carry_guard()
+        finally:
+            publish_guard._write_atomic = original_write
+        self.assertEqual(rc, 1)
+        self.assertEqual((directory / "metadata.json").read_bytes(),
+                         before_meta)
+        self.assertEqual((directory / "current.png").read_bytes(),
+                         before_png)
+
     def test_carry_forward_aborts_on_invalid_live_png(self):
         directory = self._product(version="v1", proc="2026-12-13 07:00 PM EST")
         meta = json.loads((directory / "metadata.json").read_text())
