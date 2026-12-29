@@ -306,6 +306,28 @@ class ZeroHistoryCleanupTests(unittest.TestCase):
         self.assertEqual([e["status"] for e in lines],
                          ["attempted", "deleted", "attempted", "already-absent"])
 
+    def test_fetch_inventory_retries_when_total_moves_mid_pagination(self):
+        original = zh.api
+        calls = {"n": 0}
+
+        def stub(url, token, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                # First listing: total claims 3 but only 2 rows arrive
+                # (a new artifact was created mid-pagination).
+                return 200, {"total_count": 3,
+                             "artifacts": [{"id": 1}, {"id": 2}]}
+            return 200, {"total_count": 3,
+                         "artifacts": [{"id": 1}, {"id": 2}, {"id": 3}]}
+
+        zh.api = stub
+        try:
+            items = zh.fetch_inventory("https://api.github.com", "o/r", "tok",
+                                       sleep=lambda *_a: None)
+        finally:
+            zh.api = original
+        self.assertEqual([i["id"] for i in items], [1, 2, 3])
+
     def test_lease_excludes_concurrent_cleanup(self):
         lease = self.root / "cleanup.lease"
         with zh.cleanup_lease(lease):
@@ -359,6 +381,8 @@ class WorkflowEnforcementTests(unittest.TestCase):
             text = self.text(name)
             self.assertNotIn("actions/upload-artifact", text, name)
         self.assertIn("--mode sweep", self.text("cleanup_artifacts.yml"))
+        self.assertIn("compact_deployment_state.py", self.text("cleanup_artifacts.yml"))
+        self.assertIn("contents: write", self.text("cleanup_artifacts.yml"))
         self.assertIn("--confirm-delete", self.text("cleanup_artifacts.yml"))
 
     def test_no_product_schedules_and_external_dispatch_intact(self):
@@ -372,6 +396,11 @@ class WorkflowEnforcementTests(unittest.TestCase):
         scheduled = [p.name for p in (REPO / ".github" / "workflows").glob("*.yml")
                      if "  schedule:" in p.read_text()]
         self.assertEqual(sorted(scheduled), ["cleanup_artifacts.yml", "storage_monitor.yml"])
+
+    def test_compaction_callers_have_contents_write(self):
+        for path in (REPO / ".github" / "workflows").glob("*.yml"):
+            if "compact_deployment_state.py" in path.read_text():
+                self.assertIn("contents: write", path.read_text(), path.name)
 
     def test_every_cleanup_caller_has_delete_permission(self):
         for path in (REPO / ".github" / "workflows").glob("*.yml"):

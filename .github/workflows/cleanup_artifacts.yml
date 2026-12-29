@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # lease-bound deployment-state compaction push only
   actions: write
 
 concurrency:
@@ -37,6 +37,20 @@ jobs:
           python scripts/deployment_state_ref.py fetch \
             --out "$RUNNER_TEMP/deployment_state.json" \
             --sha-out "$RUNNER_TEMP/deployment_state.sha"
+      - name: Compact deployment-state history when eligible
+        # Replaces the per-publication commit chain with one orphan commit
+        # holding the byte-identical state blob. Refuses while a publication
+        # is pending and pushes with a lease bound to the fetched SHA, so a
+        # racing publisher simply defers compaction to the next cycle.
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python scripts/compact_deployment_state.py \
+            --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Cache workflow run conclusions
         env:
           GITHUB_TOKEN: ${{ github.token }}

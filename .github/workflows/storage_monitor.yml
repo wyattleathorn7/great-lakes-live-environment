@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write   # lease-bound deployment-state compaction push only
   actions: write
 
 concurrency:
@@ -38,7 +38,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set +e
-          python scripts/storage_monitor.py \
+          python scripts/storage_monitor.py --evict-caches \
             --summary-out "$GITHUB_STEP_SUMMARY" \
             | tee "$RUNNER_TEMP/storage-report.json"
           code=${PIPESTATUS[0]}
@@ -67,18 +67,45 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          python scripts/zero_history_cleanup.py \
-            --mode sweep \
-            --state "$RUNNER_TEMP/deployment_state.json" \
-            --runs-cache "$RUNNER_TEMP/runs-cache.json" \
-            --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
-            --lease "$RUNNER_TEMP/zero-history.lease" \
-            --max-deletes 500 \
-            --confirm-delete | tee "$RUNNER_TEMP/sweep-report.json" \
-              | tee -a "$GITHUB_STEP_SUMMARY"
-          deleted=$(grep -o '"deleted": [0-9]*' "$RUNNER_TEMP/sweep-report.json" \
-            | head -1 | awk '{print $2}')
-          echo "deleted_count=${deleted:-0}" >> "$GITHUB_OUTPUT"
+          total_deleted=0
+          # Continue safe recovery within this run while full budgets are
+          # being consumed (bounded at 3 passes x 500).
+          for pass in 1 2 3; do
+            python scripts/zero_history_cleanup.py \
+              --mode sweep \
+              --state "$RUNNER_TEMP/deployment_state.json" \
+              --runs-cache "$RUNNER_TEMP/runs-cache.json" \
+              --audit "$RUNNER_TEMP/zero-history-audit.jsonl" \
+              --lease "$RUNNER_TEMP/zero-history.lease" \
+              --max-deletes 500 \
+              --confirm-delete | tee "$RUNNER_TEMP/sweep-report.json" \
+                | tee -a "$GITHUB_STEP_SUMMARY"
+            deleted=$(grep -o '"deleted": [0-9]*' "$RUNNER_TEMP/sweep-report.json" \
+              | head -1 | awk '{print $2}')
+            total_deleted=$((total_deleted + ${deleted:-0}))
+            if [ "${deleted:-0}" -lt 500 ]; then
+              break
+            fi
+          done
+          echo "deleted_count=$total_deleted" >> "$GITHUB_OUTPUT"
+      - name: Compact deployment-state history when eligible
+        id: compact
+        continue-on-error: true
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python scripts/compact_deployment_state.py \
+            --remote "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git" | tee "$RUNNER_TEMP/compact-report.txt" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          if grep -q ': compacted:' "$RUNNER_TEMP/compact-report.txt"; then
+            echo "compacted=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "compacted=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Re-measure after protective cleanup
         id: remeasure
         continue-on-error: true
@@ -87,17 +114,60 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set +e
-          python scripts/storage_monitor.py \
+          python scripts/storage_monitor.py --evict-caches \
             --summary-out "$GITHUB_STEP_SUMMARY"
           code=$?
           set -e
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+      - name: Reduce optional log generation at critical log storage
+        # Automatic prevention that never touches essential weather updates:
+        # disable only the dispatch-only diagnostic workflows, whose logs are
+        # optional. Product publishers are never disabled by this workflow.
+        # (The dominant run volume is the external cron-job.org dispatch to
+        # both refs; consolidating it to pages-recovery only is an operator
+        # action outside this repository, surfaced in the step summary.)
+        if: ${{ steps.measure.outcome == 'failure' || steps.measure.outputs.exit_code == '1' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          report = json.load(open(os.environ["RUNNER_TEMP"] + "/storage-report.json"))
+          level = report.get("layers", {}).get("workflow-logs", "ok")
+          est = report.get("metrics", {}).get("estimated_90d_log_bytes")
+          detail = ("estimated retained 90-day log bytes: "
+                    f"{est} (estimate from sampled log sizes; population measured)"
+                    if est is not None else
+                    "log byte estimate unavailable; population proxy used")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as fh:
+              fh.write(f"\nWorkflow-log layer: **{level}** ({detail}). "
+                       "Essential product workflows are never disabled. "
+                       "Optional diagnostic workflows are disabled only at "
+                       "critical; consolidating the external cron dispatch to "
+                       "pages-recovery only would halve product run volume.\n")
+          if level != "critical":
+              raise SystemExit(0)
+          token = os.environ["GITHUB_TOKEN"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          for path in ("shadow_payload_audit.yml", "leaf_hls_check.yml"):
+              req = urllib.request.Request(
+                  f"https://api.github.com/repos/{repo}/actions/workflows/{path}/disable",
+                  method="PUT",
+                  headers={"Authorization": f"Bearer {token}",
+                           "Accept": "application/vnd.github+json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      print(f"disabled {path}: HTTP {resp.status}")
+              except Exception as exc:  # noqa: BLE001 - best-effort prevention
+                  print(f"disable {path} skipped: {exc}")
+          PY
       - name: Report draining progress
-        if: ${{ steps.remeasure.outputs.exit_code == '1' && steps.sweep.outputs.deleted_count != '0' && steps.sweep.outputs.deleted_count != '' }}
+        if: ${{ steps.remeasure.outputs.exit_code == '1' && (steps.sweep.outputs.deleted_count != '0' && steps.sweep.outputs.deleted_count != '' || steps.compact.outputs.compacted == 'true') }}
         run: |
           echo "::warning::Storage still critical but protective cleanup deleted ${{ steps.sweep.outputs.deleted_count }} obsolete artifacts; backlog is draining under verified-replacement rules. Live snapshots preserved."
       - name: Fail safely if cleanup cannot proceed
-        if: ${{ steps.measure.outputs.exit_code != '0' && (steps.remeasure.outputs.exit_code == '2' || (steps.remeasure.outputs.exit_code == '1' && (steps.sweep.outputs.deleted_count == '0' || steps.sweep.outputs.deleted_count == ''))) }}
+        if: ${{ steps.measure.outputs.exit_code != '0' && (steps.remeasure.outputs.exit_code == '2' || (steps.remeasure.outputs.exit_code == '1' && (steps.sweep.outputs.deleted_count == '0' || steps.sweep.outputs.deleted_count == '') && steps.compact.outputs.compacted != 'true')) }}
         run: |
           echo "::error::Storage remains critical (or measurement failed) and protective cleanup made no progress; manual intervention required. Live snapshots were preserved."
           exit 1
