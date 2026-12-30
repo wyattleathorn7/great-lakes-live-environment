@@ -169,13 +169,12 @@ def resolve_current(site_root, base_url=None):
 
 
 def _content_generation_id(gen_dir):
-    """Deterministic content id over a generation's PNG payload.
+    """Combined layout content id (sorted relative PNG path).
 
     Hash order is sorted relative path, independent of filesystem
-    enumeration order. Both the combined builder and the legacy builder
-    produce ids with this order (the live legacy generation's stored id
-    matches it), so one rule serves both layouts and no alternate id is
-    accepted. Any changed, added or swapped PNG changes the digest.
+    enumeration order. The combined builder hashes ``tiles/`` in this
+    order, so any changed, added or swapped PNG changes the digest.
+    Legacy layouts use ``_legacy_content_generation_id`` instead.
     """
     gen_dir = Path(gen_dir)
     rels = []
@@ -189,6 +188,36 @@ def _content_generation_id(gen_dir):
     for rel in sorted(rels):
         digest.update(rel.encode())
         digest.update((gen_dir / rel).read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def _legacy_content_generation_id(gen_dir):
+    """Legacy layout content id in the legacy builder's real hash order.
+
+    The legacy builder created its staging subdirectories in the order
+    ``streamlet_raster``, ``field_layer_div4``, ``children`` and hashed
+    PNGs while walking that tree with ``os.walk``. ``os.walk`` visits
+    directories in creation order, so the legacy digest hashes
+    ``streamlet_raster`` files sorted by name first, then
+    ``field_layer_div4`` files sorted by name. Reading those two
+    directories directly reproduces that order without depending on the
+    current filesystem enumeration order. Only legacy layouts use this
+    rule; combined layouts use ``_content_generation_id``.
+    """
+    gen_dir = Path(gen_dir)
+    digest = hashlib.sha256()
+    for sub in LEGACY_PNG_SUBDIRS:
+        folder = gen_dir / sub
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        paths = sorted(
+            (p for p in folder.iterdir()
+             if p.name.endswith(".png") and p.is_file()
+             and not p.is_symlink()),
+            key=lambda p: p.name)
+        for path in paths:
+            digest.update(path.relative_to(gen_dir).as_posix().encode())
+            digest.update(path.read_bytes())
     return digest.hexdigest()[:16]
 
 
@@ -279,7 +308,10 @@ def _check_files(site_root, ctx, failures):
                 else LEGACY_PNG_SUBDIRS)
     if any((gen_dir / sub).is_dir()
            and not (gen_dir / sub).is_symlink() for sub in png_dirs):
-        content_id = _content_generation_id(gen_dir)
+        if ctx["mode"] == "legacy":
+            content_id = _legacy_content_generation_id(gen_dir)
+        else:
+            content_id = _content_generation_id(gen_dir)
         if content_id != gen:
             failures.append((f"{WIND}/generations/{gen}",
                              "generation id does not match its staged PNG "

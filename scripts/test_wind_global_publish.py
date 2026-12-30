@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -38,6 +39,10 @@ import publish_ledger  # noqa: E402
 
 OWNER = "owner"
 REPONAME = "repo"
+
+LIVE_LEGACY_GEN = "ada9425307dd54a0"
+LIVE_LEGACY_PNGS = (REPO / "scripts" / "fixtures"
+                    / "live_wind_legacy_ada9425307dd54a0_pngs.tar.gz")
 
 BASIN_VERSION = "na-wind-20261230-1701-x"
 LEGACY_WIND_KML = f"""<?xml version="1.0" encoding="utf-8"?>
@@ -798,8 +803,14 @@ def _legacy_children_kml(band, base, gen):
             f"<Folder>{''.join(ovs)}</Folder></Document></kml>\n")
 
 
-def _make_legacy_wind_global(site, meta_template):
-    """Replace wind_global with the pre-cutover legacy layout."""
+def _make_legacy_wind_global(site, meta_template, png_source=None):
+    """Replace wind_global with the pre-cutover legacy layout.
+
+    The generation id uses the legacy builder's real hash order:
+    streamlet_raster sorted, then field_layer_div4 sorted. With
+    ``png_source`` the PNGs are copied from it instead of being rendered
+    as transparent placeholders (used for the real live snapshot).
+    """
     import hashlib
     wg = site / "wind_global"
     current = (wg / "current.png").read_bytes()
@@ -808,20 +819,27 @@ def _make_legacy_wind_global(site, meta_template):
     staging = wg / ".legacy-staging"
     for sub in ("streamlet_raster", "field_layer_div4", "children"):
         (staging / sub).mkdir(parents=True)
-    for band in range(46):
-        y0 = round(band * 2048 / 46)
-        y1 = round((band + 1) * 2048 / 46)
-        h = y1 - y0
-        Image.new("RGBA", (4096, h), (0, 0, 0, 0)).save(
-            staging / "field_layer_div4" / f"field_band_{band:02d}.png")
-        for tile in range(4):
-            Image.new("RGBA", (1024, h), (0, 0, 0, 0)).save(
-                staging / "streamlet_raster"
-                / f"band_{band:03d}_t{tile}.png")
+    if png_source is not None:
+        for sub in ("streamlet_raster", "field_layer_div4"):
+            for src in sorted((Path(png_source) / sub).glob("*.png")):
+                shutil.copyfile(src, staging / sub / src.name)
+    else:
+        for band in range(46):
+            y0 = round(band * 2048 / 46)
+            y1 = round((band + 1) * 2048 / 46)
+            h = y1 - y0
+            Image.new("RGBA", (4096, h), (0, 0, 0, 0)).save(
+                staging / "field_layer_div4" / f"field_band_{band:02d}.png")
+            for tile in range(4):
+                Image.new("RGBA", (1024, h), (0, 0, 0, 0)).save(
+                    staging / "streamlet_raster"
+                    / f"band_{band:03d}_t{tile}.png")
     digest = hashlib.sha256()
-    for path in sorted(staging.rglob("*.png")):
-        digest.update(path.relative_to(staging).as_posix().encode())
-        digest.update(path.read_bytes())
+    for sub in ("streamlet_raster", "field_layer_div4"):
+        for path in sorted((staging / sub).glob("*.png"),
+                           key=lambda p: p.name):
+            digest.update(path.relative_to(staging).as_posix().encode())
+            digest.update(path.read_bytes())
     gen = digest.hexdigest()[:16]
     gen_dir = wg / "generations" / gen
     staging.rename(gen_dir)
@@ -1000,7 +1018,6 @@ class LegacyBaselineTests(SiteFixture, unittest.TestCase):
             self.gen_dir / "tiles" / "band_000_t0.png")
         (self.gen_dir / "parent.kml").write_text("<kml/>")
         self.assertFails("unexpected generation resources")
-        self.assertFails("generation id does not match")
 
     def test_legacy_loader_with_partially_replaced_tree_rejected(self):
         # New-layout child KML dropped into the legacy generation.
@@ -1029,10 +1046,13 @@ class LegacyBaselineTests(SiteFixture, unittest.TestCase):
         self.assertIn("parent.kml", joined)
         self.assertIn("tiles/band_000_t0.png", joined)
 
-    def test_legacy_content_id_is_order_independent(self):
+    def test_legacy_content_id_uses_legacy_walk_order(self):
         import unittest.mock as mock
-        self.assertEqual(contract._content_generation_id(self.gen_dir),
-                         self.gen)
+        self.assertEqual(
+            contract._legacy_content_generation_id(self.gen_dir), self.gen)
+        # Combined sorted order must not be accepted for a legacy tree.
+        self.assertNotEqual(
+            contract._content_generation_id(self.gen_dir), self.gen)
         real_walk = os.walk
 
         def reversed_walk(top, *args, **kwargs):
@@ -1040,8 +1060,9 @@ class LegacyBaselineTests(SiteFixture, unittest.TestCase):
                 yield root, list(reversed(dirs)), list(reversed(files))
 
         with mock.patch.object(contract.os, "walk", reversed_walk):
-            self.assertEqual(contract._content_generation_id(self.gen_dir),
-                             self.gen)
+            self.assertEqual(
+                contract._legacy_content_generation_id(self.gen_dir),
+                self.gen)
             self.assertEqual(self.failures(), [])
 
     def test_legacy_fast_lane_verify_step_accepts_legacy_baseline(self):
@@ -1052,6 +1073,56 @@ class LegacyBaselineTests(SiteFixture, unittest.TestCase):
             "Verify staged Pages payload integrity", temp)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("0 failure(s)", result.stdout)
+
+    def test_real_live_generation_ada9425307dd54a0_and_fast_lane_baseline(self):
+        # Rebuild a legacy site from the exact PNG payload of the live
+        # generation that failed after the first merge. Its real builder
+        # order must yield the live id, pass the contract, and pass the
+        # fast-lane staged-payload verify step.
+        with tempfile.TemporaryDirectory() as td:
+            temp = Path(td)
+            pngs = temp / "live-pngs"
+            pngs.mkdir()
+            with tarfile.open(LIVE_LEGACY_PNGS) as archive:
+                for member in archive.getmembers():
+                    name = Path(member.name)
+                    if (name.is_absolute() or ".." in name.parts
+                            or member.issym() or member.islnk()
+                            or member.isdev()):
+                        self.fail(f"unsafe live fixture member: {member.name}")
+                archive.extractall(pngs, filter="data")
+            self.assertEqual(
+                len(list((pngs / "streamlet_raster").glob("*.png"))), 184)
+            self.assertEqual(
+                len(list((pngs / "field_layer_div4").glob("*.png"))), 46)
+            site = temp / "site"
+            shutil.copytree(self.template, site)
+            live = (site / "kml" / "live"
+                    / "North_America_Live_Wind.kml")
+            live.write_text(LEGACY_WIND_KML)
+            gen = _make_legacy_wind_global(
+                site, self.meta, png_source=pngs)
+            self.assertEqual(gen, LIVE_LEGACY_GEN)
+            status = integ.integrate(str(site), BASE)
+            self.assertIn("integrated", status, status)
+            gen_dir = (site / "wind_global" / "generations"
+                       / LIVE_LEGACY_GEN)
+            self.assertEqual(
+                contract._legacy_content_generation_id(gen_dir),
+                LIVE_LEGACY_GEN)
+            # The old sorted-only rule would reject this exact live tree.
+            self.assertNotEqual(
+                contract._content_generation_id(gen_dir), LIVE_LEGACY_GEN)
+            self.assertEqual(contract.check_wind_global(site, BASE), [])
+            self.assertEqual(
+                verify_site_integrity.check_site(site, BASE, temp), [])
+            shutil.copytree(site, temp / "pages-payload")
+            result = _run_workflow_step(
+                "update_fast_live.yml",
+                "Verify staged Pages payload integrity", temp)
+            self.assertEqual(result.returncode, 0,
+                             result.stdout + result.stderr)
+            self.assertIn("0 failure(s)", result.stdout)
 
 
 if __name__ == "__main__":
