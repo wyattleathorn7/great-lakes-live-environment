@@ -48,6 +48,10 @@ class BuildTests(unittest.TestCase):
             loader = open(os.path.join(site, "wind_global", "loader.kml")).read()
             self.assertIn(f"/wind_global/generations/{gen_id}/parent_lod46_1024_field.kml", loader)
             self.assertNotIn("data:", loader)
+            self.assertEqual(meta["counts"], counts)
+            # Repo gradient-title contract: no worldwide wording in titles.
+            self.assertNotIn("Global", meta["title"])
+            self.assertNotIn("North America", meta["title"])
             # Idempotent content id for identical winds.
             gen2, _, _ = gw.build(field, token, when, site, BASE)
             self.assertEqual(gen2, gen_id)
