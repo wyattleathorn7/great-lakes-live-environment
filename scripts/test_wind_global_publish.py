@@ -11,11 +11,11 @@ external/data URIs and incomplete staged payloads. Also proves Basin files
 are byte-identical after validation and pruning, and that every publishing
 workflow gates deployment on the integrity step.
 """
-import io
 import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,6 +33,11 @@ import integrate_global_wind_kml as integ  # noqa: E402
 import verify_site_integrity  # noqa: E402
 import wind_global_contract as contract  # noqa: E402
 import publish_payload  # noqa: E402
+import deployment_state  # noqa: E402
+import publish_ledger  # noqa: E402
+
+OWNER = "owner"
+REPONAME = "repo"
 
 BASIN_VERSION = "na-wind-20261230-1701-x"
 LEGACY_WIND_KML = f"""<?xml version="1.0" encoding="utf-8"?>
@@ -59,7 +64,7 @@ LEGACY_WIND_KML = f"""<?xml version="1.0" encoding="utf-8"?>
 """
 
 
-class WindPublishFixture(unittest.TestCase):
+class SiteFixture:
     @classmethod
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
@@ -117,6 +122,8 @@ class WindPublishFixture(unittest.TestCase):
         self.assertIn(needle, joined, joined)
         return failures
 
+
+class WindPublishFixture(SiteFixture, unittest.TestCase):
     # ----------------------------------------------------------- valid tree
     def test_valid_site_passes_contract_and_site_integrity(self):
         self.assertEqual(self.failures(), [])
@@ -357,6 +364,199 @@ class WindPublishFixture(unittest.TestCase):
         self.tile().write_bytes(b"\x89PNG\r\n\x1a\nbroken")
         self.assertEqual(contract.main(["--site", str(self.site),
                                         "--base-url", BASE]), 1)
+
+
+def workflow_step_run(workflow_name, step_name):
+    """Extract the literal run: script of a named workflow step."""
+    text = (REPO / ".github" / "workflows" / workflow_name).read_text()
+    lines = text.splitlines()
+    marker = f"      - name: {step_name}"
+    if marker not in lines:
+        raise AssertionError(
+            f"step {step_name!r} not found in {workflow_name}")
+    body = []
+    for line in lines[lines.index(marker) + 1:]:
+        if line.startswith("      - ") or line.startswith("      #"):
+            break
+        body.append(line)
+    script = None
+    index = 0
+    while index < len(body):
+        stripped = body[index].strip()
+        if stripped == "run: |":
+            block = []
+            index += 1
+            while index < len(body):
+                line = body[index]
+                if line.strip() and not line.startswith("          "):
+                    break
+                block.append(line[10:] if line.strip() else "")
+                index += 1
+            script = "\n".join(block)
+            break
+        if stripped.startswith("run: "):
+            script = stripped[len("run: "):]
+            break
+        index += 1
+    if not script:
+        raise AssertionError(
+            f"no run script in step {step_name!r} of {workflow_name}")
+    return script
+
+
+def render_workflow_script(script, runner_temp):
+    return (script.replace("${{ runner.temp }}", str(runner_temp))
+            .replace("${{ github.repository_owner }}", OWNER)
+            .replace("${{ github.event.repository.name }}", REPONAME))
+
+
+class DeploymentProtocolTests(SiteFixture, unittest.TestCase):
+    """Run the real workflow run: steps and the deployment-state protocol."""
+
+    def run_step(self, workflow, step, runner_temp=None, cwd=REPO,
+                 extra_env=None):
+        temp = Path(self._case.name)
+        bindir = temp / "bin"
+        bindir.mkdir(exist_ok=True)
+        link = bindir / "python"
+        if not link.exists():
+            link.symlink_to(Path(sys.executable))
+        env = dict(os.environ)
+        env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+        env["RUNNER_TEMP"] = str(runner_temp or temp)
+        env.update(extra_env or {})
+        script = render_workflow_script(
+            workflow_step_run(workflow, step), runner_temp or temp)
+        return subprocess.run(
+            ["bash", "-c", script], cwd=str(cwd), env=env,
+            capture_output=True, text=True)
+
+    def stage_fast_payload(self, temp):
+        return self.run_step(
+            "update_fast_live.yml", "Stage immutable deployment payload",
+            runner_temp=temp,
+            extra_env={"STAGE_DIR": str(temp / "pages-payload"),
+                       "SITE": str(self.site)})
+
+    def verify_fast_payload(self, temp):
+        return self.run_step(
+            "update_fast_live.yml",
+            "Verify staged Pages payload integrity", runner_temp=temp)
+
+    def test_fast_lane_stage_and_verify_steps_gate_staged_payload(self):
+        temp = Path(self._case.name)
+        result = self.stage_fast_payload(temp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(
+            (temp / "pages-payload" / "wind_global" / "loader.kml").is_file())
+        result = self.verify_fast_payload(temp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 failure(s)", result.stdout)
+        # Invalid wind_global in the candidate: stage succeeds, the staged
+        # payload verify step exits non-zero so later steps are skipped.
+        self.tile().write_bytes(b"\x89PNG\r\n\x1a\nbroken")
+        result = self.stage_fast_payload(temp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        result = self.verify_fast_payload(temp)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("wind_global", result.stdout)
+
+    def test_main_publish_prune_step_runs_and_fails_closed(self):
+        work = Path(self._case.name) / "work"
+        work.mkdir()
+        (work / "scripts").symlink_to(REPO / "scripts")
+        shutil.copytree(self.site, work / "site")
+        stale = (work / "site" / "wind_global" / "generations"
+                 / ("c" * 16))
+        stale.mkdir()
+        (stale / "old.bin").write_bytes(b"old")
+        step = "Prune stale Global Wind generations and validate contract"
+        result = self.run_step("update_environment.yml", step, cwd=work)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(stale.exists())
+        self.assertIn("wind_global contract: OK", result.stdout)
+        tile = (work / "site" / "wind_global" / "generations" / self.gen
+                / "tiles" / "band_000_t0.png")
+        tile.write_bytes(b"\x89PNG\r\n\x1a\nbroken")
+        result = self.run_step("update_environment.yml", step, cwd=work)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("wind_global contract: FAILED", result.stdout)
+
+    def test_recovery_artifact_verify_step_requires_valid_wind_global(self):
+        temp = Path(self._case.name)
+        shutil.copytree(self.site, temp / "payload")
+        result = self.run_step(
+            "deploy_artifact_only.yml",
+            "Verify staged payload site integrity", runner_temp=temp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        shutil.rmtree(temp / "payload")
+        shutil.copytree(self.site, temp / "payload")
+        (temp / "payload" / "wind_global" / "generations" / self.gen
+         / "tiles" / "band_000_t0.png").write_bytes(b"\x89PNG\r\n\x1a\nbroken")
+        result = self.run_step(
+            "deploy_artifact_only.yml",
+            "Verify staged payload site integrity", runner_temp=temp)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("wind_global", result.stdout)
+
+    def test_failed_wind_validation_preserves_previous_live_deployment(self):
+        temp = Path(self._case.name)
+        live = temp / "live"
+        shutil.copytree(self.template, live)
+        live_manifest, live_sha = deployment_state.payload_manifest(live)
+        # Previous successful deployment (run 1) recorded in the state file.
+        state = deployment_state.empty_state()
+        state = deployment_state.begin(
+            state, publish_ledger.capture(live), run_id="1", commit="c0",
+            job="fast_publish", payload=live_manifest, payload_sha=live_sha)
+        state = deployment_state.finish(
+            state, status="success", run_id="1",
+            page_url="https://owner.github.io/repo/")
+        state_path = temp / "deployment_state.json"
+        state_path.write_text(json.dumps(state, indent=2, sort_keys=True))
+        state_before = state_path.read_bytes()
+        live_before = {p.relative_to(live).as_posix(): p.read_bytes()
+                       for p in live.rglob("*") if p.is_file()}
+
+        # Run 2 candidate with a corrupt Global Wind tile.
+        self.tile().write_bytes(b"\x89PNG\r\n\x1a\nbroken")
+        self.assertEqual(self.stage_fast_payload(temp).returncode, 0)
+        bad_sha = deployment_state.payload_manifest(
+            temp / "pages-payload")[1]
+        self.assertNotEqual(bad_sha, live_sha)
+        result = self.verify_fast_payload(temp)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("wind_global", result.stdout)
+        # The failed step skips every later step: no deployment intent is
+        # recorded, deployment state is byte-identical, and the previous live
+        # payload is still intact and still passes site integrity.
+        self.assertEqual(state_path.read_bytes(), state_before)
+        loaded = deployment_state.load(state_path)
+        self.assertIsNone(loaded.get("pending"))
+        self.assertEqual(loaded["deployed"], state["deployed"])
+        self.assertEqual(loaded["revision"], state["revision"])
+        self.assertEqual(
+            {p.relative_to(live).as_posix(): p.read_bytes()
+             for p in live.rglob("*") if p.is_file()},
+            live_before)
+        self.assertEqual(
+            verify_site_integrity.check_site(live, BASE, temp), [])
+
+        # A valid candidate passes the same verify step and can record intent.
+        shutil.copyfile(
+            self.template / "wind_global" / "generations" / self.gen
+            / "tiles" / self.tile().name, self.tile())
+        self.assertEqual(self.stage_fast_payload(temp).returncode, 0)
+        result = self.verify_fast_payload(temp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        good_manifest, good_sha = deployment_state.payload_manifest(
+            temp / "pages-payload")
+        next_state = deployment_state.begin(
+            state, publish_ledger.capture(temp / "pages-payload"),
+            run_id="2", commit="c1", job="fast_publish",
+            payload=good_manifest, payload_sha=good_sha)
+        self.assertEqual(next_state["pending"]["run_id"], "2")
+        self.assertEqual(next_state["pending"]["manifest_sha256"], good_sha)
 
 
 class PublishWorkflowGateTests(unittest.TestCase):
