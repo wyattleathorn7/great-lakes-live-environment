@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Global Wind builder + LIVE WIND integrator tests (offline, synthetic)."""
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -83,6 +84,14 @@ class IntegratorTests(unittest.TestCase):
             self.assertEqual(text.count("<GroundOverlay>"), 1)
             self.assertEqual(text.count("<visibility>1</visibility>"), 1)
             self.assertEqual(text.count("<visibility>0</visibility>"), 1)
+            # Basin is the default-on coverage; Global defaults hidden.
+            link_block = re.search(
+                r"<NetworkLink><name>Global Coverage</name>.*?</NetworkLink>",
+                text, re.S).group(0)
+            self.assertIn("<visibility>0</visibility>", link_block)
+            basin_block = re.search(
+                r"<GroundOverlay>.*?</GroundOverlay>", text, re.S).group(0)
+            self.assertIn("<visibility>1</visibility>", basin_block)
             again = integ.integrate(os.path.join(td, "site"), BASE)
             self.assertIn("already integrated", again)
             self.assertEqual(open(live).read(), text)
