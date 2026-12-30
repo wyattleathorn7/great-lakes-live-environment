@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import hashlib
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -47,6 +48,61 @@ def fetch_one(base_url: str, rel: str, out: Path,
     return rel, 0, f"FAIL: {last}"
 
 
+def _http_text(url: str, attempts: int = 3, timeout: int = 60):
+    """Fetch decoded text; None on 404, raise after retries otherwise."""
+    last = ""
+    for _ in range(attempts):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            last = f"HTTP {exc.code}"
+        except (urllib.error.URLError, TimeoutError) as exc:
+            last = f"{type(exc).__name__}: {exc}"
+    raise RuntimeError(f"fetch failed for {url}: {last}")
+
+
+def wind_global_rels(base_url: str, fetch_text) -> list[str]:
+    """Site-relative wind_global paths referenced by the live loader.
+
+    The Global Wind generation lives only in artifact-deployed site
+    content (never in the git checkout), so the tracked-path baseline
+    cannot enumerate it. Crawl loader -> parent -> children/field KMLs
+    and collect every referenced wind_global path. Returns [] when no
+    loader is deployed yet. ``fetch_text(url)`` returns text or None
+    on 404.
+    """
+    base = base_url.rstrip("/")
+    loader_url = base + "/wind_global/loader.kml"
+    loader = fetch_text(loader_url)
+    if not loader:
+        return []
+    rels = {"wind_global/loader.kml", "wind_global/metadata.json",
+            "wind_global/current.png"}
+    seen: set[str] = set()
+    queue = [loader_url]
+    while queue:
+        url = queue.pop()
+        if url in seen:
+            continue
+        seen.add(url)
+        text = loader if url == loader_url else fetch_text(url)
+        if not text:
+            raise RuntimeError(f"wind_global KML missing on live site: {url}")
+        for href in re.findall(r"<href>([^<]*)</href>", text):
+            prefix = base + "/wind_global/"
+            if not href.startswith(prefix):
+                continue
+            rel = href[len(base) + 1:]
+            rels.add(rel)
+            if rel.endswith(".kml"):
+                queue.append(href)
+    return sorted(rels)
+
+
 def materialize(site: Path, out: Path, base_url: str, workers: int = 8,
                 attempts: int = 3) -> dict:
     paths = live_paths(site)
@@ -64,6 +120,23 @@ def materialize(site: Path, out: Path, base_url: str, workers: int = 8,
     if failed:
         raise RuntimeError(f"live baseline fetch failed for {len(failed)} path(s): "
                            f"{failed[:5]}")
+    # Global Wind is artifact-deployed only (never in the git checkout),
+    # so crawl its live hierarchy explicitly — every lane's baseline
+    # must carry wind_global/loader.kml and its generation, or the
+    # LIVE WIND KML's Global Coverage NetworkLink cannot resolve.
+    wg_rels = [r for r in wind_global_rels(
+        base_url, lambda u: _http_text(u, attempts)) if r not in set(paths)]
+    if wg_rels:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            wg_results = list(pool.map(
+                lambda rel: fetch_one(base_url, rel, out, attempts), wg_rels))
+        wg_failed = [(rel, d) for rel, _, d in wg_results if d.startswith("FAIL")]
+        if wg_failed:
+            raise RuntimeError(
+                f"wind_global baseline fetch failed for {len(wg_failed)} "
+                f"path(s): {wg_failed[:5]}")
+        results += wg_results
+        print(f"live baseline: +{len(wg_results)} wind_global files")
     total = sum(size for _, size, _ in results)
     print(f"live baseline: {len(results)} files, {total} bytes from {base_url}")
     return {"files": len(results), "bytes": total,
