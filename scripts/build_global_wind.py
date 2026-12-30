@@ -168,6 +168,97 @@ def render_field_canvas(field):
     return Image.fromarray(rgba, "RGBA")
 
 
+def _stream_px(lon):
+    """Canvas x for a streamline longitude, snapped to the outer edges.
+
+    Trails live in [-180, 180). The explicit seam endpoints produced by an
+    antimeridian crossing map to the continuous canvas edges (0 and
+    GLOBAL_W); Pillow clips GLOBAL_W to the last pixel column. Both sides
+    of the wrapped canvas therefore receive the crossing at the same
+    latitude.
+    """
+    lon = float(lon)
+    if lon <= -180.0:
+        return 0.0
+    if lon >= 180.0:
+        return float(GLOBAL_W)
+    return (lon + 180.0) / 360.0 * GLOBAL_W
+
+
+def _stream_py(lat):
+    """Canvas y for a streamline latitude, clamped to the canvas extent."""
+    y = (90.0 - float(lat)) / 180.0 * GLOBAL_H
+    return min(max(y, 0.0), float(GLOBAL_H - 1))
+
+
+def _antimeridian_crossing(lon0, lat0, lon1, lat1):
+    """Return seam data when one trail segment crosses the antimeridian.
+
+    Returns ``(departing_lon, arriving_lon, crossing_lat)``. An eastward
+    wrap (+180 to -180) departs at +180 and arrives at -180; a westward
+    wrap does the reverse. ``None`` means the segment does not cross.
+    """
+    lon0, lat0 = float(lon0), float(lat0)
+    lon1, lat1 = float(lon1), float(lat1)
+    dlon = lon1 - lon0
+    if dlon < -180.0:
+        # Eastward: +179 -> -179 crosses +180. Unwrap the next point.
+        span = (lon1 + 360.0) - lon0
+        frac = (180.0 - lon0) / span if span > 0.0 else 0.5
+        frac = min(max(frac, 0.0), 1.0)
+        return 180.0, -180.0, lat0 + frac * (lat1 - lat0)
+    if dlon > 180.0:
+        # Westward: -179 -> +179 crosses -180. Unwrap the next point.
+        span = lon0 - (lon1 - 360.0)
+        frac = (lon0 + 180.0) / span if span > 0.0 else 0.5
+        frac = min(max(frac, 0.0), 1.0)
+        return -180.0, 180.0, lat0 + frac * (lat1 - lat0)
+    return None
+
+
+def _split_stream_trail(lons, lats):
+    """Split a trail at the antimeridian and add exact seam endpoints.
+
+    Each returned piece stays on one side of the canvas. A crossing piece
+    ends at the departing edge and the next piece starts at the opposite
+    edge with the same interpolated latitude. Pieces are never joined
+    across the map interior.
+    """
+    lons = [float(v) for v in lons]
+    lats = [float(v) for v in lats]
+    if len(lons) < 2:
+        return [(lons, lats)] if lons else []
+    pieces = []
+    cur_lon = [lons[0]]
+    cur_lat = [lats[0]]
+    for i in range(len(lons) - 1):
+        cross = _antimeridian_crossing(
+            lons[i], lats[i], lons[i + 1], lats[i + 1])
+        if cross is None:
+            cur_lon.append(lons[i + 1])
+            cur_lat.append(lats[i + 1])
+            continue
+        depart, arrive, cross_lat = cross
+        cur_lon.append(depart)
+        cur_lat.append(cross_lat)
+        pieces.append((cur_lon, cur_lat))
+        cur_lon = [arrive, lons[i + 1]]
+        cur_lat = [cross_lat, lats[i + 1]]
+    if len(cur_lon) >= 2:
+        pieces.append((cur_lon, cur_lat))
+    return pieces
+
+
+def _draw_stream_trail(draw, lons, lats, fill, line_w):
+    """Draw one streamline trail as seam-clipped raster polylines."""
+    for piece_lon, piece_lat in _split_stream_trail(lons, lats):
+        if len(piece_lon) < 2:
+            continue
+        pts = [(_stream_px(lon), _stream_py(lat))
+               for lon, lat in zip(piece_lon, piece_lat)]
+        draw.line(pts, fill=fill, width=line_w)
+
+
 def render_stream_canvas(field):
     """Pure-white streamlines on a transparent full-globe canvas.
 
@@ -267,14 +358,10 @@ def render_stream_canvas(field):
         if covered[int(min(max(py[0], 0), GLOBAL_H - 1)),
                    int(min(max(px[0], 0), GLOBAL_W - 1))]:
             continue
-        # Split at antimeridian jumps so no line streaks across the map.
+        # Split at antimeridian jumps, clip each side to its exact canvas
+        # edge, and never draw a line across the map interior.
         breaks = np.nonzero(np.abs(np.diff(lons)) > 180.0)[0]
-        starts = [0] + [int(b) + 1 for b in breaks]
-        ends = [int(b) + 1 for b in breaks] + [L]
-        for s, e in zip(starts, ends):
-            if e - s >= 2:
-                draw.line(list(zip(px[s:e].tolist(), py[s:e].tolist())),
-                          fill=fill, width=line_w)
+        _draw_stream_trail(draw, lons, lats, fill, line_w)
         for j in range(0, L, 3):
             cx, cy = int(px[j]), int(py[j])
             covered[max(0, cy - sep):cy + sep + 1,
