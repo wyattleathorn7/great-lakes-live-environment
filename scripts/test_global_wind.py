@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Global Wind builder + LIVE WIND integrator tests (offline, synthetic)."""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import build_global_wind as gw
+import integrate_global_wind_kml as integ
+
+BASE = "https://owner.github.io/repo"
+
+LEGACY_KML = """<?xml version="1.0" encoding="utf-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>LIVE WIND</name>
+    <Folder>
+      <name>LIVE WIND</name>
+      <GroundOverlay>
+        <name>Global Coverage</name>
+        <visibility>1</visibility>
+        <Icon><href>https://owner.github.io/repo/wind_na/current.png?v=tok1</href></Icon>
+        <LatLonBox><north>90.0</north><south>-90.0</south><east>180.0</east><west>-180.0</west></LatLonBox>
+      </GroundOverlay>
+      <GroundOverlay>
+        <name>Great Lakes Basin Coverage</name>
+        <visibility>0</visibility>
+        <Icon><href>https://owner.github.io/repo/wind_na_basin/current.png?v=tok1</href></Icon>
+        <LatLonBox><north>49.5</north><south>40.5</south><east>-73.5</east><west>-93.0</west></LatLonBox>
+      </GroundOverlay>
+    </Folder>
+  </Document>
+</kml>
+"""
+
+
+class BuildTests(unittest.TestCase):
+    def test_synthetic_generation_validates(self):
+        with tempfile.TemporaryDirectory() as td:
+            site = os.path.join(td, "site")
+            field, token, when = gw.synthetic_field()
+            gen_id, counts, meta = gw.build(field, token, when, site, BASE)
+            self.assertEqual(counts, {"streamlets": 184, "field": 46, "children": 46})
+            gen_dir = os.path.join(site, "wind_global", "generations", gen_id)
+            self.assertEqual(gw.validate_generation(gen_dir, BASE, gen_id), counts)
+            loader = open(os.path.join(site, "wind_global", "loader.kml")).read()
+            self.assertIn(f"/wind_global/generations/{gen_id}/parent_lod46_1024_field.kml", loader)
+            self.assertNotIn("data:", loader)
+            # Idempotent content id for identical winds.
+            gen2, _, _ = gw.build(field, token, when, site, BASE)
+            self.assertEqual(gen2, gen_id)
+
+
+class IntegratorTests(unittest.TestCase):
+    def _site(self, td, with_loader=True, kml=LEGACY_KML):
+        live = os.path.join(td, "site", "kml", "live")
+        os.makedirs(live)
+        with open(os.path.join(live, "North_America_Live_Wind.kml"), "w") as f:
+            f.write(kml)
+        if with_loader:
+            wg = os.path.join(td, "site", "wind_global")
+            os.makedirs(wg)
+            open(os.path.join(wg, "loader.kml"), "w").write("<kml/>")
+        return os.path.join(live, "North_America_Live_Wind.kml")
+
+    def test_patches_global_only_and_idempotent(self):
+        with tempfile.TemporaryDirectory() as td:
+            live = self._site(td)
+            status = integ.integrate(os.path.join(td, "site"), BASE)
+            self.assertIn("integrated", status)
+            text = open(live).read()
+            self.assertIn("<NetworkLink><name>Global Coverage</name>", text)
+            self.assertIn(f"{BASE}/wind_global/loader.kml", text)
+            self.assertIn("Great Lakes Basin Coverage", text)
+            self.assertIn("wind_na_basin/current.png?v=tok1", text)
+            self.assertNotIn("wind_na/current.png", text)
+            self.assertEqual(text.count("<GroundOverlay>"), 1)
+            self.assertEqual(text.count("<visibility>1</visibility>"), 1)
+            self.assertEqual(text.count("<visibility>0</visibility>"), 1)
+            again = integ.integrate(os.path.join(td, "site"), BASE)
+            self.assertIn("already integrated", again)
+            self.assertEqual(open(live).read(), text)
+
+    def test_no_loader_leaves_legacy_untouched(self):
+        with tempfile.TemporaryDirectory() as td:
+            live = self._site(td, with_loader=False)
+            status = integ.integrate(os.path.join(td, "site"), BASE)
+            self.assertIn("skipped", status)
+            self.assertEqual(open(live).read(), LEGACY_KML)
+
+    def test_missing_global_overlay_fails_closed(self):
+        with tempfile.TemporaryDirectory() as td:
+            broken = LEGACY_KML.replace("<name>Global Coverage</name>",
+                                        "<name>Renamed</name>")
+            self._site(td, kml=broken)
+            with self.assertRaises(ValueError):
+                integ.integrate(os.path.join(td, "site"), BASE)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
