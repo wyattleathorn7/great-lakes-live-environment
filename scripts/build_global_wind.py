@@ -531,20 +531,75 @@ def _kml_payloads(root):
     paths = [os.path.join(root, "parent.kml")]
     paths += [os.path.join(root, "children", f"child_{band:03d}.kml")
               for band in range(BANDS)]
-    return {os.path.relpath(p, root): open(p, "rb").read()
-            for p in paths}
+    payloads = {}
+    for path in paths:
+        with open(path, "rb") as handle:
+            payloads[os.path.relpath(path, root)] = handle.read()
+    return payloads
+
+
+def _remove_path(path):
+    import shutil
+    if not os.path.lexists(path):
+        return
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)
+
+
+def _recover_retired(wind_dir, gens_dir):
+    """Undo an interrupted generation swap before starting new work.
+
+    A swap renames the old generation to ``.retired-<id>`` and then moves
+    staging into place. If the process dies between those two renames, the
+    next build restores the retired directory under its own generation id
+    instead of leaving the active generation missing.
+    """
+    if not os.path.isdir(wind_dir):
+        return
+    for name in sorted(os.listdir(wind_dir)):
+        if not name.startswith(".retired-"):
+            continue
+        path = os.path.join(wind_dir, name)
+        gen_id = name[len(".retired-"):]
+        if re.fullmatch(r"[0-9a-f]{16}", gen_id):
+            target = os.path.join(gens_dir, gen_id)
+            if not os.path.lexists(target):
+                os.makedirs(gens_dir, exist_ok=True)
+                os.rename(path, target)
+                continue
+        _remove_path(path)
+
+
+def _write_atomic(path, data):
+    """Write bytes via a temp file in the same directory, then rename."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def build(field, token, when, out_root, base):
     """Render + write one generation under out_root; returns (gen_id, counts)."""
     import shutil
     wind_dir = os.path.join(out_root, "wind_global")
+    gens_dir = os.path.join(wind_dir, "generations")
     staging = os.path.join(wind_dir, ".staging-generation")
-    if os.path.lexists(staging):
-        if os.path.isdir(staging) and not os.path.islink(staging):
-            shutil.rmtree(staging)
-        else:
-            os.unlink(staging)
+    _remove_path(staging)
+    _recover_retired(wind_dir, gens_dir)
+    for leftover in ("loader.kml.tmp", "metadata.json.tmp",
+                     "current.png.tmp"):
+        _remove_path(os.path.join(wind_dir, leftover))
     for sub in ("tiles", "children"):
         os.makedirs(os.path.join(staging, sub), exist_ok=True)
     # Render seamless full-globe canvases, composite the white streamlines
@@ -585,7 +640,6 @@ def build(field, token, when, out_root, base):
               "w", encoding="utf-8") as f:
         f.write(parent_kml(base, gen_id))
     validate_generation(staging, base, gen_id)
-    gens_dir = os.path.join(wind_dir, "generations")
     os.makedirs(gens_dir, exist_ok=True)
     gen_dir = os.path.join(gens_dir, gen_id)
     if os.path.isdir(gen_dir) and not os.path.islink(gen_dir):
@@ -597,16 +651,17 @@ def build(field, token, when, out_root, base):
         if existing_ok:
             shutil.rmtree(staging)  # identical generation already published
         else:
-            # Repair a damaged copy by an atomic swap; the previous
-            # directory is removed only after the replacement is in place.
-            retired = os.path.join(wind_dir, ".retired-generation")
-            if os.path.lexists(retired):
-                if os.path.isdir(retired) and not os.path.islink(retired):
-                    shutil.rmtree(retired)
-                else:
-                    os.unlink(retired)
+            # Repair a damaged copy by an atomic swap. If the second rename
+            # fails, put the previous directory back; never leave the active
+            # generation missing.
+            retired = os.path.join(wind_dir, f".retired-{gen_id}")
+            _remove_path(retired)
             os.rename(gen_dir, retired)
-            os.rename(staging, gen_dir)
+            try:
+                os.rename(staging, gen_dir)
+            except Exception:
+                os.rename(retired, gen_dir)
+                raise
             shutil.rmtree(retired)
     else:
         if os.path.lexists(gen_dir):
@@ -623,12 +678,24 @@ def build(field, token, when, out_root, base):
             f"preview raster {preview_w}x{preview_h} below site contract "
             "minimum 1800x1175")
     preview = canvas.resize((preview_w, preview_h), Image.LANCZOS)
-    preview.quantize(colors=256, method=Image.FASTOCTREE).save(
-        os.path.join(wind_dir, "current.png"), optimize=True)
+    preview_path = os.path.join(wind_dir, "current.png")
+    preview_tmp = preview_path + ".tmp"
+    try:
+        preview.quantize(colors=256, method=Image.FASTOCTREE).save(
+            preview_tmp, format="PNG", optimize=True)
+        os.replace(preview_tmp, preview_path)
+    except Exception:
+        try:
+            os.unlink(preview_tmp)
+        except OSError:
+            pass
+        raise
     del canvas, preview
-    # Stable loader + metadata (loader written last).
-    with open(os.path.join(wind_dir, "loader.kml"), "w", encoding="utf-8") as f:
-        f.write(loader_kml(base, gen_id))
+    # Stable loader + metadata are replaced atomically; the loader is
+    # written before metadata so an interruption never produces a partial
+    # loader or a new generation without its stable pointer.
+    _write_atomic(os.path.join(wind_dir, "loader.kml"),
+                  loader_kml(base, gen_id).encode("utf-8"))
     now = dt.datetime.now(dt.timezone.utc)
     meta = {
         "product": PRODUCT,
@@ -653,9 +720,9 @@ def build(field, token, when, out_root, base):
         "shoreline_mask": "none (global field)",
         "counts": counts,
     }
-    with open(os.path.join(wind_dir, "metadata.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2, sort_keys=True)
-        f.write("\n")
+    _write_atomic(os.path.join(wind_dir, "metadata.json"),
+                  (json.dumps(meta, indent=2, sort_keys=True) + "\n")
+                  .encode("utf-8"))
     return gen_id, counts, meta
 
 

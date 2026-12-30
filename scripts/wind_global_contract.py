@@ -168,39 +168,28 @@ def resolve_current(site_root, base_url=None):
             "meta": meta, "mode": mode, "leaf": leaf}
 
 
-def _content_generation_ids(gen_dir):
-    """Candidate content ids for a generation's PNG payload.
+def _content_generation_id(gen_dir):
+    """Deterministic content id over a generation's PNG payload.
 
-    The combined layout has one PNG directory, so sorted path order and
-    os.walk order are identical. The legacy builder hashed PNGs in
-    os.walk directory order, which depends on the filesystem; accept the
-    deterministic sorted id or the current walk order, but reject any
-    content that matches neither (a mixed-generation tile matches neither).
+    Hash order is sorted relative path, independent of filesystem
+    enumeration order. Both the combined builder and the legacy builder
+    produce ids with this order (the live legacy generation's stored id
+    matches it), so one rule serves both layouts and no alternate id is
+    accepted. Any changed, added or swapped PNG changes the digest.
     """
     gen_dir = Path(gen_dir)
-
-    def digest(rels):
-        digest = hashlib.sha256()
-        for rel in rels:
-            digest.update(rel.encode())
-            digest.update((gen_dir / rel).read_bytes())
-        return digest.hexdigest()[:16]
-
-    sorted_rels = []
+    rels = []
     for root, dirs, files in os.walk(gen_dir):
         dirs.sort()
         for name in sorted(files):
             if name.endswith(".png"):
-                sorted_rels.append(
+                rels.append(
                     (Path(root) / name).relative_to(gen_dir).as_posix())
-    walk_rels = []
-    for root, _dirs, files in os.walk(gen_dir):
-        for name in files:
-            if name.endswith(".png"):
-                walk_rels.append(
-                    (Path(root) / name).relative_to(gen_dir).as_posix())
-    ids = {digest(sorted_rels), digest(walk_rels)}
-    return ids, digest(sorted_rels)
+    digest = hashlib.sha256()
+    for rel in sorted(rels):
+        digest.update(rel.encode())
+        digest.update((gen_dir / rel).read_bytes())
+    return digest.hexdigest()[:16]
 
 
 def _expected_generation_files(gw, mode):
@@ -290,11 +279,11 @@ def _check_files(site_root, ctx, failures):
                 else LEGACY_PNG_SUBDIRS)
     if any((gen_dir / sub).is_dir()
            and not (gen_dir / sub).is_symlink() for sub in png_dirs):
-        ids, sorted_id = _content_generation_ids(gen_dir)
-        if gen not in ids:
+        content_id = _content_generation_id(gen_dir)
+        if content_id != gen:
             failures.append((f"{WIND}/generations/{gen}",
                              "generation id does not match its staged PNG "
-                             f"payload (content id {sorted_id})"))
+                             f"payload (content id {content_id})"))
 
 
 def _check_kml(site_root, ctx, failures):
@@ -722,6 +711,11 @@ def _check_legacy_tiles(site_root, ctx, failures):
 def _check_live_wind(site_root, ctx, failures):
     site_root = Path(site_root)
     live = site_root / LIVE_WIND_REL
+    if live.is_symlink():
+        failures.append((LIVE_WIND_REL,
+                         "live WIND KML must be a real file (symlink not "
+                         "allowed)"))
+        return
     if not live.is_file():
         failures.append((LIVE_WIND_REL,
                          "live WIND KML missing while wind_global is published"))
@@ -813,8 +807,13 @@ def check_wind_global(site_root, base_url=None):
     """
     site_root = Path(site_root)
     wg = site_root / WIND
-    if not wg.exists() and not wg.is_symlink():
+    if wg.is_symlink():
+        return [(WIND, "wind_global must be a real directory (symlink not "
+                       "allowed)")]
+    if not wg.exists():
         return []
+    if not wg.is_dir():
+        return [(WIND, "wind_global must be a directory")]
     failures = []
     try:
         ctx = resolve_current(site_root, base_url)
@@ -841,8 +840,12 @@ def prune_stale_generations(site_root, base_url=None):
     """
     site_root = Path(site_root)
     wg = site_root / WIND
+    if wg.is_symlink():
+        raise ValueError("wind_global is a symlink; refusing to prune")
     if not wg.exists():
         return []
+    if not wg.is_dir():
+        raise ValueError("wind_global is not a directory; refusing to prune")
     ctx = resolve_current(site_root, base_url)
     gen = ctx["gen"]
     removed = []

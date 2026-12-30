@@ -235,6 +235,46 @@ class WindPublishFixture(SiteFixture, unittest.TestCase):
         live.write_text(text[:basin.start()] + text[basin.end():])
         self.assertFails("expected exactly one Great Lakes Basin Coverage")
 
+    def test_symlinked_wind_global_directory_rejected_and_prune_refuses(self):
+        real = Path(self._case.name) / "elsewhere" / "wind_global"
+        real.parent.mkdir()
+        shutil.move(str(self.site / "wind_global"), str(real))
+        (self.site / "wind_global").symlink_to(real)
+        before = sorted(p.relative_to(real).as_posix() for p in real.rglob("*"))
+        self.assertFails("wind_global must be a real directory")
+        with self.assertRaises(ValueError):
+            contract.prune_stale_generations(self.site, BASE)
+        after = sorted(p.relative_to(real).as_posix() for p in real.rglob("*"))
+        self.assertEqual(before, after)
+
+    def test_symlinked_live_wind_kml_rejected(self):
+        live = self.site / "kml" / "live" / "North_America_Live_Wind.kml"
+        real = Path(self._case.name) / "live-real.kml"
+        shutil.move(str(live), str(real))
+        live.symlink_to(real)
+        self.assertFails("live WIND KML must be a real file")
+
+    def test_content_id_is_sorted_only_and_order_independent(self):
+        import unittest.mock as mock
+        self.assertEqual(contract._content_generation_id(self.gen_dir),
+                         self.gen)
+        real_walk = os.walk
+
+        def reversed_walk(top, *args, **kwargs):
+            for root, dirs, files in real_walk(top, *args, **kwargs):
+                yield root, list(reversed(dirs)), list(reversed(files))
+
+        with mock.patch.object(contract.os, "walk", reversed_walk):
+            self.assertEqual(contract._content_generation_id(self.gen_dir),
+                             self.gen)
+            self.assertEqual(self.failures(), [])
+        # Same-size, valid replacement tile: both the digest and the
+        # contract reject it because the bytes differ from the payload.
+        Image.new("RGBA", (2048, 89), (255, 255, 255, 255)).save(self.tile())
+        self.assertNotEqual(contract._content_generation_id(self.gen_dir),
+                            self.gen)
+        self.assertFails("generation id does not match its staged PNG payload")
+
     def test_blended_streamline_pixel_rejected(self):
         image = Image.open(self.tile()).convert("RGBA")
         pixels = image.load()
@@ -476,6 +516,27 @@ def render_workflow_script(script, runner_temp):
             .replace("${{ github.event.repository.name }}", REPONAME))
 
 
+def _run_workflow_step(workflow, step, runner_temp, cwd=REPO,
+                       extra_env=None):
+    """Run a literal workflow run: step against a temp runner directory."""
+    temp = Path(runner_temp)
+    temp.mkdir(parents=True, exist_ok=True)
+    bindir = temp / "bin"
+    bindir.mkdir(exist_ok=True)
+    link = bindir / "python"
+    if not link.exists():
+        link.symlink_to(Path(sys.executable))
+    env = dict(os.environ)
+    env["PATH"] = str(bindir) + os.pathsep + env.get("PATH", "")
+    env["RUNNER_TEMP"] = str(temp)
+    env.update(extra_env or {})
+    script = render_workflow_script(
+        workflow_step_run(workflow, step), temp)
+    return subprocess.run(
+        ["bash", "-c", script], cwd=str(cwd), env=env,
+        capture_output=True, text=True)
+
+
 class DeploymentProtocolTests(SiteFixture, unittest.TestCase):
     """Run the real workflow run: steps and the deployment-state protocol."""
 
@@ -540,6 +601,8 @@ class DeploymentProtocolTests(SiteFixture, unittest.TestCase):
         result = self.run_step("update_environment.yml", step, cwd=work)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(stale.exists())
+        self.assertTrue((work / "site" / "wind_global" / "generations"
+                         / self.gen).is_dir())
         self.assertIn("wind_global contract: OK", result.stdout)
         tile = (work / "site" / "wind_global" / "generations" / self.gen
                 / "tiles" / "band_000_t0.png")
@@ -547,6 +610,36 @@ class DeploymentProtocolTests(SiteFixture, unittest.TestCase):
         result = self.run_step("update_environment.yml", step, cwd=work)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn("wind_global contract: FAILED", result.stdout)
+
+    def test_failure_between_integration_and_prune_leaves_live_untouched(self):
+        temp = Path(self._case.name)
+        live = temp / "live"
+        shutil.copytree(self.template, live)
+        live_before = {p.relative_to(live).as_posix(): p.read_bytes()
+                       for p in live.rglob("*") if p.is_file()}
+        work = temp / "work"
+        work.mkdir()
+        (work / "scripts").symlink_to(REPO / "scripts")
+        shutil.copytree(self.site, work / "site")
+        result = self.run_step(
+            "update_environment.yml",
+            "Integrate Global Wind into LIVE WIND KML", cwd=work)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        # Break the candidate loader after integration: the prune gate fails
+        # closed and the deployed site copy is untouched.
+        (work / "site" / "wind_global" / "loader.kml").write_text("<kml/>")
+        result = self.run_step(
+            "update_environment.yml",
+            "Prune stale Global Wind generations and validate contract",
+            cwd=work)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("FAIL", result.stdout)
+        self.assertEqual(
+            {p.relative_to(live).as_posix(): p.read_bytes()
+             for p in live.rglob("*") if p.is_file()},
+            live_before)
+        self.assertEqual(
+            verify_site_integrity.check_site(live, BASE, temp), [])
 
     def test_recovery_artifact_verify_step_requires_valid_wind_global(self):
         temp = Path(self._case.name)
@@ -675,6 +768,17 @@ class PublishWorkflowGateTests(unittest.TestCase):
         text = self.read("validate_pipeline.yml")
         self.assertIn("python scripts/test_wind_global_publish.py", text)
 
+    def test_publish_workflows_add_no_schedule_or_cron(self):
+        for name in ("update_environment.yml", "update_fast_live.yml",
+                     "deploy_artifact_only.yml"):
+            text = self.read(name)
+            trigger_block = text.split("permissions:", 1)[0]
+            body = "\n".join(
+                line for line in trigger_block.splitlines()
+                if not line.lstrip().startswith("#"))
+            self.assertNotRegex(body, r"(?m)^\s*schedule:", name)
+            self.assertNotIn("cron:", body, name)
+
 
 def _legacy_children_kml(band, base, gen):
     hi, lo = gw.band_bounds(band)
@@ -792,6 +896,7 @@ class LegacyBaselineTests(SiteFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.new_gen = cls.gen
         cls.legacy_template = Path(cls._tmp.name) / "legacy-template"
         shutil.copytree(cls.template, cls.legacy_template)
         live = (cls.legacy_template / "kml" / "live"
@@ -846,6 +951,107 @@ class LegacyBaselineTests(SiteFixture, unittest.TestCase):
             f"wind_global/generations/{'e' * 16}"])
         self.assertTrue(self.gen_dir.is_dir())
         self.assertEqual(self.failures(), [])
+
+    def test_legacy_missing_child_rejected(self):
+        (self.gen_dir / "children" / "child_010.kml").unlink()
+        self.assertFails("child_010.kml")
+
+    def test_legacy_corrupt_png_rejected(self):
+        tile = self.gen_dir / "streamlet_raster" / "band_005_t2.png"
+        tile.write_bytes(b"\x89PNG\r\n\x1a\nbroken")
+        self.assertFails("band_005_t2.png")
+        self.assertFails("generation id does not match")
+
+    def test_legacy_incorrect_bounds_rejected(self):
+        child = self.gen_dir / "children" / "child_000.kml"
+        child.write_text(child.read_text().replace(
+            "<north>90</north>", "<north>89</north>", 1))
+        self.assertFails("legacy child LatLonBox mismatch")
+        field = self.gen_dir / "field_ext_0.kml"
+        field.write_text(field.read_text().replace(
+            "<south>86.0869565217</south>",
+            "<south>85.0</south>", 1))
+        self.assertFails("field band 00 LatLonBox mismatch")
+
+    def test_legacy_incorrect_href_rejected(self):
+        child = self.gen_dir / "children" / "child_000.kml"
+        text = child.read_text()
+        self.assertIn("band_000_t0.png", text)
+        child.write_text(text.replace(
+            "band_000_t0.png", "band_000_t1.png", 1))
+        self.assertFails("legacy tile references wrong or out of order")
+
+    def test_legacy_incorrect_metadata_rejected(self):
+        meta = self.site / "wind_global" / "metadata.json"
+        original = meta.read_text()
+        data = json.loads(original)
+        data["counts"] = {"tiles": 184, "children": 46}
+        meta.write_text(json.dumps(data))
+        self.assertFails("metadata counts")
+        data["counts"] = {"streamlets": 184, "field": 46,
+                          "children": 46}
+        data["generation"] = "0" * 16
+        meta.write_text(json.dumps(data))
+        self.assertFails("metadata generation")
+
+    def test_legacy_mixed_new_generation_files_rejected(self):
+        (self.gen_dir / "tiles").mkdir()
+        Image.new("RGBA", (2048, 89), (255, 255, 255, 255)).save(
+            self.gen_dir / "tiles" / "band_000_t0.png")
+        (self.gen_dir / "parent.kml").write_text("<kml/>")
+        self.assertFails("unexpected generation resources")
+        self.assertFails("generation id does not match")
+
+    def test_legacy_loader_with_partially_replaced_tree_rejected(self):
+        # New-layout child KML dropped into the legacy generation.
+        new_child = (self.template / "wind_global" / "generations"
+                     / self.new_gen / "children" / "child_010.kml")
+        (self.gen_dir / "children" / "child_010.kml").write_bytes(
+            new_child.read_bytes())
+        self.assertFails("legacy tile references wrong or out of order")
+        self.assertFails("href outside generation")
+
+    def test_new_loader_cannot_treat_legacy_tree_as_new(self):
+        gen_base = f"{BASE}/wind_global/generations/{self.gen}"
+        (self.site / "wind_global" / "loader.kml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            "<NetworkLink><Link>"
+            f"<href>{gen_base}/parent.kml</href>"
+            "</Link></NetworkLink></Document></kml>\n")
+        meta = self.site / "wind_global" / "metadata.json"
+        data = json.loads(meta.read_text())
+        data["counts"] = {"tiles": 184, "children": 46}
+        meta.write_text(json.dumps(data))
+        self.assertFails("missing generation resources")
+        failures = self.failures()
+        joined = "\n".join(reason for _rel, reason in failures)
+        self.assertIn("parent.kml", joined)
+        self.assertIn("tiles/band_000_t0.png", joined)
+
+    def test_legacy_content_id_is_order_independent(self):
+        import unittest.mock as mock
+        self.assertEqual(contract._content_generation_id(self.gen_dir),
+                         self.gen)
+        real_walk = os.walk
+
+        def reversed_walk(top, *args, **kwargs):
+            for root, dirs, files in real_walk(top, *args, **kwargs):
+                yield root, list(reversed(dirs)), list(reversed(files))
+
+        with mock.patch.object(contract.os, "walk", reversed_walk):
+            self.assertEqual(contract._content_generation_id(self.gen_dir),
+                             self.gen)
+            self.assertEqual(self.failures(), [])
+
+    def test_legacy_fast_lane_verify_step_accepts_legacy_baseline(self):
+        temp = Path(self._case.name)
+        shutil.copytree(self.site, temp / "pages-payload")
+        result = _run_workflow_step(
+            "update_fast_live.yml",
+            "Verify staged Pages payload integrity", temp)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("0 failure(s)", result.stdout)
 
 
 if __name__ == "__main__":
