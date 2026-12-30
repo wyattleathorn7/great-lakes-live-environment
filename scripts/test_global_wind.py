@@ -396,6 +396,158 @@ class PureWhiteTests(unittest.TestCase):
         self.assertTrue(bool((painted == [255, 255, 255, 255]).all()))
 
 
+class _LineRecorder:
+    def __init__(self):
+        self.lines = []
+
+    def line(self, pts, **kwargs):
+        self.lines.append((list(pts), kwargs))
+
+
+class AntimeridianContinuityTests(unittest.TestCase):
+    """Regression tests for exact seam clipping at +/-180 degrees."""
+
+    @staticmethod
+    def _white(img):
+        import numpy as np
+        a = np.asarray(img)
+        return ((a[..., 3] == 255)
+                & (a[..., 0] == 255)
+                & (a[..., 1] == 255)
+                & (a[..., 2] == 255))
+
+    @staticmethod
+    def _all_matched(a, b):
+        import numpy as np
+        expanded = b.copy()
+        expanded[1:] |= b[:-1]
+        expanded[:-1] |= b[1:]
+        return bool(np.all(expanded[a]))
+
+    @staticmethod
+    def _zonal_field(u):
+        import numpy as np
+        lats = np.arange(90.0, -90.01, -1.0)
+        lons = np.arange(0.0, 360.0, 1.0)
+        u_grid = np.full((len(lats), len(lons)), float(u))
+        v_grid = np.zeros_like(u_grid)
+        return gw.WindField(u_grid, v_grid, lats, lons)
+
+    def test_eastward_crossing_interpolates_and_maps_both_edges(self):
+        import numpy as np
+        cross = gw._antimeridian_crossing(178.0, 20.0, -178.0, 22.0)
+        self.assertIsNotNone(cross)
+        depart, arrive, cross_lat = cross
+        self.assertEqual((depart, arrive), (180.0, -180.0))
+        self.assertAlmostEqual(cross_lat, 21.0, places=9)
+        pieces = gw._split_stream_trail(
+            np.array([170.0, 178.0, -178.0, -170.0]),
+            np.array([20.0, 20.0, 22.0, 22.0]))
+        self.assertEqual(len(pieces), 2)
+        self.assertEqual(pieces[0][0], [170.0, 178.0, 180.0])
+        self.assertEqual(pieces[0][1], [20.0, 20.0, 21.0])
+        self.assertEqual(pieces[1][0], [-180.0, -178.0, -170.0])
+        self.assertEqual(pieces[1][1], [21.0, 22.0, 22.0])
+        self.assertEqual(gw._stream_px(180.0), float(gw.GLOBAL_W))
+        self.assertEqual(gw._stream_px(-180.0), 0.0)
+        self.assertEqual(gw._stream_py(pieces[0][1][-1]),
+                         gw._stream_py(pieces[1][1][0]))
+
+    def test_westward_crossing_interpolates_and_maps_both_edges(self):
+        import numpy as np
+        cross = gw._antimeridian_crossing(-178.0, 22.0, 178.0, 20.0)
+        self.assertIsNotNone(cross)
+        depart, arrive, cross_lat = cross
+        self.assertEqual((depart, arrive), (-180.0, 180.0))
+        self.assertAlmostEqual(cross_lat, 21.0, places=9)
+        pieces = gw._split_stream_trail(
+            np.array([-170.0, -178.0, 178.0, 170.0]),
+            np.array([22.0, 22.0, 20.0, 20.0]))
+        self.assertEqual(len(pieces), 2)
+        self.assertEqual(pieces[0][0], [-170.0, -178.0, -180.0])
+        self.assertEqual(pieces[0][1], [22.0, 22.0, 21.0])
+        self.assertEqual(pieces[1][0], [180.0, 178.0, 170.0])
+        self.assertEqual(pieces[1][1], [21.0, 20.0, 20.0])
+        self.assertEqual(gw._stream_px(pieces[0][0][-1]), 0.0)
+        self.assertEqual(gw._stream_px(pieces[1][0][0]), float(gw.GLOBAL_W))
+
+    def test_multiple_crossings_in_both_directions(self):
+        pieces = gw._split_stream_trail(
+            [175.0, -175.0, 175.0, -175.0],
+            [10.0, 12.0, 14.0, 16.0])
+        self.assertEqual(len(pieces), 4)
+        expected_edges = [
+            (180.0, -180.0, 11.0),
+            (-180.0, 180.0, 13.0),
+            (180.0, -180.0, 15.0),
+        ]
+        for index, (left_edge, right_edge, lat) in enumerate(expected_edges):
+            self.assertEqual(pieces[index][0][-1], left_edge)
+            self.assertEqual(pieces[index + 1][0][0], right_edge)
+            self.assertAlmostEqual(pieces[index][1][-1], lat, places=9)
+            self.assertAlmostEqual(pieces[index + 1][1][0], lat, places=9)
+        self.assertEqual(pieces[-1][0][-1], -175.0)
+
+    def test_crossings_near_top_and_bottom_stay_on_canvas(self):
+        for lat0, lat1 in ((88.8, 89.0), (-89.0, -88.8)):
+            cross = gw._antimeridian_crossing(179.0, lat0, -179.0, lat1)
+            self.assertIsNotNone(cross)
+            depart, arrive, cross_lat = cross
+            y = gw._stream_py(cross_lat)
+            self.assertGreaterEqual(y, 0.0)
+            self.assertLessEqual(y, float(gw.GLOBAL_H - 1))
+            self.assertEqual(gw._stream_px(depart), float(gw.GLOBAL_W))
+            self.assertEqual(gw._stream_px(arrive), 0.0)
+        self.assertEqual(gw._stream_py(90.0), 0.0)
+        self.assertEqual(gw._stream_py(-90.0), float(gw.GLOBAL_H - 1))
+
+    def test_approach_without_crossing_remains_one_unsplit_piece(self):
+        lons = [170.0, 175.0, 179.5]
+        lats = [20.0, 21.0, 22.0]
+        pieces = gw._split_stream_trail(lons, lats)
+        self.assertEqual(pieces, [(lons, lats)])
+        self.assertNotIn(-180.0, pieces[0][0])
+        self.assertNotIn(180.0, pieces[0][0])
+
+    def test_no_artificial_connection_between_unrelated_trajectories(self):
+        rec = _LineRecorder()
+        gw._draw_stream_trail(rec, [170.0, -170.0], [20.0, 21.0],
+                              (255, 255, 255, 255), 2)
+        gw._draw_stream_trail(rec, [-160.0, 160.0], [30.0, 31.0],
+                              (255, 255, 255, 255), 2)
+        self.assertEqual(len(rec.lines), 4)
+        for pts, _kwargs in rec.lines:
+            xs = [x for x, _y in pts]
+            self.assertFalse(0.0 in xs and float(gw.GLOBAL_W) in xs)
+        first_left, first_right = rec.lines[0][0], rec.lines[1][0]
+        self.assertEqual(first_left[-1][0], float(gw.GLOBAL_W))
+        self.assertEqual(first_right[0][0], 0.0)
+        self.assertEqual(first_left[-1][1], first_right[0][1])
+
+    def test_no_regression_at_prime_meridian_or_ordinary_tile_seams(self):
+        for lons in ([-1.0, 1.0], [89.0, 91.0], [-91.0, -89.0]):
+            self.assertIsNone(gw._antimeridian_crossing(
+                lons[0], 45.0, lons[1], 45.0))
+            pieces = gw._split_stream_trail(lons, [45.0, 45.0])
+            self.assertEqual(pieces, [(lons, [45.0, 45.0])])
+            rec = _LineRecorder()
+            gw._draw_stream_trail(rec, lons, [45.0, 45.0],
+                                  (255, 255, 255, 255), 2)
+            self.assertEqual(len(rec.lines), 1)
+
+    def test_full_canvas_eastward_and_westward_seams_connect(self):
+        for u in (6.0, -6.0):
+            img = gw.render_stream_canvas(self._zonal_field(u))
+            white = self._white(img)
+            self.assertEqual(white.shape, (gw.GLOBAL_H, gw.GLOBAL_W))
+            self.assertGreater(int(white[:, -1].sum()), 0)
+            self.assertGreater(int(white[:, 0].sum()), 0)
+            # The last column of tile 3 and the first column of tile 0
+            # must have matching streamline rows on both sides.
+            self.assertTrue(self._all_matched(white[:, -1], white[:, 0]))
+            self.assertTrue(self._all_matched(white[:, 0], white[:, -1]))
+
+
 class BaselineCrawlTests(unittest.TestCase):
     def test_wind_global_rels_crawls_hierarchy(self):
         import fetch_live_baseline as flb
