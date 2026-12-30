@@ -168,16 +168,39 @@ def resolve_current(site_root, base_url=None):
             "meta": meta, "mode": mode, "leaf": leaf}
 
 
-def _content_generation_id(gen_dir):
-    """Same content id formula as build_global_wind.build over PNG payloads."""
-    digest = hashlib.sha256()
-    for root, _dirs, files in os.walk(gen_dir):
+def _content_generation_ids(gen_dir):
+    """Candidate content ids for a generation's PNG payload.
+
+    The combined layout has one PNG directory, so sorted path order and
+    os.walk order are identical. The legacy builder hashed PNGs in
+    os.walk directory order, which depends on the filesystem; accept the
+    deterministic sorted id or the current walk order, but reject any
+    content that matches neither (a mixed-generation tile matches neither).
+    """
+    gen_dir = Path(gen_dir)
+
+    def digest(rels):
+        digest = hashlib.sha256()
+        for rel in rels:
+            digest.update(rel.encode())
+            digest.update((gen_dir / rel).read_bytes())
+        return digest.hexdigest()[:16]
+
+    sorted_rels = []
+    for root, dirs, files in os.walk(gen_dir):
+        dirs.sort()
         for name in sorted(files):
             if name.endswith(".png"):
-                path = Path(root) / name
-                digest.update(path.relative_to(gen_dir).as_posix().encode())
-                digest.update(path.read_bytes())
-    return digest.hexdigest()[:16]
+                sorted_rels.append(
+                    (Path(root) / name).relative_to(gen_dir).as_posix())
+    walk_rels = []
+    for root, _dirs, files in os.walk(gen_dir):
+        for name in files:
+            if name.endswith(".png"):
+                walk_rels.append(
+                    (Path(root) / name).relative_to(gen_dir).as_posix())
+    ids = {digest(sorted_rels), digest(walk_rels)}
+    return ids, digest(sorted_rels)
 
 
 def _expected_generation_files(gw, mode):
@@ -267,11 +290,11 @@ def _check_files(site_root, ctx, failures):
                 else LEGACY_PNG_SUBDIRS)
     if any((gen_dir / sub).is_dir()
            and not (gen_dir / sub).is_symlink() for sub in png_dirs):
-        content_id = _content_generation_id(gen_dir)
-        if content_id != gen:
+        ids, sorted_id = _content_generation_ids(gen_dir)
+        if gen not in ids:
             failures.append((f"{WIND}/generations/{gen}",
                              "generation id does not match its staged PNG "
-                             f"payload (content id {content_id})"))
+                             f"payload (content id {sorted_id})"))
 
 
 def _check_kml(site_root, ctx, failures):

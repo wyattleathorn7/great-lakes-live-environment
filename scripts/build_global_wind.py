@@ -565,7 +565,8 @@ def build(field, token, when, out_root, base):
     # Content-derived generation id over PNG payloads (stable across runs
     # with identical winds; the KMLs embed the id, so it cannot hash them).
     h = hashlib.sha256()
-    for root, _dirs, files in os.walk(staging):
+    for root, dirs, files in os.walk(staging):
+        dirs.sort()
         for f in sorted(files):
             if f.endswith(".png"):
                 rel = os.path.relpath(os.path.join(root, f), staging)
