@@ -170,15 +170,16 @@ def render_stream_canvas(field):
     """Basin-native streamlets on one seamless global canvas.
 
     Matches scripts/build_wind.py paint_wind_streamlets at native size:
-    1 px lines, brightness by knots (110..220 over 0..35 kt), short
-    trails (~14 steps), and terminal micro-chevrons (4.5 px) on every
-    second accepted trail. Density is controlled the Basin way — a
-    jittered seed lattice (14 px, Basin's 12 px scaled 4096/3600) with
-    a covered-corridor claim — which is the ONLY quality trade-off:
-    fewer streamlines, each identical in weight and glyph size to
-    Basin's. Seeds are placed once over the whole globe and advected
-    across band/tile boundaries without clipping, then the canvas is
-    sliced into tiles, so no seams appear at the joins. Chevrons are
+    1 px lines, short trails (~14 steps), and terminal micro-chevrons
+    (4.5 px) on every second accepted trail. All strokes are pure
+    opaque white (255,255,255,255) so they never blend away against
+    the field. Density is controlled the Basin way — a jittered seed
+    lattice (14 px, Basin's 12 px scaled 4096/3600) with a covered-
+    corridor claim — which is the ONLY quality trade-off: fewer
+    streamlines, each identical in weight and glyph size to Basin's.
+    Seeds are placed once over the whole globe and advected across
+    band/tile boundaries without clipping, then the canvas is sliced
+    into tiles, so no seams appear at the joins. Chevrons are
     suppressed within 6 px of a slice boundary so they never clip.
     """
     seed_step_deg = 14.0 / GLOBAL_W * 360.0
@@ -243,9 +244,9 @@ def render_stream_canvas(field):
         if covered[int(min(max(py[0], 0), GLOBAL_H - 1)),
                    int(min(max(px[0], 0), GLOBAL_W - 1))]:
             continue
-        mean_kt = (speed_sum[i] / hits[i]) * MS_TO_KT
-        alpha = int(round(110 + 110 * min(1.0, max(0.0, mean_kt) / 35.0)))
-        fill = (255, 255, 255, alpha)
+        # Pure white, fully opaque: blended/grey streamlines vanish
+        # against the bright field (explicit user requirement).
+        fill = (255, 255, 255, 255)
         # Split at antimeridian jumps so no line streaks across the map.
         breaks = np.nonzero(np.abs(np.diff(lons)) > 180.0)[0]
         starts = [0] + [int(b) + 1 for b in breaks]
@@ -594,6 +595,10 @@ def build(field, token, when, out_root, base):
     # global field canvas; unreferenced by KML.
     preview_w = 2400
     preview_h = round(preview_w * field_img.height / field_img.width)
+    if preview_w < 1800 or preview_h < 1175:
+        raise ValueError(
+            f"preview raster {preview_w}x{preview_h} below site contract "
+            "minimum 1800x1175")
     field_img.resize((preview_w, preview_h), Image.LANCZOS).save(
         os.path.join(wind_dir, "current.png"))
     del field_img, stream_img

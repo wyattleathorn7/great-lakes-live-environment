@@ -128,5 +128,44 @@ class IntegratorTests(unittest.TestCase):
                 integ.integrate(os.path.join(td, "site"), BASE)
 
 
+class PureWhiteTests(unittest.TestCase):
+    def test_streamlines_are_pure_opaque_white(self):
+        import numpy as np
+        from PIL import Image
+        field, _token, _when = gw.synthetic_field()
+        img = gw.render_stream_canvas(field)
+        a = np.asarray(img)
+        painted = a[a[:, :, 3] > 0]
+        self.assertGreater(len(painted), 1000)
+        self.assertTrue(bool((painted == [255, 255, 255, 255]).all()))
+
+
+class BaselineCrawlTests(unittest.TestCase):
+    def test_wind_global_rels_crawls_hierarchy(self):
+        import fetch_live_baseline as flb
+        base = "https://owner.github.io/repo"
+        docs = {
+            f"{base}/wind_global/loader.kml":
+                f'<kml><NetworkLink><Link><href>{base}/wind_global/generations/g1/parent.kml</href></Link></NetworkLink></kml>',
+            f"{base}/wind_global/generations/g1/parent.kml":
+                f'<kml><href>{base}/wind_global/generations/g1/children/child_000.kml</href>'
+                f'<href>{base}/wind_global/generations/g1/field_parent.kml</href></kml>',
+            f"{base}/wind_global/generations/g1/children/child_000.kml":
+                f'<kml><href>{base}/wind_global/generations/g1/streamlet_raster/band_000_t0.png</href></kml>',
+            f"{base}/wind_global/generations/g1/field_parent.kml":
+                f'<kml><href>{base}/wind_global/generations/g1/field_ext_0.kml</href></kml>',
+            f"{base}/wind_global/generations/g1/field_ext_0.kml":
+                f'<kml><href>{base}/wind_global/generations/g1/field_layer_div4/field_band_00.png</href></kml>',
+        }
+        rels = flb.wind_global_rels(base, docs.get)
+        self.assertIn("wind_global/loader.kml", rels)
+        self.assertIn("wind_global/metadata.json", rels)
+        self.assertIn("wind_global/current.png", rels)
+        self.assertIn("wind_global/generations/g1/children/child_000.kml", rels)
+        self.assertIn("wind_global/generations/g1/streamlet_raster/band_000_t0.png", rels)
+        self.assertIn("wind_global/generations/g1/field_layer_div4/field_band_00.png", rels)
+        self.assertEqual(flb.wind_global_rels(base, lambda u: None), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
