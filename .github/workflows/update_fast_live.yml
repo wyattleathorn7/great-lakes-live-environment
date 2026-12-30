@@ -259,7 +259,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install validation dependencies
-        run: pip install "pillow>=10.1"
+        run: pip install "pillow>=10.1" "numpy>=1.26"
       - name: Download precipitation artifact
         if: needs.precipitation_na.outputs.updated == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -323,6 +323,11 @@ jobs:
           STAGE_DIR: ${{ runner.temp }}/pages-payload
           SITE: ${{ runner.temp }}/fast-payload
         run: bash scripts/deploy_state_stage.sh
+      - name: Verify staged Pages payload integrity
+        run: |
+          python scripts/verify_site_integrity.py \
+            --site "${{ runner.temp }}/pages-payload" \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Record deployment intent
         env:
           STATE_DIR: ${{ runner.temp }}/deployment-state

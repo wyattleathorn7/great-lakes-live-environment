@@ -1222,6 +1222,15 @@ jobs:
           # outgrows the pipe buffer — must not fail the publish job.
           ls -R site | head -30 || true
         shell: bash
+      # The live baseline carries the previous Global Wind generation; the
+      # merged tree must hold only the newly built generation that passed
+      # validation. Prune runs before every other gate and fails closed.
+      - name: Prune stale Global Wind generations and validate contract
+        run: |
+          python scripts/wind_global_contract.py \
+            --site site \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --prune
       # The fast lane (cloud + precipitation) publishes every 5 minutes. A
       # slower cadence can reach this point with fast-lane artifacts older
       # than what Pages already serves. Replace those candidate files with

@@ -249,6 +249,10 @@ def verify_payload(payload_root, *, base_url: str,
             for token in _ground_overlay_tokens(kml):
                 if token not in tokens:
                     failures.append(f"{kml.name}: token {token!r} not in metadata")
+    if (site / "wind_global").exists():
+        from wind_global_contract import check_wind_global
+        for rel, reason in check_wind_global(site, base_url):
+            failures.append(f"wind_global: {rel}: {reason}")
     manifest, manifest_sha = deployment_state.payload_manifest(site)
     return {"ok": not failures, "failures": failures,
             "products": len(products), "active_products": len(expected),

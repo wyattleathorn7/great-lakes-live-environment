@@ -43,7 +43,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install payload validation dependencies
-        run: pip install "pillow>=10.1"
+        run: pip install "pillow>=10.1" "numpy>=1.26"
       - name: Compose payload from builder artifacts
         env:
           GITHUB_TOKEN: ${{ github.token }}

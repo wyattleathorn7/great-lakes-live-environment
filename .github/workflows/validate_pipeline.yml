@@ -60,6 +60,8 @@ jobs:
         run: python scripts/test_storage_monitor.py
       - name: Global Wind builder and KML integration tests
         run: python scripts/test_global_wind.py
+      - name: Global Wind publish-time validation contract tests
+        run: python scripts/test_wind_global_publish.py
       - name: Git growth policy (committed content)
         run: python scripts/repo_size_guard.py --history
       - name: Git growth policy (packed size)

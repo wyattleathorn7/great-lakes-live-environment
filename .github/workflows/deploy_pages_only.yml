@@ -63,7 +63,7 @@ jobs:
           cache: pip
           cache-dependency-path: tooling/requirements.txt
       - name: Install validation dependencies
-        run: pip install "pillow>=10.1"
+        run: pip install "pillow>=10.1" "numpy>=1.26"
       - name: Record selected revision
         id: target
         env:
