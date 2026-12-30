@@ -634,8 +634,21 @@ def main(argv=None):
                     elif "legend.png?v=" not in child:
                         failures.append(f"{product}: live child/dropdown "
                                         f"description missing legend in {kp}")
-                for bad in ("<LineString", "<Polygon", "<Placemark", "<Point",
-                            "<ScreenOverlay", "<NetworkLink"):
+                # Integrated Global Wind: the Global Coverage entry is a
+                # NetworkLink to wind_global/loader.kml (publish-time
+                # patch by integrate_global_wind_kml.py); Basin remains
+                # the single GroundOverlay. Legacy form keeps both
+                # GroundOverlays and is fully valid before first deploy.
+                _integrated_wind = (
+                    product == "wind_na"
+                    and "wind_global/loader.kml" in text
+                    and "<NetworkLink>" in text)
+                _forbidden = ("<LineString", "<Polygon", "<Placemark", "<Point",
+                              "<ScreenOverlay", "<NetworkLink")
+                if _integrated_wind:
+                    _forbidden = tuple(b for b in _forbidden
+                                       if b != "<NetworkLink")
+                for bad in _forbidden:
                     if bad in text:
                         failures.append(f"{product}: forbidden {bad} in live {kp}")
                 if len(text) > 100_000:
@@ -647,7 +660,7 @@ def main(argv=None):
                     failures.append(f"{product}: no GroundOverlay in live {kp}")
                 if "?v=" not in text:
                     failures.append(f"{product}: no cache-buster in live {kp}")
-                if f"{product}/current.png" not in text:
+                if not _integrated_wind and f"{product}/current.png" not in text:
                     failures.append(f"{product}: live href wrong product path")
                 for _href in re.findall(r"<href>(https?://[^<]+\.png)(?:\?[^<]*)?</href>",
                                         text):
@@ -663,10 +676,11 @@ def main(argv=None):
                 # as hideable overlays in one folder (radioFolder flips
                 # exclusively in Pro; Web users check one box). Everything
                 # else stays single-overlay (GE Web image limit).
-                allowed = 2 if product in ("wind_na", "precipitation_na",
-                                           "cloud_cover_na",
-                                           "air_temperature_na",
-                                           "water_temperature") else 1
+                allowed = 1 if _integrated_wind else (
+                    2 if product in ("wind_na", "precipitation_na",
+                                     "cloud_cover_na",
+                                     "air_temperature_na",
+                                     "water_temperature") else 1)
                 if n_overlays != allowed:
                     failures.append(f"{product}: {n_overlays} overlays (expected exactly {allowed})")
                 if product in ("wind_na", "precipitation_na",
@@ -733,12 +747,21 @@ def main(argv=None):
                 if os.environ.get("CI") == "true" and "REPLACE-" in text:
                     failures.append(f"{product}: live KML still has placeholder "
                                     f"PAGES_BASE_URL (CI must set it)")
-                edges = GLOBAL_GEOMETRY.get(product, {}).get("edges", {
-                    "<north>": bounds["lat_max"], "<south>": bounds["lat_min"],
-                    "<east>": bounds["lon_max"], "<west>": bounds["lon_min"]})
-                for edge, val in ((k, v) for k, v in edges.items()):
-                    if f"{edge}{val}" not in text and f"{edge}{float(val)}" not in text:
-                        failures.append(f"{product}: live KML {edge} != {val}")
+                if _integrated_wind:
+                    # Global edges live in the loader hierarchy (parent
+                    # band Regions span -180..180 / -90..90 collectively);
+                    # the live KML carries only the Basin box.
+                    if not os.path.exists(os.path.join(
+                            SITE_DIR, "wind_global", "loader.kml")):
+                        failures.append(f"{product}: integrated form but "
+                                        f"wind_global/loader.kml missing")
+                else:
+                    edges = GLOBAL_GEOMETRY.get(product, {}).get("edges", {
+                        "<north>": bounds["lat_max"], "<south>": bounds["lat_min"],
+                        "<east>": bounds["lon_max"], "<west>": bounds["lon_min"]})
+                    for edge, val in ((k, v) for k, v in edges.items()):
+                        if f"{edge}{val}" not in text and f"{edge}{float(val)}" not in text:
+                            failures.append(f"{product}: live KML {edge} != {val}")
                 print(f"[{product}] live KML OK: {kp}")
             except ET.ParseError as e:
                 failures.append(f"{product}: live KML XML parse error in {kp}: {e}")

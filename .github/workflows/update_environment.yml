@@ -16,7 +16,7 @@ on:
                     "water_clarity", "solar_radiation",
                     "snow_coverage", "uv_index",
                     "surface_pressure", "wave_direction", "wave_combined", "surface_currents", "aurora_global", "bacteria", "visibility", "humidity", "light_pollution", "air_quality", "fog", "dew_point", "gamefish",
-                    "wind_na", "air_temperature_na", "cloud_cover_na", "precipitation_na"]
+                    "wind_na", "air_temperature_na", "cloud_cover_na", "precipitation_na", "wind_global"]
 
 # Least privilege: product jobs only read the repo; only `publish` writes
 # back results and deploys Pages.
@@ -903,6 +903,40 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
+  wind_global:
+    if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'hourly' || inputs.product == 'halfhourly' || inputs.product == 'wind_global') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Update Global Live Wind (GFS)
+        env:
+          PAGES_BASE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        id: build
+        run: |
+          rc=0; python scripts/build_global_wind.py || rc=$?
+          if [ $rc -eq 2 ]; then echo "updated=false" >> "$GITHUB_OUTPUT"; echo "Global wind GFS source unavailable; previous generation kept."; exit 2; fi
+          if [ $rc -ne 0 ]; then exit "$rc"; fi
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.build.outputs.updated == 'true'
+        with:
+          name: site-wind_global
+          path: |
+            site/wind_global
+            output/state/wind_global.json
+          if-no-files-found: warn
+          retention-days: 1
+
   air_temperature_na:
     if: ${{ github.ref == 'refs/heads/pages-recovery' && ((inputs.product == 'all' || inputs.product == 'environmental') || inputs.product == 'halfhourly' || inputs.product == 'air_temperature_na') }}
     runs-on: ubuntu-24.04
@@ -1109,7 +1143,7 @@ jobs:
       group: pages-publish
       queue: max
       cancel-in-progress: false
-    needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, fog, dew_point, wind_na, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
+    needs: [wave_height, water_temperature, ice_coverage, ice_thickness, ice_type, leaf_color, water_clarity, solar_radiation, snow_coverage, uv_index, surface_pressure, wave_direction, wave_combined, surface_currents, aurora_global, bacteria, visibility, humidity, light_pollution, air_quality, fog, dew_point, wind_na, wind_global, air_temperature_na, cloud_cover_na, precipitation_na, gamefish]
     # Publish whatever succeeded; a single-product failure must not block
     # the other products from reaching GitHub Pages.
     if: ${{ github.ref == 'refs/heads/pages-recovery' && (always()) }}
@@ -1207,6 +1241,11 @@ jobs:
             --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
             --site site \
             --all-products
+      - name: Integrate Global Wind into LIVE WIND KML
+        run: |
+          python scripts/integrate_global_wind_kml.py \
+            --site site \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Verify LIVE WIND KML token matches metadata
         run: python scripts/verify_wind_tokens.py
       - name: Determine rebuilt products for freshness gate

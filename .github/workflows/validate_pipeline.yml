@@ -58,6 +58,8 @@ jobs:
         run: python scripts/test_zero_history_cleanup.py
       - name: Storage exhaustion prevention tests
         run: python scripts/test_storage_monitor.py
+      - name: Global Wind builder and KML integration tests
+        run: python scripts/test_global_wind.py
       - name: Git growth policy (committed content)
         run: python scripts/repo_size_guard.py --history
       - name: Git growth policy (packed size)
