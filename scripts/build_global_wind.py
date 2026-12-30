@@ -509,7 +509,7 @@ def fetch_gfs(raw_dir):
                               np.asarray(vlon, float))
     when = dt.datetime.strptime(f"{date_s}{time_s}", "%Y%m%d%H%M").replace(
         tzinfo=dt.timezone.utc)
-    token = f"gfs-{yyyymmdd}{hh}"
+    token = f"gfs-{yyyymmdd}-{hh}00"
     return WindField(u_grid, v_grid, lats, lons), token, when
 
 
@@ -528,7 +528,7 @@ def synthetic_field():
         fall = amp * np.exp(-r2 / 300.0)
         u += -dy / np.sqrt(r2 + 1.0) * fall
         v += dx / np.sqrt(r2 + 1.0) * fall
-    return WindField(u, v, lats, lons), "synthetic-test", dt.datetime(
+    return WindField(u, v, lats, lons), "gfs-20261221-1200", dt.datetime(
         2026, 12, 21, 12, tzinfo=dt.timezone.utc)
 
 
@@ -609,7 +609,7 @@ def build(field, token, when, out_root, base):
         "variable": "10 m wind: streamlines + Beaufort speed field",
         "source_url": NOMADS_GFS,
         "data_time_utc": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "processing_time_utc": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "processing_time_utc": now.strftime("%Y-%m-%d %I:%M %p UTC"),
         "source_version": token,
         "source_id": token,
         "generation": gen_id,

@@ -53,6 +53,22 @@ class BuildTests(unittest.TestCase):
             # Repo gradient-title contract: no worldwide wording in titles.
             self.assertNotIn("Global", meta["title"])
             self.assertNotIn("North America", meta["title"])
+            # Publish-ledger ordering requires parseable timestamps.
+            import publish_ledger
+            self.assertIsNotNone(
+                publish_ledger.parse_version_time(meta["source_version"]))
+            self.assertIsNotNone(
+                publish_ledger.parse_processing_time(meta["processing_time_utc"]))
+            # Bootstrap: legacy unparseable accepted entry never blocks
+            # the first ordered version.
+            import publish_ledger as _pl
+            legacy = {"source_version": "gfs-2026122918",
+                      "version_epoch": None, "processing_epoch": None}
+            new = {"source_version": meta["source_version"],
+                   "version_epoch": _pl.parse_version_time(meta["source_version"]),
+                   "processing_epoch": _pl.parse_processing_time(
+                       meta["processing_time_utc"])}
+            self.assertIsNone(_pl.check_entry(legacy, new))
             # Idempotent content id for identical winds.
             gen2, _, _ = gw.build(field, token, when, site, BASE)
             self.assertEqual(gen2, gen_id)

@@ -150,6 +150,10 @@ def check_entry(old, new):
             return "different source_version with an identical timestamp"
         return None
     old_p, new_p = old.get("processing_epoch"), new.get("processing_epoch")
+    if old_v is None and new_v is not None:
+        # Legacy accepted entry predates parseable version tokens; the
+        # first ordered version bootstraps ordering from here on.
+        return None
     if old_p is None or new_p is None:
         return "cannot order versions (no parseable timestamp)"
     if new_p <= old_p:
