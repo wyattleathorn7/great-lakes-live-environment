@@ -144,7 +144,7 @@ def band_rows(band):
 
 
 def render_field_canvas(field):
-    """Beaufort-colored speed field on one seamless 4096x2048 canvas.
+    """Beaufort-colored speed field on one seamless 8192x4096 canvas.
 
     Rendering globally first (instead of per-tile) keeps the field
     continuous across band/tile boundaries — no seams at the joins.
@@ -526,10 +526,25 @@ def synthetic_field():
 # Build
 # --------------------------------------------------------------------------
 
+def _kml_payloads(root):
+    """Relative path -> bytes for the KML documents of one generation."""
+    paths = [os.path.join(root, "parent.kml")]
+    paths += [os.path.join(root, "children", f"child_{band:03d}.kml")
+              for band in range(BANDS)]
+    return {os.path.relpath(p, root): open(p, "rb").read()
+            for p in paths}
+
+
 def build(field, token, when, out_root, base):
     """Render + write one generation under out_root; returns (gen_id, counts)."""
+    import shutil
     wind_dir = os.path.join(out_root, "wind_global")
     staging = os.path.join(wind_dir, ".staging-generation")
+    if os.path.lexists(staging):
+        if os.path.isdir(staging) and not os.path.islink(staging):
+            shutil.rmtree(staging)
+        else:
+            os.unlink(staging)
     for sub in ("tiles", "children"):
         os.makedirs(os.path.join(staging, sub), exist_ok=True)
     # Render seamless full-globe canvases, composite the white streamlines
@@ -558,21 +573,44 @@ def build(field, token, when, out_root, base):
                 with open(os.path.join(root, f), "rb") as fh:
                     h.update(fh.read())
     gen_id = h.hexdigest()[:16]
-    gen_dir = os.path.join(wind_dir, "generations", gen_id)
-    os.makedirs(os.path.dirname(gen_dir), exist_ok=True)
-    if os.path.isdir(gen_dir):
-        import shutil
-        shutil.rmtree(staging)  # identical generation already published
-    else:
-        os.rename(staging, gen_dir)
-    # KML documents (written after the id exists).
+    # Write the KML documents into staging too and validate the whole
+    # generation BEFORE anything already published can change. An active
+    # generation is never rewritten in place.
     for band in range(BANDS):
-        with open(os.path.join(gen_dir, "children", f"child_{band:03d}.kml"),
+        with open(os.path.join(staging, "children", f"child_{band:03d}.kml"),
                   "w", encoding="utf-8") as f:
             f.write(child_kml(band, base, gen_id))
-    with open(os.path.join(gen_dir, "parent.kml"),
+    with open(os.path.join(staging, "parent.kml"),
               "w", encoding="utf-8") as f:
         f.write(parent_kml(base, gen_id))
+    validate_generation(staging, base, gen_id)
+    gens_dir = os.path.join(wind_dir, "generations")
+    os.makedirs(gens_dir, exist_ok=True)
+    gen_dir = os.path.join(gens_dir, gen_id)
+    if os.path.isdir(gen_dir) and not os.path.islink(gen_dir):
+        try:
+            validate_generation(gen_dir, base, gen_id)
+            existing_ok = (_kml_payloads(gen_dir) == _kml_payloads(staging))
+        except Exception:
+            existing_ok = False
+        if existing_ok:
+            shutil.rmtree(staging)  # identical generation already published
+        else:
+            # Repair a damaged copy by an atomic swap; the previous
+            # directory is removed only after the replacement is in place.
+            retired = os.path.join(wind_dir, ".retired-generation")
+            if os.path.lexists(retired):
+                if os.path.isdir(retired) and not os.path.islink(retired):
+                    shutil.rmtree(retired)
+                else:
+                    os.unlink(retired)
+            os.rename(gen_dir, retired)
+            os.rename(staging, gen_dir)
+            shutil.rmtree(retired)
+    else:
+        if os.path.lexists(gen_dir):
+            os.unlink(gen_dir)
+        os.rename(staging, gen_dir)
     counts = validate_generation(gen_dir, base, gen_id)
     # Product preview raster (site asset contract: every directory with
     # metadata.json must carry current.png at >=1800x1175). Downscaled

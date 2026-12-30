@@ -73,6 +73,32 @@ class BuildTests(unittest.TestCase):
             gen2, _, _ = gw.build(field, token, when, site, BASE)
             self.assertEqual(gen2, gen_id)
 
+    def test_rebuild_repairs_damaged_generation_without_touching_valid_one(self):
+        import os
+        with tempfile.TemporaryDirectory() as td:
+            site = os.path.join(td, "site")
+            field, token, when = gw.synthetic_field()
+            gen_id, _, _ = gw.build(field, token, when, site, BASE)
+            gen_dir = os.path.join(site, "wind_global", "generations", gen_id)
+            child = os.path.join(gen_dir, "children", "child_010.kml")
+            good_child = open(child, "rb").read()
+            tile = os.path.join(gen_dir, "tiles", "band_023_t0.png")
+            tile_bytes = open(tile, "rb").read()
+            # Damaged active copy: rebuild must restore it.
+            open(child, "wb").write(b"broken")
+            # Stale staging leftovers must not leak into the generation.
+            staging = os.path.join(site, "wind_global", ".staging-generation")
+            os.makedirs(os.path.join(staging, "tiles"), exist_ok=True)
+            open(os.path.join(staging, "tiles", "junk.png"), "wb").write(b"j")
+            gen2, _, _ = gw.build(field, token, when, site, BASE)
+            self.assertEqual(gen2, gen_id)
+            self.assertEqual(open(child, "rb").read(), good_child)
+            self.assertEqual(open(tile, "rb").read(), tile_bytes)
+            self.assertFalse(os.path.exists(staging))
+            self.assertEqual(
+                gw.validate_generation(gen_dir, BASE, gen_id),
+                {"tiles": 184, "children": 46})
+
 
 class IntegratorTests(unittest.TestCase):
     def _site(self, td, with_loader=True, kml=LEGACY_KML):

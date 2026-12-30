@@ -1222,6 +1222,15 @@ jobs:
           # outgrows the pipe buffer — must not fail the publish job.
           ls -R site | head -30 || true
         shell: bash
+      # Integrate the stable loader into the LIVE WIND KML before any
+      # Global Wind validation, so the contract checks the exact KML that
+      # will be published (idempotent when the baseline is already
+      # integrated).
+      - name: Integrate Global Wind into LIVE WIND KML
+        run: |
+          python scripts/integrate_global_wind_kml.py \
+            --site site \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       # The live baseline carries the previous Global Wind generation; the
       # merged tree must hold only the newly built generation that passed
       # validation. Prune runs before every other gate and fails closed.
@@ -1250,11 +1259,6 @@ jobs:
             --base "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
             --site site \
             --all-products
-      - name: Integrate Global Wind into LIVE WIND KML
-        run: |
-          python scripts/integrate_global_wind_kml.py \
-            --site site \
-            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
       - name: Verify LIVE WIND KML token matches metadata
         run: python scripts/verify_wind_tokens.py
       - name: Determine rebuilt products for freshness gate

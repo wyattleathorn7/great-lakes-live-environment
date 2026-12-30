@@ -165,9 +165,75 @@ class WindPublishFixture(SiteFixture, unittest.TestCase):
         self.assertFails("gradient layer missing")
 
     def test_streamlines_missing_from_combined_tile_rejected(self):
-        # Field-only tile: gradient present, no pure white lines.
-        Image.new("RGBA", (2048, 89), (27, 79, 216, 205)).save(self.tile())
+        # Field-only tile at Beaufort force 2 (14A8DC): gradient present,
+        # wind strong enough to support lines, no pure white lines.
+        Image.new("RGBA", (2048, 89), (20, 168, 220, 205)).save(self.tile())
         self.assertFails("streamlines missing from combined tile")
+
+    def test_tile_inspector_allows_calm_tile_and_rejects_windy_without_lines(self):
+        gw_force0 = (27, 79, 216, 205)   # Beaufort force 0 (< 1 kt)
+        gw_force2 = (20, 168, 220, 205)  # Beaufort force 2 (4-6 kt)
+        calm = Image.new("RGBA", (2048, 89), gw_force0)
+        problems, white = contract._inspect_combined_tile(
+            calm, "tile", (2048, 89))
+        self.assertEqual(problems, [])
+        self.assertEqual(white, 0)
+        windy = Image.new("RGBA", (2048, 89), gw_force2)
+        problems, _ = contract._inspect_combined_tile(
+            windy, "tile", (2048, 89))
+        self.assertTrue(any("streamlines missing" in reason
+                            for _rel, reason in problems), problems)
+        lined = Image.new("RGBA", (2048, 89), gw_force2)
+        for x in range(100):
+            lined.putpixel((x, 10), (255, 255, 255, 255))
+        problems, white = contract._inspect_combined_tile(
+            lined, "tile", (2048, 89))
+        self.assertEqual(problems, [])
+        self.assertEqual(white, 100)
+
+    def test_symlinked_generation_directory_rejected(self):
+        real = Path(self._case.name) / "elsewhere"
+        shutil.move(str(self.gen_dir), str(real))
+        self.gen_dir.symlink_to(real)
+        self.assertFails("symlink not allowed")
+
+    def test_unreadable_non_utf8_kml_fails_closed_without_crash(self):
+        child = self.gen_dir / "children" / "child_010.kml"
+        child.write_bytes(b"\xff\xfe\x00not-utf8" * 8)
+        failures = self.failures()
+        self.assertTrue(failures)
+        self.assertTrue(any(rel.startswith("wind_global/") or
+                            "child_010" in reason
+                            for rel, reason in failures), failures)
+
+    def test_basin_must_stay_default_visible(self):
+        live = self.site / "kml" / "live" / "North_America_Live_Wind.kml"
+        text = live.read_text()
+        old = ("<name>Great Lakes Basin Coverage</name>\n"
+               "        <visibility>1</visibility>")
+        self.assertIn(old, text)
+        live.write_text(text.replace(old, old.replace(
+            "<visibility>1</visibility>", "<visibility>0</visibility>")))
+        self.assertFails("Basin coverage must stay the default-visible")
+
+    def test_global_networklink_must_stay_hidden_by_default(self):
+        live = self.site / "kml" / "live" / "North_America_Live_Wind.kml"
+        text = live.read_text()
+        old = "<name>Global Coverage</name><visibility>0</visibility>"
+        self.assertIn(old, text)
+        live.write_text(text.replace(
+            old, "<name>Global Coverage</name><visibility>1</visibility>"))
+        self.assertFails("Global Coverage must stay hidden by default")
+
+    def test_missing_basin_overlay_rejected(self):
+        live = self.site / "kml" / "live" / "North_America_Live_Wind.kml"
+        text = live.read_text()
+        basin = re.search(
+            r"<GroundOverlay>\s*<name>Great Lakes Basin Coverage</name>"
+            r".*?</GroundOverlay>", text, re.S)
+        self.assertIsNotNone(basin)
+        live.write_text(text[:basin.start()] + text[basin.end():])
+        self.assertFails("expected exactly one Great Lakes Basin Coverage")
 
     def test_blended_streamline_pixel_rejected(self):
         image = Image.open(self.tile()).convert("RGBA")
@@ -565,14 +631,16 @@ class PublishWorkflowGateTests(unittest.TestCase):
 
     def test_main_publish_prunes_and_validates_before_staging_and_deploy(self):
         text = self.read("update_environment.yml")
-        prune = text.index("wind_global_contract.py")
         merge = text.index("Merge product artifacts into site/")
+        integrate = text.index("integrate_global_wind_kml.py")
+        prune = text.index("wind_global_contract.py")
         first_gate = text.index("Verify complete site integrity")
         stage = text.index("Stage immutable deployment payload")
         staged_gate = text.index("Verify staged payload integrity")
         intent = text.index("Record deployment intent")
         deploy = text.index("deploy_pages_unique.py")
-        self.assertLess(merge, prune)
+        self.assertLess(merge, integrate)
+        self.assertLess(integrate, prune)
         self.assertLess(prune, first_gate)
         self.assertLess(first_gate, stage)
         self.assertLess(stage, staged_gate)
@@ -606,6 +674,178 @@ class PublishWorkflowGateTests(unittest.TestCase):
     def test_validation_workflow_runs_publish_contract_tests(self):
         text = self.read("validate_pipeline.yml")
         self.assertIn("python scripts/test_wind_global_publish.py", text)
+
+
+def _legacy_children_kml(band, base, gen):
+    hi, lo = gw.band_bounds(band)
+    ovs = []
+    for tile in range(4):
+        west, east = gw.tile_lon(tile)
+        ovs.append(
+            f"<GroundOverlay><name>band {band:03d} tile {tile}</name>"
+            f"<Icon><href>{base}/wind_global/generations/{gen}"
+            f"/streamlet_raster/band_{band:03d}_t{tile}.png</href></Icon>"
+            f"<LatLonBox><north>{gw._fmt(hi)}</north>"
+            f"<south>{gw._fmt(lo)}</south><east>{gw._fmt(east)}</east>"
+            f"<west>{gw._fmt(west)}</west></LatLonBox></GroundOverlay>")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            f"<name>Global Wind child {band:03d}</name>"
+            f"<Folder>{''.join(ovs)}</Folder></Document></kml>\n")
+
+
+def _make_legacy_wind_global(site, meta_template):
+    """Replace wind_global with the pre-cutover legacy layout."""
+    import hashlib
+    wg = site / "wind_global"
+    current = (wg / "current.png").read_bytes()
+    shutil.rmtree(wg)
+    (wg / "generations").mkdir(parents=True)
+    staging = wg / ".legacy-staging"
+    for sub in ("streamlet_raster", "field_layer_div4", "children"):
+        (staging / sub).mkdir(parents=True)
+    for band in range(46):
+        y0 = round(band * 2048 / 46)
+        y1 = round((band + 1) * 2048 / 46)
+        h = y1 - y0
+        Image.new("RGBA", (4096, h), (0, 0, 0, 0)).save(
+            staging / "field_layer_div4" / f"field_band_{band:02d}.png")
+        for tile in range(4):
+            Image.new("RGBA", (1024, h), (0, 0, 0, 0)).save(
+                staging / "streamlet_raster"
+                / f"band_{band:03d}_t{tile}.png")
+    digest = hashlib.sha256()
+    for path in sorted(staging.rglob("*.png")):
+        digest.update(path.relative_to(staging).as_posix().encode())
+        digest.update(path.read_bytes())
+    gen = digest.hexdigest()[:16]
+    gen_dir = wg / "generations" / gen
+    staging.rename(gen_dir)
+    base = BASE
+    gen_base = f"{base}/wind_global/generations/{gen}"
+    links = []
+    for band in range(46):
+        hi, lo = gw.band_bounds(band)
+        links.append(
+            f"<NetworkLink><name>Child {band:03d}</name><Region>"
+            f"<LatLonAltBox><north>{gw._fmt(hi)}</north>"
+            f"<south>{gw._fmt(lo)}</south><east>180</east>"
+            "<west>-180</west></LatLonAltBox><Lod>"
+            "<minLodPixels>1024</minLodPixels>"
+            "<maxLodPixels>-1</maxLodPixels></Lod></Region>"
+            f"<Link><href>{gen_base}/children/child_{band:03d}.kml"
+            "</href></Link></NetworkLink>")
+    links.append(
+        "<NetworkLink><name>Wind field background</name><Link>"
+        f"<href>{gen_base}/field_parent.kml</href></Link></NetworkLink>")
+    (gen_dir / "parent_lod46_1024_field.kml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+        "<name>Global Wind hierarchy (46 children + field)</name>"
+        f"<Folder><name>Wind Coverage</name>{''.join(links)}</Folder>"
+        "</Document></kml>\n")
+    (gen_dir / "field_parent.kml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+        "<Folder>" + "".join(
+            f"<NetworkLink><name>Wind field part {c}</name><Link>"
+            f"<href>{gen_base}/field_ext_{c}.kml</href></Link>"
+            "</NetworkLink>" for c in range(3))
+        + "</Folder></Document></kml>\n")
+    for ci, bands in enumerate((list(range(0, 20)),
+                                list(range(20, 40)),
+                                list(range(40, 46)))):
+        ovs = []
+        for band in bands:
+            hi, lo = gw.band_bounds(band)
+            ovs.append(
+                f"<GroundOverlay><name>field band {band}</name><Icon>"
+                f"<href>{gen_base}/field_layer_div4/"
+                f"field_band_{band:02d}.png</href></Icon>"
+                f"<LatLonBox><north>{gw._fmt(hi)}</north>"
+                f"<south>{gw._fmt(lo)}</south><east>180</east>"
+                "<west>-180</west></LatLonBox></GroundOverlay>")
+        (gen_dir / f"field_ext_{ci}.kml").write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+            f"<Folder>{''.join(ovs)}</Folder></Document></kml>\n")
+    for band in range(46):
+        (gen_dir / "children" / f"child_{band:03d}.kml").write_text(
+            _legacy_children_kml(band, base, gen))
+    (wg / "loader.kml").write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
+        "<name>Global Wind</name><NetworkLink><name>Global Wind</name>"
+        f"<Link><href>{gen_base}/parent_lod46_1024_field.kml</href>"
+        "</Link></NetworkLink></Document></kml>\n")
+    meta = dict(meta_template)
+    meta["generation"] = gen
+    meta["counts"] = {"streamlets": 184, "field": 46, "children": 46}
+    (wg / "metadata.json").write_text(json.dumps(meta, sort_keys=True))
+    (wg / "current.png").write_bytes(current)
+    return gen
+
+
+class LegacyBaselineTests(SiteFixture, unittest.TestCase):
+    """Pre-cutover live baseline must pass, fail closed, and survive prune."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.legacy_template = Path(cls._tmp.name) / "legacy-template"
+        shutil.copytree(cls.template, cls.legacy_template)
+        live = (cls.legacy_template / "kml" / "live"
+                / "North_America_Live_Wind.kml")
+        live.write_text(LEGACY_WIND_KML)
+        cls.legacy_gen = _make_legacy_wind_global(
+            cls.legacy_template, cls.meta)
+        status = integ.integrate(str(cls.legacy_template), BASE)
+        assert "integrated" in status, status
+
+    def setUp(self):
+        self._case = tempfile.TemporaryDirectory()
+        self.site = Path(self._case.name) / "site"
+        shutil.copytree(self.legacy_template, self.site)
+        self.gen = self.legacy_gen
+
+    def test_legacy_live_baseline_passes_contract_and_site_integrity(self):
+        self.assertEqual(self.failures(), [])
+        self.assertEqual(
+            verify_site_integrity.check_site(self.site, BASE, self.root), [])
+
+    def test_legacy_missing_streamlet_rejected(self):
+        (self.gen_dir / "streamlet_raster" / "band_023_t0.png").unlink()
+        self.assertFails("missing generation resources")
+
+    def test_legacy_href_outside_generation_rejected(self):
+        child = self.gen_dir / "children" / "child_000.kml"
+        child.write_text(child.read_text().replace(
+            f"{BASE}/wind_global/generations/{self.gen}/streamlet_raster",
+            "https://evil.example/streamlet_raster"))
+        self.assertFails("href outside generation")
+
+    def test_legacy_mixed_streamlet_rejected(self):
+        # Same size and valid PNG, but not this generation's content.
+        Image.new("RGBA", (1024, 45), (255, 0, 0, 128)).save(
+            self.gen_dir / "streamlet_raster" / "band_000_t0.png")
+        self.assertFails("generation id does not match")
+
+    def test_legacy_symlinked_generation_rejected(self):
+        real = Path(self._case.name) / "legacy-real"
+        shutil.move(str(self.gen_dir), str(real))
+        self.gen_dir.symlink_to(real)
+        self.assertFails("symlink not allowed")
+
+    def test_legacy_prune_keeps_loader_generation(self):
+        stale = self.site / "wind_global" / "generations" / ("e" * 16)
+        stale.mkdir()
+        (stale / "old.bin").write_bytes(b"old")
+        self.assertFails("stale or mixed generation resource")
+        removed = contract.prune_stale_generations(self.site, BASE)
+        self.assertEqual(removed, [
+            f"wind_global/generations/{'e' * 16}"])
+        self.assertTrue(self.gen_dir.is_dir())
+        self.assertEqual(self.failures(), [])
 
 
 if __name__ == "__main__":
