@@ -14,6 +14,10 @@ and ``_global`` coverage variants -- and verifies:
   ``metadata.json`` satisfies the product metadata contract;
 * the required-asset contract holds for every product/variant directory
   (see ``site_asset_contract.py``);
+* the Global Wind publish contract holds when ``wind_global/`` is present
+  (see ``wind_global_contract.py``: loader/generation/metadata agreement,
+  46 child KMLs, 184 combined gradient+streamline PNG tiles, pure white
+  streamlines, one live Global NetworkLink to the stable loader);
 * every KML href / legend image that points back at this Pages site resolves
   to an existing local asset, with query strings and fragments stripped,
   percent-decoding applied, and traversal outside the root rejected.
@@ -205,6 +209,19 @@ def check_site(site_root, base_url=None, repo_root=REPO_ROOT):
 
     failures.extend(check_contract(
         site_root, state["seen"], state["png"], state["meta"]))
+
+    # Publish-time Global Wind contract: independently validate the loader,
+    # generation, KML hierarchy, every combined PNG tile and the live WIND
+    # NetworkLink in the exact tree being published (site or staged payload).
+    if (site_root / "wind_global").exists() or (
+            site_root / "wind_global").is_symlink():
+        try:
+            from wind_global_contract import check_wind_global
+        except ImportError as exc:  # fail closed when numpy/Pillow absent
+            failures.append(("wind_global",
+                             f"wind_global validator unavailable: {exc}"))
+        else:
+            failures.extend(check_wind_global(site_root, base_url))
 
     tracked = _tracked_site_paths(repo_root, site_root)
     if tracked is not None:

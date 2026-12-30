@@ -544,10 +544,17 @@ class CompletePublishingPathTests(unittest.TestCase):
 
         # The immutable deployment payload validates byte-for-byte too.
         stage = self.root / "pages-payload"
+        # deploy_state_stage.sh calls `python`; some sandboxes only provide
+        # `python3`, so expose the running interpreter under both names.
+        bindir = self.root / "bin"
+        bindir.mkdir(exist_ok=True)
+        link = bindir / "python"
+        if not link.exists():
+            link.symlink_to(Path(sys.executable))
         env = dict(
             os.environ, SITE=str(site), STAGE_DIR=str(stage),
-            PATH=str(Path(sys.executable).parent) + os.pathsep
-            + os.environ.get("PATH", ""))
+            PATH=str(bindir) + os.pathsep + str(Path(sys.executable).parent)
+            + os.pathsep + os.environ.get("PATH", ""))
         subprocess.run(
             ["bash", str(SCRIPTS / "deploy_state_stage.sh")],
             env=env, check=True, capture_output=True, text=True)

@@ -5,13 +5,16 @@ Fetches the latest NOAA/NCEP GFS 0.25-degree f000 analysis (10 m U/V)
 from NOMADS by GRIB byte ranges (the same pattern as precip_gfs.py),
 then renders the verified external-delivery hierarchy:
 
-  * 46 latitude bands, each a "child" KML with 4 streamlet GroundOverlay
-    tiles (external PNG URLs, never data URIs — Earth renders data-URI
+  * 46 latitude bands, each a "child" KML with 4 GroundOverlay tiles
+    (external PNG URLs, never data URIs — Earth renders data-URI
     textures with a pink polar artifact, external URLs render clean);
-  * one shared speed-field layer (46 bands, Beaufort colors, split into
-    documents of at most 20 images for the Earth Web per-document limit);
-  * a parent KML whose 46 child NetworkLinks carry the band Regions
-    (minLodPixels 1024), ordered pole-to-pole;
+  * each tile is ONE combined image: Beaufort speed field with the
+    pure-white streamlines composited ON TOP of it. No separate layer
+    and no draw-order dependency, so the lines stay pure white over the
+    gradient at every zoom on every client (same design as the Basin
+    wind image);
+  * a parent KML whose 46 child NetworkLinks are always loaded (no
+    Regions), ordered pole-to-pole;
   * a stable loader.kml that always points at the current generation.
 
 Generations are content-addressed (id = sha256 over the PNG payloads)
@@ -46,10 +49,9 @@ PRODUCT = "wind_global"
 TITLE = "Live Wind"
 BANDS = 46
 TILES = 4
-TILE_W = 1024
-TILE_H = 128
-GLOBAL_W = 4096
-GLOBAL_H = 2048
+TILE_W = 2048
+GLOBAL_W = 8192
+GLOBAL_H = 4096
 FIELD_ALPHA = 205
 NOMADS_GFS = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
 UA = {"User-Agent": "great-lakes-live-environment/1.0 (global-wind)"}
@@ -142,7 +144,7 @@ def band_rows(band):
 
 
 def render_field_canvas(field):
-    """Beaufort-colored speed field on one seamless 4096x2048 canvas.
+    """Beaufort-colored speed field on one seamless 8192x4096 canvas.
 
     Rendering globally first (instead of per-tile) keeps the field
     continuous across band/tile boundaries — no seams at the joins.
@@ -167,22 +169,24 @@ def render_field_canvas(field):
 
 
 def render_stream_canvas(field):
-    """Basin-native streamlets on one seamless global canvas.
+    """Pure-white streamlines on a transparent full-globe canvas.
 
-    Matches scripts/build_wind.py paint_wind_streamlets at native size:
-    1 px lines, short trails (~14 steps), and terminal micro-chevrons
-    (4.5 px) on every second accepted trail. All strokes are pure
-    opaque white (255,255,255,255) so they never blend away against
-    the field. Density is controlled the Basin way — a jittered seed
-    lattice (14 px, Basin's 12 px scaled 4096/3600) with a covered-
-    corridor claim — which is the ONLY quality trade-off: fewer
-    streamlines, each identical in weight and glyph size to Basin's.
-    Seeds are placed once over the whole globe and advected across
-    band/tile boundaries without clipping, then the canvas is sliced
-    into tiles, so no seams appear at the joins. Chevrons are
-    suppressed within 6 px of a slice boundary so they never clip.
+    The caller composites this canvas OVER the Beaufort field canvas, so
+    the white lines are always fully opaque on top of the gradient in
+    ONE image. There is no separate layer and no draw-order dependency.
+
+    Every stroke is pure opaque white (255,255,255,255). Seeds sit on a
+    jittered ground-fixed lattice (~1.23 deg, same density as the 4096
+    canvas) and are advected with RK2 along the true ground direction
+    (longitude scaled by 1/cos(lat)). Trails follow the Basin rules:
+    minimum wind 0.5 m/s, break on a sharp reversal (dot < 0.3), minimum
+    length 6 steps, terminal micro-chevron on every second accepted
+    trail. Trails are seeded once for the whole globe and sliced into
+    tiles afterwards, so lines cross band/tile joins without a seam.
+    Chevrons stay away from a slice edge so they never clip.
     """
-    seed_step_deg = 14.0 / GLOBAL_W * 360.0
+    scale = GLOBAL_W / 4096.0
+    seed_step_deg = 14.0 * scale / GLOBAL_W * 360.0
     seed_lons = np.arange(-180.0 + seed_step_deg / 2, 180.0, seed_step_deg)
     seed_lats = np.arange(90.0 - seed_step_deg / 2, -90.0, -seed_step_deg)
     slon, slat = np.meshgrid(seed_lons, seed_lats)
@@ -191,38 +195,53 @@ def render_stream_canvas(field):
     n = lon.size
     max_steps = 14
     step_deg = 0.30
+    min_speed = 0.5
     trail_lon = np.empty((n, max_steps + 1), dtype=np.float32)
     trail_lat = np.empty((n, max_steps + 1), dtype=np.float32)
     trail_lon[:, 0] = lon
     trail_lat[:, 0] = lat
     lengths = np.ones(n, dtype=int)
-    speed_sum = np.zeros(n)
     hits = np.zeros(n)
     active = np.ones(n, dtype=bool)
+    prev_dlon = np.zeros(n)
+    prev_dlat = np.zeros(n)
+
+    def unit_dir(u, v, lat_deg, ok):
+        sp = np.hypot(u, v)
+        coslat = np.maximum(np.cos(np.radians(lat_deg)), 0.1)
+        dlon = np.where(ok, u / np.maximum(sp, 1e-9) / coslat, 0.0)
+        dlat = np.where(ok, v / np.maximum(sp, 1e-9), 0.0)
+        norm = np.hypot(dlon, dlat)
+        return (np.where(ok, dlon / np.maximum(norm, 1e-9), 0.0),
+                np.where(ok, dlat / np.maximum(norm, 1e-9), 0.0))
+
     for step in range(1, max_steps + 1):
         u, v = field.sample(lat, lon)
         sp = np.hypot(u, v)
-        ok = active & np.isfinite(sp) & (sp > 0.3)
+        ok = active & np.isfinite(sp) & (sp > min_speed)
+        dlon, dlat = unit_dir(u, v, lat, ok)
+        if step > 1:
+            ok = ok & ((dlon * prev_dlon + dlat * prev_dlat) >= 0.3)
+            dlon = np.where(ok, dlon, 0.0)
+            dlat = np.where(ok, dlat, 0.0)
         if not ok.any():
             break
-        ulon = np.where(ok, u / np.maximum(sp, 1e-9), 0.0)
-        vlat = np.where(ok, v / np.maximum(sp, 1e-9), 0.0)
-        mlon = lon + ulon * step_deg * 0.5
-        mlat = lat + vlat * step_deg * 0.5
+        mlon = lon + dlon * step_deg * 0.5
+        mlat = lat + dlat * step_deg * 0.5
         u2, v2 = field.sample(mlat, mlon)
         sp2 = np.hypot(u2, v2)
-        ok2 = ok & np.isfinite(sp2) & (sp2 > 0.3)
-        ulon2 = np.where(ok2, u2 / np.maximum(sp2, 1e-9), 0.0)
-        vlat2 = np.where(ok2, v2 / np.maximum(sp2, 1e-9), 0.0)
-        lon = ((lon + ulon2 * step_deg + 180.0) % 360.0) - 180.0
-        lat = lat + vlat2 * step_deg
+        ok2 = ok & np.isfinite(sp2) & (sp2 > min_speed)
+        dlon2, dlat2 = unit_dir(u2, v2, mlat, ok2)
+        lon = ((lon + dlon2 * step_deg + 180.0) % 360.0) - 180.0
+        lat = lat + dlat2 * step_deg
         inside = ok2 & (np.abs(lat) < 89.5)
         idx = np.nonzero(inside)[0]
         trail_lon[idx, step] = lon[idx]
         trail_lat[idx, step] = lat[idx]
         lengths[idx] = step + 1
-        speed_sum[idx] += sp[idx]
         hits[idx] += 1
+        prev_dlon = np.where(inside, dlon2, prev_dlon)
+        prev_dlat = np.where(inside, dlat2, prev_dlat)
         active = inside
         if not active.any():
             break
@@ -231,7 +250,11 @@ def render_stream_canvas(field):
     band_h = GLOBAL_H / BANDS
     tile_w = GLOBAL_W // TILES
     covered = np.zeros((GLOBAL_H, GLOBAL_W), bool)
-    sep = 3
+    sep = int(round(3 * scale))
+    edge = 6 * scale
+    line_w = max(1, int(round(scale)))
+    head_len = 4.5 * scale
+    fill = (255, 255, 255, 255)
     accepted = 0
     for i in range(n):
         L = int(lengths[i])
@@ -244,9 +267,6 @@ def render_stream_canvas(field):
         if covered[int(min(max(py[0], 0), GLOBAL_H - 1)),
                    int(min(max(px[0], 0), GLOBAL_W - 1))]:
             continue
-        # Pure white, fully opaque: blended/grey streamlines vanish
-        # against the bright field (explicit user requirement).
-        fill = (255, 255, 255, 255)
         # Split at antimeridian jumps so no line streaks across the map.
         breaks = np.nonzero(np.abs(np.diff(lons)) > 180.0)[0]
         starts = [0] + [int(b) + 1 for b in breaks]
@@ -254,28 +274,28 @@ def render_stream_canvas(field):
         for s, e in zip(starts, ends):
             if e - s >= 2:
                 draw.line(list(zip(px[s:e].tolist(), py[s:e].tolist())),
-                          fill=fill, width=1)
+                          fill=fill, width=line_w)
         for j in range(0, L, 3):
             cx, cy = int(px[j]), int(py[j])
             covered[max(0, cy - sep):cy + sep + 1,
                     max(0, cx - sep):cx + sep + 1] = True
         accepted += 1
         # Terminal micro-chevron every second accepted trail (Basin
-        # head_every=2, head_len=4.0 at 3600-px canvas -> 4.5 px here).
+        # head_every=2, head_len=4.0 scaled by canvas width).
         if accepted % 2 == 0 and L >= 10 and not breaks.size:
             x, y = float(px[-1]), float(py[-1])
-            near_x = min(x % tile_w, tile_w - (x % tile_w)) < 6
+            near_x = min(x % tile_w, tile_w - (x % tile_w)) < edge
             frac = (y / band_h) % 1.0
-            near_y = min(frac, 1.0 - frac) * band_h < 6
+            near_y = min(frac, 1.0 - frac) * band_h < edge
             if not (near_x or near_y):
                 ang = math.atan2(float(py[-1] - py[-2]),
                                  float(px[-1] - px[-2]))
                 for s in (1, -1):
                     ha = ang + s * (math.pi - 0.6)
                     draw.line([(x, y),
-                               (x + math.cos(ha) * 4.5,
-                                y + math.sin(ha) * 4.5)],
-                              fill=(255, 255, 255, 255), width=1)
+                               (x + math.cos(ha) * head_len,
+                                y + math.sin(ha) * head_len)],
+                              fill=fill, width=line_w)
     return img
 
 
@@ -311,36 +331,11 @@ def child_kml(band, base, gen_id):
     for tile in range(TILES):
         west, east = tile_lon(tile)
         href = (f"{base}/wind_global/generations/{gen_id}"
-                f"/streamlet_raster/band_{band:03d}_t{tile}.png")
+                f"/tiles/band_{band:03d}_t{tile}.png")
         ovs.append(_overlay(f"band {band:03d} tile {tile}", href,
                             hi, lo, east, west))
     return _doc(f"Global Wind child {band:03d} ({lo:.1f}..{hi:.1f})",
                 "<Folder>" + "".join(ovs) + "</Folder>")
-
-
-def field_chunk_kml(chunk_index, bands, base, gen_id):
-    ovs = []
-    for band in bands:
-        hi, lo = band_bounds(band)
-        href = (f"{base}/wind_global/generations/{gen_id}"
-                f"/field_layer_div4/field_band_{band:02d}.png")
-        ovs.append(_overlay(f"field band {band}", href, hi, lo, 180.0, -180.0))
-    return _doc(f"Global Wind field background part {chunk_index}",
-                "<Folder>" + "".join(ovs) + "</Folder>")
-
-
-def field_parent_kml(base, gen_id):
-    links = []
-    for c in range(3):
-        href = (f"{base}/wind_global/generations/{gen_id}/field_ext_{c}.kml")
-        links.append("<NetworkLink>"
-                     f"<name>Wind field part {c}</name>"
-                     f"<Link><href>{_esc(href)}</href>"
-                     "<refreshMode>onInterval</refreshMode>"
-                     "<refreshInterval>900</refreshInterval></Link>"
-                     "</NetworkLink>")
-    return _doc("Global Wind field background",
-                "<Folder>" + "".join(links) + "</Folder>")
 
 
 def parent_kml(base, gen_id):
@@ -352,30 +347,17 @@ def parent_kml(base, gen_id):
         links.append(
             "<NetworkLink>"
             f"<name>Child {band:03d} ({lo:.1f}..{hi:.1f})</name>"
-            "<Region><LatLonAltBox>"
-            f"<north>{_fmt(hi)}</north><south>{_fmt(lo)}</south>"
-            "<east>180</east><west>-180</west>"
-            "</LatLonAltBox><Lod><minLodPixels>1024</minLodPixels>"
-            "<maxLodPixels>-1</maxLodPixels></Lod></Region>"
             f"<Link><href>{_esc(href)}</href>"
             "<refreshMode>onInterval</refreshMode>"
             "<refreshInterval>900</refreshInterval></Link>"
             "</NetworkLink>")
-    field_href = (f"{base}/wind_global/generations/{gen_id}"
-                  "/field_parent.kml")
-    links.append("<NetworkLink><name>Wind field background</name>"
-                 f"<Link><href>{_esc(field_href)}</href>"
-                 "<refreshMode>onInterval</refreshMode>"
-                 "<refreshInterval>900</refreshInterval></Link>"
-                 "</NetworkLink>")
-    return _doc("Global Wind hierarchy (46 children + field)",
+    return _doc("Global Wind hierarchy (46 bands)",
                 "<Folder><name>Wind Coverage</name>"
                 + "".join(links) + "</Folder>")
 
 
 def loader_kml(base, gen_id):
-    href = (f"{base}/wind_global/generations/{gen_id}"
-            "/parent_lod46_1024_field.kml")
+    href = (f"{base}/wind_global/generations/{gen_id}/parent.kml")
     return ('<?xml version="1.0" encoding="UTF-8"?>\n'
             '<kml xmlns="http://www.opengis.net/kml/2.2">\n'
             "  <Document>\n"
@@ -424,33 +406,40 @@ def validate_generation(gen_dir, base, gen_id):
             referenced.add(rel)
             if not os.path.isfile(os.path.join(gen_dir, rel)):
                 fail(f"missing referenced resource {rel}")
-    counts = {"streamlets": 0, "field": 0, "children": 0}
+    counts = {"tiles": 0, "children": 0}
     for root, _dirs, files in os.walk(gen_dir):
         for f in files:
             rel = os.path.relpath(os.path.join(root, f), gen_dir)
-            if rel.startswith("streamlet_raster/"):
-                counts["streamlets"] += 1
-            elif rel.startswith("field_layer_div4/"):
-                counts["field"] += 1
+            if rel.startswith("tiles/") and f.endswith(".png"):
+                counts["tiles"] += 1
             elif rel.startswith("children/") and f.endswith(".kml"):
                 counts["children"] += 1
-    if counts != {"streamlets": 184, "field": 46, "children": 46}:
-        fail(f"resource counts {counts} != 184 streamlets / 46 field / 46 children")
-    # Field chunk documents hold at most 20 images each.
-    for c in range(3):
-        p = os.path.join(gen_dir, f"field_ext_{c}.kml")
-        if os.path.isfile(p):
-            n = open(p, encoding="utf-8").read().count("<GroundOverlay>")
-            if n > 20:
-                fail(f"field_ext_{c}: {n} images exceeds 20-per-document limit")
-    # Parent keeps all 46 band Regions at minLodPixels 1024.
-    parent = os.path.join(gen_dir, "parent_lod46_1024_field.kml")
+    if counts != {"tiles": 184, "children": 46}:
+        fail(f"resource counts {counts} != 184 tiles / 46 children")
+    # Every tile PNG decodes at its exact cell size (the gradient and the
+    # white streamlines live in this one image; no separate layers).
+    from PIL import Image as _Image
+    for band in range(BANDS):
+        y0, y1 = band_rows(band)
+        for tile in range(TILES):
+            tp = os.path.join(gen_dir, "tiles", f"band_{band:03d}_t{tile}.png")
+            if not os.path.isfile(tp):
+                continue
+            try:
+                with _Image.open(tp) as im:
+                    if im.size != (GLOBAL_W // TILES, y1 - y0):
+                        fail(f"tile {band:03d}_{tile} size {im.size} != "
+                             f"{(GLOBAL_W // TILES, y1 - y0)}")
+            except Exception as exc:
+                fail(f"tile {band:03d}_{tile} unreadable: {exc}")
+    # Parent links every band child.
+    parent = os.path.join(gen_dir, "parent.kml")
     if os.path.isfile(parent):
         text = open(parent, encoding="utf-8").read()
-        if text.count("<Region>") != 46:
-            fail(f"parent Regions {text.count('<Region>')} != 46")
-        if text.count("<minLodPixels>1024</minLodPixels>") != 46:
-            fail("parent minLodPixels 1024 count != 46")
+        if text.count("<NetworkLink>") != 46:
+            fail(f"parent NetworkLinks {text.count('<NetworkLink>')} != 46")
+        if text.count("/children/child_") != 46:
+            fail(f"parent child hrefs {text.count('/children/child_')} != 46")
     # Every overlay LatLonBox equals its band/tile cell exactly.
     box_re = re.compile(
         r"<LatLonBox><north>([^<]+)</north><south>([^<]+)</south>"
@@ -537,29 +526,102 @@ def synthetic_field():
 # Build
 # --------------------------------------------------------------------------
 
+def _kml_payloads(root):
+    """Relative path -> bytes for the KML documents of one generation."""
+    paths = [os.path.join(root, "parent.kml")]
+    paths += [os.path.join(root, "children", f"child_{band:03d}.kml")
+              for band in range(BANDS)]
+    payloads = {}
+    for path in paths:
+        with open(path, "rb") as handle:
+            payloads[os.path.relpath(path, root)] = handle.read()
+    return payloads
+
+
+def _remove_path(path):
+    import shutil
+    if not os.path.lexists(path):
+        return
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.unlink(path)
+
+
+def _recover_retired(wind_dir, gens_dir):
+    """Undo an interrupted generation swap before starting new work.
+
+    A swap renames the old generation to ``.retired-<id>`` and then moves
+    staging into place. If the process dies between those two renames, the
+    next build restores the retired directory under its own generation id
+    instead of leaving the active generation missing.
+    """
+    if not os.path.isdir(wind_dir):
+        return
+    for name in sorted(os.listdir(wind_dir)):
+        if not name.startswith(".retired-"):
+            continue
+        path = os.path.join(wind_dir, name)
+        gen_id = name[len(".retired-"):]
+        if re.fullmatch(r"[0-9a-f]{16}", gen_id):
+            target = os.path.join(gens_dir, gen_id)
+            if not os.path.lexists(target):
+                os.makedirs(gens_dir, exist_ok=True)
+                os.rename(path, target)
+                continue
+        _remove_path(path)
+
+
+def _write_atomic(path, data):
+    """Write bytes via a temp file in the same directory, then rename."""
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def build(field, token, when, out_root, base):
     """Render + write one generation under out_root; returns (gen_id, counts)."""
+    import shutil
     wind_dir = os.path.join(out_root, "wind_global")
+    gens_dir = os.path.join(wind_dir, "generations")
     staging = os.path.join(wind_dir, ".staging-generation")
-    for sub in ("streamlet_raster", "field_layer_div4", "children"):
+    _remove_path(staging)
+    _recover_retired(wind_dir, gens_dir)
+    for leftover in ("loader.kml.tmp", "metadata.json.tmp",
+                     "current.png.tmp"):
+        _remove_path(os.path.join(wind_dir, leftover))
+    for sub in ("tiles", "children"):
         os.makedirs(os.path.join(staging, sub), exist_ok=True)
-    # Render seamless full-globe canvases, then slice into band/tile PNGs.
+    # Render seamless full-globe canvases, composite the white streamlines
+    # ON TOP of the Beaufort field into one image, then slice into tiles.
+    # One overlay per cell = identical layering at every zoom on every
+    # client; the lines can never be blended under the gradient.
     field_img = render_field_canvas(field)
     stream_img = render_stream_canvas(field)
+    canvas = Image.alpha_composite(field_img, stream_img)
+    del field_img, stream_img
     tile_w = GLOBAL_W // TILES
     for band in range(BANDS):
         y0, y1 = band_rows(band)
-        field_img.crop((0, y0, GLOBAL_W, y1)).save(
-            os.path.join(staging, "field_layer_div4",
-                         f"field_band_{band:02d}.png"))
         for tile in range(TILES):
-            stream_img.crop((tile * tile_w, y0, (tile + 1) * tile_w, y1)).save(
-                os.path.join(staging, "streamlet_raster",
+            canvas.crop((tile * tile_w, y0, (tile + 1) * tile_w, y1)).save(
+                os.path.join(staging, "tiles",
                              f"band_{band:03d}_t{tile}.png"))
     # Content-derived generation id over PNG payloads (stable across runs
     # with identical winds; the KMLs embed the id, so it cannot hash them).
     h = hashlib.sha256()
-    for root, _dirs, files in os.walk(staging):
+    for root, dirs, files in os.walk(staging):
+        dirs.sort()
         for f in sorted(files):
             if f.endswith(".png"):
                 rel = os.path.relpath(os.path.join(root, f), staging)
@@ -567,44 +629,73 @@ def build(field, token, when, out_root, base):
                 with open(os.path.join(root, f), "rb") as fh:
                     h.update(fh.read())
     gen_id = h.hexdigest()[:16]
-    gen_dir = os.path.join(wind_dir, "generations", gen_id)
-    os.makedirs(os.path.dirname(gen_dir), exist_ok=True)
-    if os.path.isdir(gen_dir):
-        import shutil
-        shutil.rmtree(staging)  # identical generation already published
-    else:
-        os.rename(staging, gen_dir)
-    # KML documents (written after the id exists).
+    # Write the KML documents into staging too and validate the whole
+    # generation BEFORE anything already published can change. An active
+    # generation is never rewritten in place.
     for band in range(BANDS):
-        with open(os.path.join(gen_dir, "children", f"child_{band:03d}.kml"),
+        with open(os.path.join(staging, "children", f"child_{band:03d}.kml"),
                   "w", encoding="utf-8") as f:
             f.write(child_kml(band, base, gen_id))
-    chunks = [(list(range(0, 20))), (list(range(20, 40))), (list(range(40, 46)))]
-    for ci, bands in enumerate(chunks):
-        with open(os.path.join(gen_dir, f"field_ext_{ci}.kml"),
-                 "w", encoding="utf-8") as f:
-            f.write(field_chunk_kml(ci, bands, base, gen_id))
-    with open(os.path.join(gen_dir, "field_parent.kml"), "w", encoding="utf-8") as f:
-        f.write(field_parent_kml(base, gen_id))
-    with open(os.path.join(gen_dir, "parent_lod46_1024_field.kml"),
+    with open(os.path.join(staging, "parent.kml"),
               "w", encoding="utf-8") as f:
         f.write(parent_kml(base, gen_id))
+    validate_generation(staging, base, gen_id)
+    os.makedirs(gens_dir, exist_ok=True)
+    gen_dir = os.path.join(gens_dir, gen_id)
+    if os.path.isdir(gen_dir) and not os.path.islink(gen_dir):
+        try:
+            validate_generation(gen_dir, base, gen_id)
+            existing_ok = (_kml_payloads(gen_dir) == _kml_payloads(staging))
+        except Exception:
+            existing_ok = False
+        if existing_ok:
+            shutil.rmtree(staging)  # identical generation already published
+        else:
+            # Repair a damaged copy by an atomic swap. If the second rename
+            # fails, put the previous directory back; never leave the active
+            # generation missing.
+            retired = os.path.join(wind_dir, f".retired-{gen_id}")
+            _remove_path(retired)
+            os.rename(gen_dir, retired)
+            try:
+                os.rename(staging, gen_dir)
+            except Exception:
+                os.rename(retired, gen_dir)
+                raise
+            shutil.rmtree(retired)
+    else:
+        if os.path.lexists(gen_dir):
+            os.unlink(gen_dir)
+        os.rename(staging, gen_dir)
     counts = validate_generation(gen_dir, base, gen_id)
     # Product preview raster (site asset contract: every directory with
     # metadata.json must carry current.png at >=1800x1175). Downscaled
-    # global field canvas; unreferenced by KML.
+    # combined canvas (gradient + white streamlines); unreferenced by KML.
     preview_w = 2400
-    preview_h = round(preview_w * field_img.height / field_img.width)
+    preview_h = round(preview_w * canvas.height / canvas.width)
     if preview_w < 1800 or preview_h < 1175:
         raise ValueError(
             f"preview raster {preview_w}x{preview_h} below site contract "
             "minimum 1800x1175")
-    field_img.resize((preview_w, preview_h), Image.LANCZOS).save(
-        os.path.join(wind_dir, "current.png"))
-    del field_img, stream_img
-    # Stable loader + metadata (loader written last).
-    with open(os.path.join(wind_dir, "loader.kml"), "w", encoding="utf-8") as f:
-        f.write(loader_kml(base, gen_id))
+    preview = canvas.resize((preview_w, preview_h), Image.LANCZOS)
+    preview_path = os.path.join(wind_dir, "current.png")
+    preview_tmp = preview_path + ".tmp"
+    try:
+        preview.quantize(colors=256, method=Image.FASTOCTREE).save(
+            preview_tmp, format="PNG", optimize=True)
+        os.replace(preview_tmp, preview_path)
+    except Exception:
+        try:
+            os.unlink(preview_tmp)
+        except OSError:
+            pass
+        raise
+    del canvas, preview
+    # Stable loader + metadata are replaced atomically; the loader is
+    # written before metadata so an interruption never produces a partial
+    # loader or a new generation without its stable pointer.
+    _write_atomic(os.path.join(wind_dir, "loader.kml"),
+                  loader_kml(base, gen_id).encode("utf-8"))
     now = dt.datetime.now(dt.timezone.utc)
     meta = {
         "product": PRODUCT,
@@ -620,7 +711,7 @@ def build(field, token, when, out_root, base):
         "generation": gen_id,
         "units": "m/s source; field colored by Beaufort force (kt)",
         "spatial_resolution_source": "0.25 deg GFS grid",
-        "spatial_resolution_rendered": "1024 px per 90-degree tile",
+        "spatial_resolution_rendered": "2048 px per 90-degree tile",
         "color_scale_min": 0,
         "color_scale_max": 12,
         "color_units": "Beaufort force",
@@ -629,9 +720,9 @@ def build(field, token, when, out_root, base):
         "shoreline_mask": "none (global field)",
         "counts": counts,
     }
-    with open(os.path.join(wind_dir, "metadata.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=2, sort_keys=True)
-        f.write("\n")
+    _write_atomic(os.path.join(wind_dir, "metadata.json"),
+                  (json.dumps(meta, indent=2, sort_keys=True) + "\n")
+                  .encode("utf-8"))
     return gen_id, counts, meta
 
 
