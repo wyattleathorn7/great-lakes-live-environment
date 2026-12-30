@@ -43,11 +43,11 @@ class BuildTests(unittest.TestCase):
             site = os.path.join(td, "site")
             field, token, when = gw.synthetic_field()
             gen_id, counts, meta = gw.build(field, token, when, site, BASE)
-            self.assertEqual(counts, {"streamlets": 184, "field": 46, "children": 46})
+            self.assertEqual(counts, {"tiles": 184, "children": 46})
             gen_dir = os.path.join(site, "wind_global", "generations", gen_id)
             self.assertEqual(gw.validate_generation(gen_dir, BASE, gen_id), counts)
             loader = open(os.path.join(site, "wind_global", "loader.kml")).read()
-            self.assertIn(f"/wind_global/generations/{gen_id}/parent_lod46_1024_field.kml", loader)
+            self.assertIn(f"/wind_global/generations/{gen_id}/parent.kml", loader)
             self.assertNotIn("data:", loader)
             self.assertEqual(meta["counts"], counts)
             # Repo gradient-title contract: no worldwide wording in titles.
@@ -129,6 +129,39 @@ class IntegratorTests(unittest.TestCase):
 
 
 class PureWhiteTests(unittest.TestCase):
+    def test_one_combined_tile_has_white_lines_over_gradient(self):
+        import numpy as np
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as td:
+            site = os.path.join(td, "site")
+            field, token, when = gw.synthetic_field()
+            gen_id, _counts, _meta = gw.build(field, token, when, site, BASE)
+            gen_dir = os.path.join(site, "wind_global", "generations", gen_id)
+            # One layer only: every child overlay points at a combined tile.
+            child = open(os.path.join(gen_dir, "children", "child_023.kml")).read()
+            self.assertEqual(len(re.findall(r"<GroundOverlay>", child)), 4)
+            self.assertEqual(child.count("<drawOrder>"), 0)
+            self.assertEqual(child.count("streamlet_raster"), 0)
+            self.assertEqual(child.count("field_layer"), 0)
+            parent = open(os.path.join(gen_dir, "parent.kml")).read()
+            self.assertEqual(parent.count("<NetworkLink>"), 46)
+            self.assertNotIn("field", parent)
+            self.assertNotIn("<Region>", parent)
+            # The tile is gradient + pure white lines in ONE image.
+            tile = np.asarray(Image.open(os.path.join(
+                gen_dir, "tiles", "band_023_t0.png")).convert("RGBA"))
+            self.assertEqual(tile.shape[1], 2048)
+            alpha = tile[..., 3]
+            white = ((tile[..., :3] == 255).all(axis=2)
+                     & (alpha == 255))
+            field_px = (alpha == 205) & ~white
+            self.assertGreater(int(white.sum()), 100)
+            self.assertGreater(int(field_px.sum()), 10000)
+            # No blended line pixels: every visible pixel is either the
+            # field (alpha 205) or pure opaque white (255,255,255,255).
+            visible = alpha > 0
+            self.assertTrue(bool((white | field_px)[visible].all()))
+
     def test_streamlines_are_pure_opaque_white(self):
         import numpy as np
         from PIL import Image
@@ -148,22 +181,16 @@ class BaselineCrawlTests(unittest.TestCase):
             f"{base}/wind_global/loader.kml":
                 f'<kml><NetworkLink><Link><href>{base}/wind_global/generations/g1/parent.kml</href></Link></NetworkLink></kml>',
             f"{base}/wind_global/generations/g1/parent.kml":
-                f'<kml><href>{base}/wind_global/generations/g1/children/child_000.kml</href>'
-                f'<href>{base}/wind_global/generations/g1/field_parent.kml</href></kml>',
+                f'<kml><href>{base}/wind_global/generations/g1/children/child_000.kml</href></kml>',
             f"{base}/wind_global/generations/g1/children/child_000.kml":
-                f'<kml><href>{base}/wind_global/generations/g1/streamlet_raster/band_000_t0.png</href></kml>',
-            f"{base}/wind_global/generations/g1/field_parent.kml":
-                f'<kml><href>{base}/wind_global/generations/g1/field_ext_0.kml</href></kml>',
-            f"{base}/wind_global/generations/g1/field_ext_0.kml":
-                f'<kml><href>{base}/wind_global/generations/g1/field_layer_div4/field_band_00.png</href></kml>',
+                f'<kml><href>{base}/wind_global/generations/g1/tiles/band_000_t0.png</href></kml>',
         }
         rels = flb.wind_global_rels(base, docs.get)
         self.assertIn("wind_global/loader.kml", rels)
         self.assertIn("wind_global/metadata.json", rels)
         self.assertIn("wind_global/current.png", rels)
         self.assertIn("wind_global/generations/g1/children/child_000.kml", rels)
-        self.assertIn("wind_global/generations/g1/streamlet_raster/band_000_t0.png", rels)
-        self.assertIn("wind_global/generations/g1/field_layer_div4/field_band_00.png", rels)
+        self.assertIn("wind_global/generations/g1/tiles/band_000_t0.png", rels)
         self.assertEqual(flb.wind_global_rels(base, lambda u: None), [])
 
 
