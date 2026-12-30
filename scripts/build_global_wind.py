@@ -27,6 +27,7 @@ Exit codes: 0 updated; 2 source unavailable (previous kept); 1 error.
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -49,7 +50,7 @@ TILE_W = 1024
 TILE_H = 128
 GLOBAL_W = 4096
 GLOBAL_H = 2048
-FIELD_ALPHA = 150
+FIELD_ALPHA = 205
 NOMADS_GFS = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
 UA = {"User-Agent": "great-lakes-live-environment/1.0 (global-wind)"}
 
@@ -166,23 +167,29 @@ def render_field_canvas(field):
 
 
 def render_stream_canvas(field):
-    """White streamlines with arrowheads on one seamless global canvas.
+    """Basin-native streamlets on one seamless global canvas.
 
-    Seeds are placed once over the whole globe and advected (RK2) across
-    band/tile boundaries without clipping, then the canvas is sliced
-    into tiles — eliminating the per-tile seeding seams of the previous
-    renderer. Arrowheads are drawn along each trail at regular arc
-    intervals, suppressed within 10 px of a slice boundary so no arrow
-    is ever cut by a tile edge.
+    Matches scripts/build_wind.py paint_wind_streamlets at native size:
+    1 px lines, brightness by knots (110..220 over 0..35 kt), short
+    trails (~14 steps), and terminal micro-chevrons (4.5 px) on every
+    second accepted trail. Density is controlled the Basin way — a
+    jittered seed lattice (14 px, Basin's 12 px scaled 4096/3600) with
+    a covered-corridor claim — which is the ONLY quality trade-off:
+    fewer streamlines, each identical in weight and glyph size to
+    Basin's. Seeds are placed once over the whole globe and advected
+    across band/tile boundaries without clipping, then the canvas is
+    sliced into tiles, so no seams appear at the joins. Chevrons are
+    suppressed within 6 px of a slice boundary so they never clip.
     """
-    seed_lons = np.arange(-179.7, 180.0, 0.6)
-    seed_lats = np.arange(89.7, -90.0, -0.6)
+    seed_step_deg = 14.0 / GLOBAL_W * 360.0
+    seed_lons = np.arange(-180.0 + seed_step_deg / 2, 180.0, seed_step_deg)
+    seed_lats = np.arange(90.0 - seed_step_deg / 2, -90.0, -seed_step_deg)
     slon, slat = np.meshgrid(seed_lons, seed_lats)
     lon = slon.ravel().astype(float).copy()
     lat = slat.ravel().astype(float).copy()
     n = lon.size
-    max_steps = 48
-    step_deg = 0.15
+    max_steps = 14
+    step_deg = 0.30
     trail_lon = np.empty((n, max_steps + 1), dtype=np.float32)
     trail_lat = np.empty((n, max_steps + 1), dtype=np.float32)
     trail_lon[:, 0] = lon
@@ -222,16 +229,22 @@ def render_stream_canvas(field):
     draw = ImageDraw.Draw(img)
     band_h = GLOBAL_H / BANDS
     tile_w = GLOBAL_W // TILES
+    covered = np.zeros((GLOBAL_H, GLOBAL_W), bool)
+    sep = 3
+    accepted = 0
     for i in range(n):
         L = int(lengths[i])
-        if L < 4 or hits[i] < 3:
+        if L < 6 or hits[i] < 3:
             continue
         lons = trail_lon[i, :L].astype(float)
         lats = trail_lat[i, :L].astype(float)
         px = (lons + 180.0) / 360.0 * GLOBAL_W
         py = (90.0 - lats) / 180.0 * GLOBAL_H
-        mean_sp = speed_sum[i] / hits[i]
-        alpha = int(min(230, max(60, 60 + mean_sp * 18)))
+        if covered[int(min(max(py[0], 0), GLOBAL_H - 1)),
+                   int(min(max(px[0], 0), GLOBAL_W - 1))]:
+            continue
+        mean_kt = (speed_sum[i] / hits[i]) * MS_TO_KT
+        alpha = int(round(110 + 110 * min(1.0, max(0.0, mean_kt) / 35.0)))
         fill = (255, 255, 255, alpha)
         # Split at antimeridian jumps so no line streaks across the map.
         breaks = np.nonzero(np.abs(np.diff(lons)) > 180.0)[0]
@@ -241,27 +254,27 @@ def render_stream_canvas(field):
             if e - s >= 2:
                 draw.line(list(zip(px[s:e].tolist(), py[s:e].tolist())),
                           fill=fill, width=1)
-        # Arrowheads along the trail (suppressed near slice boundaries).
-        for j in range(6, L, 7):
-            if j > 0 and abs(lons[j] - lons[j - 1]) > 180.0:
-                continue
-            x, y = float(px[j]), float(py[j])
-            if min(x % tile_w, tile_w - x % tile_w) < 10:
-                continue
+        for j in range(0, L, 3):
+            cx, cy = int(px[j]), int(py[j])
+            covered[max(0, cy - sep):cy + sep + 1,
+                    max(0, cx - sep):cx + sep + 1] = True
+        accepted += 1
+        # Terminal micro-chevron every second accepted trail (Basin
+        # head_every=2, head_len=4.0 at 3600-px canvas -> 4.5 px here).
+        if accepted % 2 == 0 and L >= 10 and not breaks.size:
+            x, y = float(px[-1]), float(py[-1])
+            near_x = min(x % tile_w, tile_w - (x % tile_w)) < 6
             frac = (y / band_h) % 1.0
-            if min(frac, 1.0 - frac) * band_h < 10:
-                continue
-            dx = float(px[j] - px[j - 1])
-            dy = float(py[j] - py[j - 1])
-            norm = (dx * dx + dy * dy) ** 0.5
-            if norm < 1e-6:
-                continue
-            dx, dy = dx / norm, dy / norm
-            tip = (x + dx * 11, y + dy * 11)
-            bx, by = x - dx * 7, y - dy * 7
-            ox, oy = -dy * 5, dx * 5
-            draw.polygon([tip, (bx + ox, by + oy), (bx - ox, by - oy)],
-                         fill=fill)
+            near_y = min(frac, 1.0 - frac) * band_h < 6
+            if not (near_x or near_y):
+                ang = math.atan2(float(py[-1] - py[-2]),
+                                 float(px[-1] - px[-2]))
+                for s in (1, -1):
+                    ha = ang + s * (math.pi - 0.6)
+                    draw.line([(x, y),
+                               (x + math.cos(ha) * 4.5,
+                                y + math.sin(ha) * 4.5)],
+                              fill=(255, 255, 255, 255), width=1)
     return img
 
 
@@ -579,7 +592,7 @@ def build(field, token, when, out_root, base):
     # Product preview raster (site asset contract: every directory with
     # metadata.json must carry current.png at >=1800x1175). Downscaled
     # global field canvas; unreferenced by KML.
-    preview_w = 1800
+    preview_w = 2400
     preview_h = round(preview_w * field_img.height / field_img.width)
     field_img.resize((preview_w, preview_h), Image.LANCZOS).save(
         os.path.join(wind_dir, "current.png"))
