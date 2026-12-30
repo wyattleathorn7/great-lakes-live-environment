@@ -47,6 +47,8 @@ BANDS = 46
 TILES = 4
 TILE_W = 1024
 TILE_H = 128
+GLOBAL_W = 4096
+GLOBAL_H = 2048
 FIELD_ALPHA = 150
 NOMADS_GFS = "https://nomads.ncep.noaa.gov/pub/data/nccf/com/gfs/prod"
 UA = {"User-Agent": "great-lakes-live-environment/1.0 (global-wind)"}
@@ -132,50 +134,69 @@ class WindField:
 # Rendering
 # --------------------------------------------------------------------------
 
-def field_tile(field, band, tile):
-    """Beaufort-colored speed-field RGBA tile for one band/tile cell."""
-    hi, lo = band_bounds(band)
-    west, _east = tile_lon(tile)
-    xs = (np.arange(TILE_W) + 0.5) * (90.0 / TILE_W) + west
-    ys = hi - (np.arange(TILE_H) + 0.5) * ((hi - lo) / TILE_H)
-    lon2, lat2 = np.meshgrid(xs, ys)
-    u, v = field.sample(lat2, lon2)
-    speed_kt = np.hypot(u, v) * MS_TO_KT
-    force = np.zeros(speed_kt.shape, dtype=int)
-    for thr in (1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64):
-        force += (speed_kt >= thr).astype(int)
-    rgba = np.zeros((TILE_H, TILE_W, 4), dtype=np.uint8)
-    valid = np.isfinite(speed_kt)
-    rgba[..., :3][valid] = _FORCE_RGB[force[valid]].astype(np.uint8)
-    rgba[..., 3][valid] = FIELD_ALPHA
+def band_rows(band):
+    """Canvas pixel rows [y0, y1) for a latitude band on the global canvas."""
+    return (round(band * GLOBAL_H / BANDS),
+            round((band + 1) * GLOBAL_H / BANDS))
+
+
+def render_field_canvas(field):
+    """Beaufort-colored speed field on one seamless 4096x2048 canvas.
+
+    Rendering globally first (instead of per-tile) keeps the field
+    continuous across band/tile boundaries — no seams at the joins.
+    """
+    rgba = np.zeros((GLOBAL_H, GLOBAL_W, 4), dtype=np.uint8)
+    xs = -180.0 + (np.arange(GLOBAL_W) + 0.5) * (360.0 / GLOBAL_W)
+    thresholds = (1, 4, 7, 11, 17, 22, 28, 34, 41, 48, 56, 64)
+    for y0 in range(0, GLOBAL_H, 256):
+        y1 = min(y0 + 256, GLOBAL_H)
+        ys = 90.0 - (np.arange(y0, y1) + 0.5) * (180.0 / GLOBAL_H)
+        lon2, lat2 = np.meshgrid(xs, ys)
+        u, v = field.sample(lat2, lon2)
+        speed_kt = np.hypot(u, v) * MS_TO_KT
+        force = np.zeros(speed_kt.shape, dtype=int)
+        for thr in thresholds:
+            force += (speed_kt >= thr).astype(int)
+        valid = np.isfinite(speed_kt)
+        chunk = rgba[y0:y1]
+        chunk[..., :3][valid] = _FORCE_RGB[force[valid]].astype(np.uint8)
+        chunk[..., 3][valid] = FIELD_ALPHA
     return Image.fromarray(rgba, "RGBA")
 
 
-def streamlet_tile(field, band, tile):
-    """White streamlines (RK2 advection) for one band/tile cell."""
-    hi, lo = band_bounds(band)
-    west, east = tile_lon(tile)
-    img = Image.new("RGBA", (TILE_W, TILE_H), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    lon_step, lat_step = 0.55, 0.55
-    seed_lons = np.arange(west + 0.3, east, lon_step)
-    seed_lats = np.arange(hi - 0.3, lo, -lat_step)
+def render_stream_canvas(field):
+    """White streamlines with arrowheads on one seamless global canvas.
+
+    Seeds are placed once over the whole globe and advected (RK2) across
+    band/tile boundaries without clipping, then the canvas is sliced
+    into tiles — eliminating the per-tile seeding seams of the previous
+    renderer. Arrowheads are drawn along each trail at regular arc
+    intervals, suppressed within 10 px of a slice boundary so no arrow
+    is ever cut by a tile edge.
+    """
+    seed_lons = np.arange(-179.7, 180.0, 0.6)
+    seed_lats = np.arange(89.7, -90.0, -0.6)
     slon, slat = np.meshgrid(seed_lons, seed_lats)
     lon = slon.ravel().astype(float).copy()
     lat = slat.ravel().astype(float).copy()
     n = lon.size
-    trails = [[(float(lon[i]), float(lat[i]))] for i in range(n)]
-    speeds = np.zeros(n)
+    max_steps = 48
+    step_deg = 0.15
+    trail_lon = np.empty((n, max_steps + 1), dtype=np.float32)
+    trail_lat = np.empty((n, max_steps + 1), dtype=np.float32)
+    trail_lon[:, 0] = lon
+    trail_lat[:, 0] = lat
+    lengths = np.ones(n, dtype=int)
+    speed_sum = np.zeros(n)
     hits = np.zeros(n)
     active = np.ones(n, dtype=bool)
-    step_deg = 0.14
-    for _ in range(42):
+    for step in range(1, max_steps + 1):
         u, v = field.sample(lat, lon)
         sp = np.hypot(u, v)
         ok = active & np.isfinite(sp) & (sp > 0.3)
         if not ok.any():
             break
-        # midpoint step in lon/lat space (degrees of arc along flow)
         ulon = np.where(ok, u / np.maximum(sp, 1e-9), 0.0)
         vlat = np.where(ok, v / np.maximum(sp, 1e-9), 0.0)
         mlon = lon + ulon * step_deg * 0.5
@@ -185,25 +206,62 @@ def streamlet_tile(field, band, tile):
         ok2 = ok & np.isfinite(sp2) & (sp2 > 0.3)
         ulon2 = np.where(ok2, u2 / np.maximum(sp2, 1e-9), 0.0)
         vlat2 = np.where(ok2, v2 / np.maximum(sp2, 1e-9), 0.0)
-        lon = lon + ulon2 * step_deg
+        lon = ((lon + ulon2 * step_deg + 180.0) % 360.0) - 180.0
         lat = lat + vlat2 * step_deg
-        inside = ok2 & (lon >= west) & (lon <= east) & (lat <= hi) & (lat >= lo)
-        for i in np.nonzero(inside)[0]:
-            trails[i].append((float(lon[i]), float(lat[i])))
-            speeds[i] += float(sp[i])
-            hits[i] += 1
+        inside = ok2 & (np.abs(lat) < 89.5)
+        idx = np.nonzero(inside)[0]
+        trail_lon[idx, step] = lon[idx]
+        trail_lat[idx, step] = lat[idx]
+        lengths[idx] = step + 1
+        speed_sum[idx] += sp[idx]
+        hits[idx] += 1
         active = inside
         if not active.any():
             break
-    span_lat = hi - lo
-    for i, pts in enumerate(trails):
-        if hits[i] < 3:
+    img = Image.new("RGBA", (GLOBAL_W, GLOBAL_H), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    band_h = GLOBAL_H / BANDS
+    tile_w = GLOBAL_W // TILES
+    for i in range(n):
+        L = int(lengths[i])
+        if L < 4 or hits[i] < 3:
             continue
-        px = [((lo_lon - west) / 90.0 * TILE_W, (hi - lo_lon2) / span_lat * TILE_H)
-              for lo_lon, lo_lon2 in pts]
-        mean_sp = speeds[i] / hits[i]
-        alpha = int(min(215, max(45, 45 + mean_sp * 16)))
-        draw.line(px, fill=(255, 255, 255, alpha), width=1)
+        lons = trail_lon[i, :L].astype(float)
+        lats = trail_lat[i, :L].astype(float)
+        px = (lons + 180.0) / 360.0 * GLOBAL_W
+        py = (90.0 - lats) / 180.0 * GLOBAL_H
+        mean_sp = speed_sum[i] / hits[i]
+        alpha = int(min(230, max(60, 60 + mean_sp * 18)))
+        fill = (255, 255, 255, alpha)
+        # Split at antimeridian jumps so no line streaks across the map.
+        breaks = np.nonzero(np.abs(np.diff(lons)) > 180.0)[0]
+        starts = [0] + [int(b) + 1 for b in breaks]
+        ends = [int(b) + 1 for b in breaks] + [L]
+        for s, e in zip(starts, ends):
+            if e - s >= 2:
+                draw.line(list(zip(px[s:e].tolist(), py[s:e].tolist())),
+                          fill=fill, width=1)
+        # Arrowheads along the trail (suppressed near slice boundaries).
+        for j in range(6, L, 7):
+            if j > 0 and abs(lons[j] - lons[j - 1]) > 180.0:
+                continue
+            x, y = float(px[j]), float(py[j])
+            if min(x % tile_w, tile_w - x % tile_w) < 10:
+                continue
+            frac = (y / band_h) % 1.0
+            if min(frac, 1.0 - frac) * band_h < 10:
+                continue
+            dx = float(px[j] - px[j - 1])
+            dy = float(py[j] - py[j - 1])
+            norm = (dx * dx + dy * dy) ** 0.5
+            if norm < 1e-6:
+                continue
+            dx, dy = dx / norm, dy / norm
+            tip = (x + dx * 11, y + dy * 11)
+            bx, by = x - dx * 7, y - dy * 7
+            ox, oy = -dy * 5, dx * 5
+            draw.polygon([tip, (bx + ox, by + oy), (bx - ox, by - oy)],
+                         fill=fill)
     return img
 
 
@@ -471,20 +529,19 @@ def build(field, token, when, out_root, base):
     staging = os.path.join(wind_dir, ".staging-generation")
     for sub in ("streamlet_raster", "field_layer_div4", "children"):
         os.makedirs(os.path.join(staging, sub), exist_ok=True)
+    # Render seamless full-globe canvases, then slice into band/tile PNGs.
+    field_img = render_field_canvas(field)
+    stream_img = render_stream_canvas(field)
+    tile_w = GLOBAL_W // TILES
     for band in range(BANDS):
+        y0, y1 = band_rows(band)
+        field_img.crop((0, y0, GLOBAL_W, y1)).save(
+            os.path.join(staging, "field_layer_div4",
+                         f"field_band_{band:02d}.png"))
         for tile in range(TILES):
-            streamlet_tile(field, band, tile).save(
+            stream_img.crop((tile * tile_w, y0, (tile + 1) * tile_w, y1)).save(
                 os.path.join(staging, "streamlet_raster",
                              f"band_{band:03d}_t{tile}.png"))
-        # Field band is rendered full-width from tile 0's sampling + the
-        # remaining tiles stitched (identical sampling grid).
-        widths = []
-        img = Image.new("RGBA", (TILE_W * TILES, TILE_H), (0, 0, 0, 0))
-        for tile in range(TILES):
-            img.paste(field_tile(field, band, tile), (tile * TILE_W, 0))
-            widths.append(tile)
-        img.save(os.path.join(staging, "field_layer_div4",
-                              f"field_band_{band:02d}.png"))
     # Content-derived generation id over PNG payloads (stable across runs
     # with identical winds; the KMLs embed the id, so it cannot hash them).
     h = hashlib.sha256()
@@ -520,18 +577,13 @@ def build(field, token, when, out_root, base):
         f.write(parent_kml(base, gen_id))
     counts = validate_generation(gen_dir, base, gen_id)
     # Product preview raster (site asset contract: every directory with
-    # metadata.json must carry current.png at >=1800x1175). Composite of
-    # the 46 field bands, aspect-preserved; unreferenced by KML.
-    stack = Image.new("RGBA", (TILE_W * TILES, TILE_H * BANDS))
-    for band in range(BANDS):
-        band_img = Image.open(os.path.join(
-            gen_dir, "field_layer_div4", f"field_band_{band:02d}.png"))
-        stack.paste(band_img, (0, band * TILE_H))
+    # metadata.json must carry current.png at >=1800x1175). Downscaled
+    # global field canvas; unreferenced by KML.
     preview_w = 1800
-    preview_h = round(preview_w * stack.height / stack.width)
-    stack.resize((preview_w, preview_h), Image.LANCZOS).save(
+    preview_h = round(preview_w * field_img.height / field_img.width)
+    field_img.resize((preview_w, preview_h), Image.LANCZOS).save(
         os.path.join(wind_dir, "current.png"))
-    del stack
+    del field_img, stream_img
     # Stable loader + metadata (loader written last).
     with open(os.path.join(wind_dir, "loader.kml"), "w", encoding="utf-8") as f:
         f.write(loader_kml(base, gen_id))
