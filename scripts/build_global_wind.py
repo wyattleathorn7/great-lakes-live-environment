@@ -40,7 +40,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from beaufort import FORCE_COLORS, MS_TO_KT
 
 PRODUCT = "wind_global"
-TITLE = "Global Live Wind"
+# Display title deliberately omits worldwide wording (repo gradient-title
+# contract, enforced by selftest); coverage naming lives in KML layer names.
+TITLE = "Live Wind"
 BANDS = 46
 TILES = 4
 TILE_W = 1024
