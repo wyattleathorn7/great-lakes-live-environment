@@ -10,6 +10,7 @@ never emits LineString / Polygon / Placemark geometry.
 import json
 import math
 import os
+import random
 import time
 import urllib.error
 import urllib.request
@@ -260,18 +261,24 @@ def http_date_to_iso(s):
         return s
 
 
-def download(url, dest, timeout=120, retries=3):
+def download(url, dest, timeout=120, retries=8):
     """Download url -> dest (atomic write). Returns size + last_modified.
 
     Creates missing parent directories (fresh CI checkouts start empty).
-    Retries transient failures (timeouts, resets, HTTP 5xx/408/429) with
+    Retries transient failures (timeouts, resets, HTTP 5xx/408/425/429,
+    including Cloudflare origin 521/522/524) with bounded exponential
     backoff; client errors such as HTTP 404 fail immediately. Partial
     downloads never replace dest (written to .part, then renamed).
     """
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     tmp = dest + ".part"
     last_err = None
+    # Cloudflare origin errors are per-request: a fast jittered retry can
+    # land on a healthy edge/origin without waiting for a long backoff.
+    fast_origin_retry = {520, 521, 522, 524}
     for attempt in range(1, retries + 1):
+        server_delay = 0.0
+        fast_retry = False
         try:
             req = urllib.request.Request(url, headers=USER_AGENT)
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -288,9 +295,15 @@ def download(url, dest, timeout=120, retries=3):
             return {"size_bytes": total, "http_last_modified": last_modified}
         except urllib.error.HTTPError as e:
             last_err = e
-            if e.code == 404 or (400 <= e.code < 500 and e.code not in (408, 429)):
+            if e.code == 404 or (400 <= e.code < 500 and e.code not in (408, 425, 429)):
                 raise  # permanent: retrying cannot help
-            # transient 5xx/408/429 -> fall through to retry
+            fast_retry = e.code in fast_origin_retry
+            retry_after = (e.headers.get("Retry-After")
+                           if e.headers is not None else None)
+            try:
+                server_delay = float(retry_after) if retry_after is not None else 0.0
+            except (TypeError, ValueError):
+                server_delay = 0.0
         except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
             last_err = e
         if os.path.exists(tmp):
@@ -299,7 +312,11 @@ def download(url, dest, timeout=120, retries=3):
             except OSError:
                 pass
         if attempt < retries:
-            time.sleep(2 * attempt)
+            if fast_retry:
+                delay = 0.35 + random.uniform(0, 0.4)
+            else:
+                delay = max(2 ** (attempt - 1), server_delay)
+            time.sleep(max(0.1, min(delay, 60.0)))
     raise last_err
 
 

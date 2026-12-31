@@ -164,7 +164,7 @@ def run(species):
 
     raw_path = os.path.join(RAW_DIR, "glsea_cur.asc")
     try:
-        info = download(GLSEA_URL, raw_path)
+        info = download(GLSEA_URL, raw_path, retries=40)
     except Exception as e:
         print(f"[{PRODUCT}] DOWNLOAD FAILED (keeping previous): {e}")
         return 2

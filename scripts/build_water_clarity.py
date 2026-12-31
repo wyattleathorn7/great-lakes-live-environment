@@ -30,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_kml import (assert_no_vector_geometry, build_entry_kml, build_kml,
                        description_html, entry_description_html, legend_block,
                        live_out_dirs, refresh_kml_base_url)
-from erddap_coastwatch import BASE, BASE_CENTRAL, fetch_csv, latest_time
+from erddap_coastwatch import BASE_CENTRAL, fetch_csv, time_values
 from geospatial_utils import (REPO_ROOT, SITE_DIR, apply_shoreline_mask,
                               base_metadata, load_bounds, load_watermask,
                               promote_stage,
@@ -44,38 +44,27 @@ CONFIG = json.load(open(os.path.join(REPO_ROOT, "config", f"{PRODUCT}.json")))
 # Isolated No-data grey (standalone swatch + missing-water paint; NEVER
 # a scale stop). Only water clarity carries it.
 NO_DATA_GREY = (138, 143, 148)  # #8A8F94
-# Live source candidates (verified 2026-09-28): the legacy NRT id is back
-# online (newest 2026-09-21) and currently FRESHER than the Science Quality
-# daily (newest 2026-09-18, ~10 d production latency). Selection is
-# newest-wins across candidates (see recent_times), never fixed priority,
-# so the mosaic always tracks the freshest operational stream.
-DATASETS = ["nesdisVHNkdparDaily", "nesdisVHNSQkdparDaily"]
+# Live source candidates (verified 2026-12-31): the legacy S-NPP VIIRS
+# global 4 km products (nesdisVHNkdparDaily / nesdisVHNSQkdparDaily) ended
+# at S-NPP end-of-mission and are frozen at 2026-11-19. The active CoastWatch
+# products are the NOAA-20 and NOAA-21 VIIRS 750 m Sector US00 daily
+# Kd(PAR) (NIR-SWIR, MSL12 v1.8+) merges, current daily (newest observed
+# 2026-12-29) on CoastWatch Central. Selection is newest-wins per calendar
+# day across both sensors, never fixed priority.
+DATASETS = ["noaacwN20VIIRSkdparNSWUSDaily", "noaacwN21VIIRSkdparNSWUSDaily"]
 VAR = "kd_par"
-
-
-def _latest_kdpar_time(dataset):
-    """Try CoastWatch Central first, then the regional PFEG ERDDAP node."""
-    errors = []
-    for host in (BASE_CENTRAL, BASE):
-        try:
-            return latest_time(dataset, base=host)
-        except Exception as e:
-            errors.append(e)
-    raise errors[-1]
+# Sector US00 is 750 m; stride 4 (~3 km) keeps the 7-day mosaic requests
+# bounded while preserving the ~4 km effective resolution of the old product.
+DATASET_STRIDE = {ds: 4 for ds in DATASETS}
 
 
 def _fetch_kdpar(dataset, time_iso, bounds):
-    """Fetch one daily KdPAR grid with the same host fallback as time probing."""
-    errors = []
-    for host in (BASE_CENTRAL, BASE):
-        try:
-            return fetch_csv(dataset, VAR, time_iso,
-                             bounds["lat_min"], bounds["lat_max"],
-                             bounds["lon_min"], bounds["lon_max"],
-                             base=host)
-        except Exception as e:
-            errors.append(e)
-    raise errors[-1]
+    """Fetch one daily KdPAR grid from CoastWatch Central."""
+    return fetch_csv(dataset, VAR, time_iso,
+                     bounds["lat_min"], bounds["lat_max"],
+                     bounds["lon_min"], bounds["lon_max"],
+                     base=BASE_CENTRAL,
+                     stride=DATASET_STRIDE.get(dataset, 1))
 # NOTE (2026-10-03): a MODIS Aqua Kd490 NRT daily fallback lived here briefly.
 # Removed: Kd490 (attenuation at 490 nm) reads numerically LOWER than KdPAR
 # (broadband PAR) for the same water, so mixed mosaics pinned whole lakes
@@ -173,39 +162,47 @@ def main():
 
 
 def recent_times(n):
-    """Newest n daily timestamps (ISO) + the dataset that owns the newest.
+    """Newest n calendar-day mosaic slots across the sensor datasets.
 
-    Newest-wins across DATASETS: every candidate's time axis is probed and
-    the freshest end date wins (a fixed priority order stranded the mosaic
-    on SQ 2026-09-18 while NRT had 2026-09-21). Unreachable candidates are
-    skipped; per-day gaps fall back across datasets in _build.
+    Sector daily files carry irregular per-day timestamps (not a fixed
+    12:00Z axis), so each slot keeps the newest timestamp available per
+    dataset for that date. Newest-wins per day across NOAA-20/NOAA-21;
+    unreachable datasets are skipped and _build falls back across sensors.
+    Returns (slots, times, anchor_ts, anchor_dataset): slots newest-first
+    as (date, {dataset: time_iso}); times = representative (newest) ISO
+    timestamp per day; anchor = newest timestamp and its owning dataset.
     """
-    import datetime as dt
-    best = None  # (end_dt, dataset)
+    by_date = {}
     errors = []
     for cand in DATASETS:
         try:
-            end = _latest_kdpar_time(cand)
-            end_dt = dt.datetime.fromisoformat(end.replace("Z", "+00:00"))
-            if best is None or end_dt > best[0]:
-                best = (end_dt, cand)
+            vals = time_values(cand, base=BASE_CENTRAL)
         except Exception as e:
             print(f"[{PRODUCT}] dataset {cand} time-axis probe failed: "
                   f"{str(e)[:100]}")
             errors.append(e)
-    if best is None:
+            continue
+        for ts in vals[-max(n * 3, 21):]:
+            date = ts[:10]
+            slot = by_date.setdefault(date, {})
+            if cand not in slot or ts > slot[cand]:
+                slot[cand] = ts
+    if not by_date:
         raise errors[0] if errors else RuntimeError("no KdPAR dataset reachable")
-    base, anchor = best
-    print(f"[{PRODUCT}] freshest KdPAR: {anchor} "
-          f"({base.strftime('%Y-%m-%dT12:00:00Z')})")
-    return ([((base - dt.timedelta(days=i)).strftime("%Y-%m-%dT12:00:00Z"))
-             for i in range(n)], anchor)
+    slots = [(date, by_date[date])
+             for date in sorted(by_date, reverse=True)[:n]]
+    times = [max(tmap.values()) for _, tmap in slots]
+    anchor_ts = times[0]
+    anchor_ds = max(slots[0][1], key=lambda ds: slots[0][1][ds])
+    print(f"[{PRODUCT}] freshest KdPAR: {anchor_ds} ({anchor_ts}); "
+          f"mosaic days {slots[-1][0]}..{slots[0][0]}")
+    return slots, times, anchor_ts, anchor_ds
 
 
 def run():
     bounds = load_bounds()
     try:
-        times, anchor = recent_times(MOSAIC_DAYS)
+        slots, times, anchor_ts, anchor = recent_times(MOSAIC_DAYS)
     except Exception as e:
         print(f"[{PRODUCT}] DOWNLOAD FAILED (keeping previous): {e}")
         return 2
@@ -215,11 +212,11 @@ def run():
     # GitHub warning annotation (the pipeline itself is working).
     try:
         import datetime as _dt
-        _anchor_dt = _dt.datetime.fromisoformat(anchor.replace("Z", "+00:00"))
+        _anchor_dt = _dt.datetime.fromisoformat(anchor_ts.replace("Z", "+00:00"))
         _age_days = (_dt.datetime.now(_dt.timezone.utc) - _anchor_dt).days
         if _age_days > STALE_SOURCE_WARN_DAYS:
             print(f"::warning::[{PRODUCT}] upstream Kd(PAR) source is "
-                  f"stalled: newest day {anchor} is {_age_days} days old. "
+                  f"stalled: newest day {anchor_ts} is {_age_days} days old. "
                   f"Previous valid raster is kept; this is an upstream "
                   f"outage, not a pipeline defect.")
     except Exception:
@@ -241,7 +238,7 @@ def run():
               f"keeping current raster.")
         return _refresh_kml()
     try:
-        return _build(bounds, times, anchor)
+        return _build(bounds, slots, times, anchor)
     except Exception as e:
         traceback.print_exc()
         print(f"[{PRODUCT}] VALIDATION FAILED: {type(e).__name__}: {e}. "
@@ -272,7 +269,7 @@ def _bin_grid(lats1d, lons1d, grid, bounds, W, H):
     return resample_gridded(g, LA, LO, bounds, (H, W))
 
 
-def _build(bounds, times, dataset):
+def _build(bounds, slots, times, dataset):
     stage = stage_dir(PRODUCT)
     stage_prod = os.path.join(stage, "site", PRODUCT)
     W, H = bounds["canvas_width"], bounds["canvas_height"]
@@ -281,23 +278,27 @@ def _build(bounds, times, dataset):
     grids = {}
     day_sources = {}
     day_vars = {}
-    # Per-day source order: KdPAR ids newest-first (anchor first). One
-    # variable only (see note at DATASETS): days missing on both ids stay
-    # transparent rather than borrowing a different variable.
+    # Per-day source order: anchor dataset first, then the other sensor,
+    # but within a day the newest available observation wins first. One
+    # variable only (see note at DATASETS): days missing on both sensors
+    # stay transparent rather than borrowing a different variable.
     kdpar_order = ([dataset] + [d for d in DATASETS if d != dataset]
                    if dataset in DATASETS else list(DATASETS))
-    for t in times:
+    for date, tmap in slots:
+        rep = max(tmap.values())
+        order = sorted((ds for ds in kdpar_order if ds in tmap),
+                       key=lambda ds: tmap[ds], reverse=True)
         g = None
-        for ds in kdpar_order:
+        for ds in order:
             try:
-                la, lo_n, g = _fetch_kdpar(ds, t, bounds)
-                day_sources[t] = ds
-                day_vars[t] = VAR
-                if ds != kdpar_order[0]:
-                    print(f"[{PRODUCT}] {t} filled from fallback {ds}")
+                la, lo_n, g = _fetch_kdpar(ds, tmap[ds], bounds)
+                day_sources[rep] = ds
+                day_vars[rep] = VAR
+                if ds != order[0]:
+                    print(f"[{PRODUCT}] {date} filled from fallback {ds}")
                 break
             except Exception as e:
-                print(f"[{PRODUCT}] WARNING: {t} on {ds} unavailable: "
+                print(f"[{PRODUCT}] WARNING: {date} on {ds} unavailable: "
                       f"{str(e)[:120]}")
         vmin, vmax = lo, hi
         if g is None:
@@ -309,11 +310,11 @@ def _build(bounds, times, dataset):
         try:
             fday = _bin_grid(la, lo_n, v, bounds, W, H)
         except Exception as e:
-            print(f"[{PRODUCT}] WARNING: {t} resample failed: "
+            print(f"[{PRODUCT}] WARNING: {date} resample failed: "
                   f"{str(e)[:120]}")
             continue
         acc = fday if acc is None else np.where(np.isfinite(acc), acc, fday)
-        grids[t] = True
+        grids[rep] = True
     if acc is None:
         print(f"[{PRODUCT}] VALIDATION FAILED: no daily files. Keeping previous.")
         return 2
@@ -376,7 +377,7 @@ def _build(bounds, times, dataset):
     lw, lh = draw_clarity_legend(
         os.path.join(stage_prod, "legend.png"), CONFIG["title"], subtitle,
         unit, stops, labels,
-        f"Source: NOAA CoastWatch VIIRS KdPAR",
+        f"Source: NOAA CoastWatch NOAA-20/21 VIIRS KdPAR",
         note="Grey = no observation (cloud gaps); transparent = land.")
     scale_html = (f"Diffuse attenuation coefficient for PAR ({unit}), "
                   f"FIXED absolute scale <b>LOWEST 0.016</b> "
@@ -392,7 +393,8 @@ def _build(bounds, times, dataset):
         data_time_utc=f"{iso_to_det(eff_newest)} (newest of {MOSAIC_DAYS}-day mosaic)",
         source_last_modified_utc="n/a (ERDDAP)",
         units=f"{unit} (display); source m^-1",
-        source_resolution="~4 km VIIRS L3, bilinear-resampled to canvas",
+        source_resolution="NOAA-20/21 VIIRS 750 m Sector US00 daily, "
+                          "stride-4 (~3 km) bilinear-resampled to canvas",
         color_min=CLARITY_MIN, color_max=CLARITY_MAX, color_units=unit,
         missing_data_treatment=("water missing on all mosaic days paints "
                                 "isolated No-data grey #8A8F94; land "

@@ -24,7 +24,7 @@ UA = {"User-Agent": ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                      "Chrome/126.0.0.0 Safari/537.36"),
       "Accept": "text/csv,*/*;q=0.8"}
 
-_RETRYABLE = {403, 408, 429, 500, 502, 503, 504}
+_RETRYABLE = {403, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 524}
 ATTEMPTS = 5
 BACKOFF = (8, 16, 32, 64)
 TIMEOUT = 180
@@ -128,8 +128,8 @@ def _parse(text, lat0, lat1, lon0, lon1):
     return ulat, ulon, grid
 
 
-def latest_time(dataset, retries=ATTEMPTS, base=None):
-    """Newest time value (ISO string) of a dataset, via its time axis."""
+def time_values(dataset, retries=ATTEMPTS, base=None):
+    """Full time axis (ISO strings, oldest first) of a dataset."""
     last = None
     host = base or BASE
     for attempt in range(1, retries + 1):
@@ -142,7 +142,7 @@ def latest_time(dataset, retries=ATTEMPTS, base=None):
             times = [l.strip() for l in lines[1:] if l.strip()]
             if not times:
                 raise ValueError("empty time axis")
-            return times[-1]
+            return times
         except Exception as e:
             if isinstance(e, urllib.error.HTTPError) and not _retriable(e):
                 raise
@@ -151,3 +151,8 @@ def latest_time(dataset, retries=ATTEMPTS, base=None):
             time.sleep(BACKOFF[min(attempt - 1, len(BACKOFF) - 1)]
                        + random.uniform(0, 3))
     raise last
+
+
+def latest_time(dataset, retries=ATTEMPTS, base=None):
+    """Newest time value (ISO string) of a dataset, via its time axis."""
+    return time_values(dataset, retries=retries, base=base)[-1]
