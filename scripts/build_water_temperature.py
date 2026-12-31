@@ -532,7 +532,7 @@ def run(preview_dir=None, font_size=7, extra_thresh=1.5, max_labels=180):
                              CONFIG["refresh_interval_seconds"])
         return 0
     try:
-        info = download(GLSEA_URL, raw_path)
+        info = download(GLSEA_URL, raw_path, retries=40)
     except Exception as e:
         print(f"[{PRODUCT}] DOWNLOAD FAILED (keeping previous): {e}")
         return 2

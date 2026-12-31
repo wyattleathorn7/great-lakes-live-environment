@@ -97,12 +97,17 @@ def pm25_to_aqi(c):
 
 GRID_NLON, GRID_NLAT = 48, 30
 BATCH = 100
+# Open-Meteo free tier: 600 calls/minute and each coordinate counts as one
+# call. 48x30 = 1440 locations must be spread over ~2.5+ minutes; 12 s per
+# 100-location batch keeps us near 500 calls/minute (safely under 600).
+BATCH_PACE_SECONDS = 12.0
 
 
-def _get(url, timeout=60, retries=5):
+def _get(url, timeout=60, retries=8):
     import time as _t
     last = None
     for attempt in range(1, retries + 1):
+        server_delay = 0.0
         try:
             req = urllib.request.Request(url, headers=USER_AGENT)
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -111,12 +116,19 @@ def _get(url, timeout=60, retries=5):
             last = e
             if e.code == 400:
                 raise
+            retry_after = (e.headers.get("Retry-After")
+                           if e.headers is not None else None)
+            try:
+                server_delay = float(retry_after) if retry_after is not None else 0.0
+            except (TypeError, ValueError):
+                server_delay = 0.0
             # 429/5xx: back off and retry (hourly job, never fatal)
         except (urllib.error.URLError, TimeoutError, ConnectionError,
                 OSError) as e:
             last = e
         if attempt < retries:
-            _t.sleep(4 * attempt)
+            delay = max(4 * attempt, server_delay)
+            _t.sleep(max(4.0, min(delay, 60.0)))
     raise last
 
 
@@ -143,7 +155,8 @@ def _fetch_grid():
     flat_lon = lo2d.ravel()
     vals = np.full(flat_lat.shape, np.nan)
     hour = None
-    for i in range(0, flat_lat.size, BATCH):
+    starts = list(range(0, flat_lat.size, BATCH))
+    for pos, i in enumerate(starts):
         sl = slice(i, i + BATCH)
         q = ("?latitude=" + ",".join(f"{v:.4f}" for v in flat_lat[sl])
              + "&longitude=" + ",".join(f"{v:.4f}" for v in flat_lon[sl])
@@ -157,7 +170,8 @@ def _fetch_grid():
                 vals[sl][k] = float(v)
                 if hour is None and cur.get("time"):
                     hour = cur["time"]
-        _t.sleep(1.5)  # stay under the free rate limit
+        if pos < len(starts) - 1:
+            _t.sleep(BATCH_PACE_SECONDS)  # stay under the 600 calls/min quota
     if hour is None:
         raise ValueError("no valid CAMS PM2.5 values returned")
     vals = np.where((vals >= CONFIG["valid_min"])
