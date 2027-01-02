@@ -2043,7 +2043,2551 @@
    "source_commit_sha": "7ab5938da70fd5d1b311b71723e84d0c86729c15"
   }
  },
- "pending": null,
+ "pending": {
+  "commit": "7ab5938da70fd5d1b311b71723e84d0c86729c15",
+  "created_utc": "2027-01-02T22:23:45Z",
+  "job": "fast_publish",
+  "manifest_sha256": "db39060f4d8fca17b2e22aea0a80e6b11bb0e47ad06538f4abe37a5ca73772cf",
+  "payload": {
+   "files": [
+    {
+     "bytes": 0,
+     "path": ".nojekyll",
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "bytes": 166161,
+     "path": "air_quality/current.png",
+     "sha256": "3b921560cd0363bfa572245bdab81683ec2956f64c7495906030879d8f88fb8f"
+    },
+    {
+     "bytes": 20664,
+     "path": "air_quality/legend.png",
+     "sha256": "adb133f573ba7ac3240ffc16467eebd5f81a334ebb7714acbba3c0a2aff26af9"
+    },
+    {
+     "bytes": 5369,
+     "path": "air_quality/metadata.json",
+     "sha256": "6feaa8904b817d87fee24c9710eaf50edaa8a9b676cbd206e591ad4172e30352"
+    },
+    {
+     "bytes": 1810232,
+     "path": "air_temperature_na/current.png",
+     "sha256": "ab7d4117489b96a1429489234120cfdcb3f2ed9bcb659fbfbff62cd4920b2fe1"
+    },
+    {
+     "bytes": 76603,
+     "path": "air_temperature_na/legend.png",
+     "sha256": "aa30a7fcd65cb88b3f7f51c2ec7dc12639db2d4aa12d8a07c21974fd4a2b182f"
+    },
+    {
+     "bytes": 4729,
+     "path": "air_temperature_na/metadata.json",
+     "sha256": "b9f1751fd1bcbc00fb48466b207e16b690e82e1b05512686764708188ac496f3"
+    },
+    {
+     "bytes": 333905,
+     "path": "air_temperature_na_basin/current.png",
+     "sha256": "a7a8d96468f37b02e67acf6f3589d9a26b87a59d5f86a8e86dbb494813ddce2a"
+    },
+    {
+     "bytes": 88197,
+     "path": "air_temperature_na_basin/legend.png",
+     "sha256": "d6ed88c92b50cea2a823c5195144104451124f84745209dfb2e92a857474f1a5"
+    },
+    {
+     "bytes": 4580,
+     "path": "air_temperature_na_basin/metadata.json",
+     "sha256": "84e8e042171d8a79489c9753b43714a202394b4972c6041d42d70ccc8cea4aca"
+    },
+    {
+     "bytes": 1543403,
+     "path": "air_temperature_na_continental/current.png",
+     "sha256": "ae598ac198f47037eec1ae00ecd17d7fc5543e502e9149418e2d683bbde41297"
+    },
+    {
+     "bytes": 87711,
+     "path": "air_temperature_na_continental/legend.png",
+     "sha256": "ae76f55530444b9256f3957547b4fa2f862f1f84c608052a836e0cecdcacf336"
+    },
+    {
+     "bytes": 4791,
+     "path": "air_temperature_na_continental/metadata.json",
+     "sha256": "4891dfc5214e2d45b7826df51ffce8ecc9750f92413187ec84eb5831ae84abb8"
+    },
+    {
+     "bytes": 1810232,
+     "path": "air_temperature_na_global/current.png",
+     "sha256": "ab7d4117489b96a1429489234120cfdcb3f2ed9bcb659fbfbff62cd4920b2fe1"
+    },
+    {
+     "bytes": 4694,
+     "path": "air_temperature_na_global/metadata.json",
+     "sha256": "04025c3d49fbc85d004013461a586c83021af881ab50eb95c5b018f5bba0d2ad"
+    },
+    {
+     "bytes": 328267,
+     "path": "aurora_global/current.png",
+     "sha256": "206c9e70650509ca55530f3f4c09aee63d0314e7b586c1ac25b6afd8d481373b"
+    },
+    {
+     "bytes": 19866,
+     "path": "aurora_global/legend.png",
+     "sha256": "2debed4e832e16236e47332b14b17134acf6c63accdf41ead17cc314a08b7722"
+    },
+    {
+     "bytes": 3651,
+     "path": "aurora_global/metadata.json",
+     "sha256": "851601313e36398e582aaf754960b672a9e830197c9f5856acf4d943257d4a32"
+    },
+    {
+     "bytes": 8292,
+     "path": "bacteria/current.png",
+     "sha256": "9de56bac947e19a80b527ec2c8d035c2f7f6e930f5b9254bd657c5d9966ca1b2"
+    },
+    {
+     "bytes": 21987,
+     "path": "bacteria/legend.png",
+     "sha256": "fc99cf11e0f47c23d49f62276a459356676a858ae0095b2b762bc1537e5b9ae2"
+    },
+    {
+     "bytes": 19237,
+     "path": "bacteria/metadata.json",
+     "sha256": "c8ffc825c276c0fa3182341cfe7dd19d5879d9a9f96df187d57b67f64822609e"
+    },
+    {
+     "bytes": 101610,
+     "path": "chlorophyll/current.png",
+     "sha256": "feee3218c2f71231a035553b71de085edcffed3f0782e3459d1d470655214ba8"
+    },
+    {
+     "bytes": 82555,
+     "path": "chlorophyll/legend.png",
+     "sha256": "d6c28740190e9179261a5a05244232e46c08f6245d2fa522b25c1c5affe11155"
+    },
+    {
+     "bytes": 6332,
+     "path": "chlorophyll/metadata.json",
+     "sha256": "30bfdca02ebb923e8c3b97814ae9401496b1a770b6af63f4ec70dd4c61b5e914"
+    },
+    {
+     "bytes": 20403181,
+     "path": "cloud_cover_na/current.png",
+     "sha256": "9baba67b77345a467d60653df637624da022c12f873ad51870d287cd380a509a"
+    },
+    {
+     "bytes": 17126,
+     "path": "cloud_cover_na/legend.png",
+     "sha256": "6731004295500035d539400c7aef04f4a672cddd3f5f0be9c953c2ed62e185e1"
+    },
+    {
+     "bytes": 6130,
+     "path": "cloud_cover_na/metadata.json",
+     "sha256": "cb37235b2db79d890562de08be9c7bc6a2901c6c9f3d0c4c04fc626944e90342"
+    },
+    {
+     "bytes": 249230,
+     "path": "cloud_cover_na/provenance.png",
+     "sha256": "d14ce7b91a6d620508f3585c32fb19b94f3ff9bfee6b7f5c0fac73d27cb0bd9d"
+    },
+    {
+     "bytes": 1114770,
+     "path": "cloud_cover_na_basin/current.png",
+     "sha256": "08be9098385d88b0d1d449bfdcaba181549123630c8f135cedbb5dbdbc5fc844"
+    },
+    {
+     "bytes": 17126,
+     "path": "cloud_cover_na_basin/legend.png",
+     "sha256": "6731004295500035d539400c7aef04f4a672cddd3f5f0be9c953c2ed62e185e1"
+    },
+    {
+     "bytes": 6081,
+     "path": "cloud_cover_na_basin/metadata.json",
+     "sha256": "377ca9a56a531a3ed06d2edc77e50164ac2e776c821dd382da22bcaae8d304b7"
+    },
+    {
+     "bytes": 12156459,
+     "path": "cloud_cover_na_continental/current.png",
+     "sha256": "f76d2215c0fc2d67562f93490afa23edc533920d703d6e7c4691add0afb87637"
+    },
+    {
+     "bytes": 21136,
+     "path": "cloud_cover_na_continental/legend.png",
+     "sha256": "3ac85cc54e2826ff8510487b93ad1048c8b3c633e928afd952d35122fcc319ca"
+    },
+    {
+     "bytes": 6740,
+     "path": "cloud_cover_na_continental/metadata.json",
+     "sha256": "35fdc04512fca1469b5871f508a03b29a947743a12fbddac387273a020bf49ab"
+    },
+    {
+     "bytes": 20403181,
+     "path": "cloud_cover_na_global/current.png",
+     "sha256": "9baba67b77345a467d60653df637624da022c12f873ad51870d287cd380a509a"
+    },
+    {
+     "bytes": 17126,
+     "path": "cloud_cover_na_global/legend.png",
+     "sha256": "6731004295500035d539400c7aef04f4a672cddd3f5f0be9c953c2ed62e185e1"
+    },
+    {
+     "bytes": 6462,
+     "path": "cloud_cover_na_global/metadata.json",
+     "sha256": "d500395f61fe4250bc5ffaf12c6a3894c29cd85e713da51f7a06546de98d45cd"
+    },
+    {
+     "bytes": 586140,
+     "path": "dew_point/current.png",
+     "sha256": "3c4e99c348405f7b424c2c9de89a5febc7329710b78aa8311d23c40a97723f0e"
+    },
+    {
+     "bytes": 19153,
+     "path": "dew_point/legend.png",
+     "sha256": "5fbf2a77ab20f62ae4618124cad62f76d26f3f660dedbc88a98bacaf28dad3c0"
+    },
+    {
+     "bytes": 4198,
+     "path": "dew_point/metadata.json",
+     "sha256": "02c46708a4d738b929c1567b7874f5ab0c0eb588393664784621e1ab20736c96"
+    },
+    {
+     "bytes": 172282,
+     "path": "fog/current.png",
+     "sha256": "9f38f128f881308fa428b718026b7f35542e22e23c986815ab5711c70046d0d1"
+    },
+    {
+     "bytes": 21345,
+     "path": "fog/legend.png",
+     "sha256": "07a2c0886c317e610b2593d299a52c0ee9b6d0a691eb755491f989fd00e93435"
+    },
+    {
+     "bytes": 6411,
+     "path": "fog/metadata.json",
+     "sha256": "07816df034be2b9927d1b4e0c14fc9de4839bd9aa00015dd2be0048e6ab6d6b7"
+    },
+    {
+     "bytes": 241645,
+     "path": "gamefish_brown_trout/current.png",
+     "sha256": "578a38a4f0ef44b4e80a390e214ce04c3dfdd813c09b2bd9a0fb7d0ef434dfc1"
+    },
+    {
+     "bytes": 24374,
+     "path": "gamefish_brown_trout/legend.png",
+     "sha256": "f01afeb452480d9c9e3ea042677a769d49866e3b39537b8c8d514ba569bb469a"
+    },
+    {
+     "bytes": 3101,
+     "path": "gamefish_brown_trout/metadata.json",
+     "sha256": "1f0f06c6d59949a8ce72a8091502bd6de9ee3726a04112d050ab71ddf24d4f18"
+    },
+    {
+     "bytes": 297094,
+     "path": "gamefish_burbot/current.png",
+     "sha256": "ebfc1979fc5967b704072739a6638e5b118bf7c4c4da75e153d5c0e10278fe7d"
+    },
+    {
+     "bytes": 23687,
+     "path": "gamefish_burbot/legend.png",
+     "sha256": "ad0f216f13dc80c2fe56201702d07e8671bc412fef085612478f4d71358b6cb4"
+    },
+    {
+     "bytes": 3085,
+     "path": "gamefish_burbot/metadata.json",
+     "sha256": "8bf2abf164f047a0af3a45ef272a6b6ed2279cd4fa53c2f137ea87317ae17389"
+    },
+    {
+     "bytes": 205826,
+     "path": "gamefish_chinook_salmon/current.png",
+     "sha256": "a53c2dcb85db3f087e7e9594e16431c1dc61179a5b37d01cadc0e75ac12ea237"
+    },
+    {
+     "bytes": 24618,
+     "path": "gamefish_chinook_salmon/legend.png",
+     "sha256": "4d373791284564ece41772fadab057ad54b7c39757289391d96a22d2b85bec7a"
+    },
+    {
+     "bytes": 3103,
+     "path": "gamefish_chinook_salmon/metadata.json",
+     "sha256": "29c035d07942a632a65febc86bf2c15b7e4825bdbaa08ec0c5ebfea9e0fc6ef2"
+    },
+    {
+     "bytes": 215345,
+     "path": "gamefish_cisco/current.png",
+     "sha256": "5a726d65c89f19db46331b71f3494a7a25ae4d7feb1c87251c7daef29f6e2778"
+    },
+    {
+     "bytes": 25336,
+     "path": "gamefish_cisco/legend.png",
+     "sha256": "aed8c734e27bf1374ba42bd6b9cd87032c1a595221947ebb4a097074cf601ed3"
+    },
+    {
+     "bytes": 3095,
+     "path": "gamefish_cisco/metadata.json",
+     "sha256": "3478a99e37cf72ebff6e185a3dd6ed0b6652212423198261b510b497f9712ffd"
+    },
+    {
+     "bytes": 204051,
+     "path": "gamefish_coho_salmon/current.png",
+     "sha256": "86a63d480aab73c2a502485ea41aefbb60a68bc41ea7f266ebcd1bbd30c874d9"
+    },
+    {
+     "bytes": 24371,
+     "path": "gamefish_coho_salmon/legend.png",
+     "sha256": "1cc1b17f245aef1cda731c08458776eaca3823690368a9c8f2e29257e7909039"
+    },
+    {
+     "bytes": 3099,
+     "path": "gamefish_coho_salmon/metadata.json",
+     "sha256": "a2f6426720448fb1008b061373b7169162a382f2d224b74accb8a28b2ba66777"
+    },
+    {
+     "bytes": 190958,
+     "path": "gamefish_lake_sturgeon/current.png",
+     "sha256": "8dbeb05d634cea199ef9bcd5f1a6ff2975454b4afb5d7601ee50bc46dfdac835"
+    },
+    {
+     "bytes": 24870,
+     "path": "gamefish_lake_sturgeon/legend.png",
+     "sha256": "6dc0c3f34c6df49bdc939aff70dc4e440beac688c3ad33e4567f6a8648c05196"
+    },
+    {
+     "bytes": 3095,
+     "path": "gamefish_lake_sturgeon/metadata.json",
+     "sha256": "17a76abeb30d99295ee95f60627ae04b4c00bedf8f86d8d261884bf05d290aa9"
+    },
+    {
+     "bytes": 261262,
+     "path": "gamefish_lake_trout/current.png",
+     "sha256": "ccaabf514f03a69e9d0ab5c9de01f667a12e06bff413a01950acfc46f4121b9f"
+    },
+    {
+     "bytes": 24622,
+     "path": "gamefish_lake_trout/legend.png",
+     "sha256": "8cb6847fe5819889c6526b00b1816b91e9ceddb0928f5dd83fd46211a5061c4b"
+    },
+    {
+     "bytes": 3097,
+     "path": "gamefish_lake_trout/metadata.json",
+     "sha256": "2a63ce0ed071703c5624ba617d302e4984e3e9efad76d1c747951d4ce82b9a71"
+    },
+    {
+     "bytes": 207679,
+     "path": "gamefish_lake_whitefish/current.png",
+     "sha256": "f3027fe538623608a74137ccc4062275aa0f8ee17b45c805bc056840093d4073"
+    },
+    {
+     "bytes": 24616,
+     "path": "gamefish_lake_whitefish/legend.png",
+     "sha256": "0dad84660de91a2e59bf7f444b08864b433001acfa6b8882c99dd92a6cc7a0ed"
+    },
+    {
+     "bytes": 3099,
+     "path": "gamefish_lake_whitefish/metadata.json",
+     "sha256": "738d76ec1c257f1d0503ac546f6887a2d599600cce8a843034225ca4776ab827"
+    },
+    {
+     "bytes": 221772,
+     "path": "gamefish_largemouth_bass/current.png",
+     "sha256": "c13f2450695578b70835c939065d9d9da589aa6d7742707f3702ec534d99b9b1"
+    },
+    {
+     "bytes": 24782,
+     "path": "gamefish_largemouth_bass/legend.png",
+     "sha256": "2aa611d971ff7fa4ef1f0bb53d3733bd8474f8dbe2321f06e036add7e199f4f7"
+    },
+    {
+     "bytes": 3095,
+     "path": "gamefish_largemouth_bass/metadata.json",
+     "sha256": "35ef412f92a328aaf662e7c7f11310c9c8ac55fa64e3aebcf38f7902815b36f1"
+    },
+    {
+     "bytes": 226658,
+     "path": "gamefish_muskellunge/current.png",
+     "sha256": "e89382a3a3afc7853ca4a1bf56c2fa2751b9c13f03b7490c0c6a6a4823a27296"
+    },
+    {
+     "bytes": 24432,
+     "path": "gamefish_muskellunge/legend.png",
+     "sha256": "a3fadb44a7fb86bb845668054a5e3258116d9c46fe3e8a21c74a483f8cbaf4e1"
+    },
+    {
+     "bytes": 3089,
+     "path": "gamefish_muskellunge/metadata.json",
+     "sha256": "03a0a2d1c08c545d7799e3775a66544659489d0a198152c07c56621725bfcf72"
+    },
+    {
+     "bytes": 225620,
+     "path": "gamefish_northern_pike/current.png",
+     "sha256": "b544b8133e6a69ba1c64820be3f12236f0d112a7b68437ff1c2cd00ad70a8c66"
+    },
+    {
+     "bytes": 24352,
+     "path": "gamefish_northern_pike/legend.png",
+     "sha256": "d6188fa1c1f8cb6df9bef719c6fa9dd4aadca66131d6e845a858edf788dda2aa"
+    },
+    {
+     "bytes": 3092,
+     "path": "gamefish_northern_pike/metadata.json",
+     "sha256": "75033840cc4618ea36987a1bbaa0bad23afb65f648a69422d0e84415dc49afa7"
+    },
+    {
+     "bytes": 224706,
+     "path": "gamefish_sauger/current.png",
+     "sha256": "158c83fccef18ebfa648d1e93f9ade0199ad692fb386866a011ba693b2806e5b"
+    },
+    {
+     "bytes": 24089,
+     "path": "gamefish_sauger/legend.png",
+     "sha256": "c03c38103a7d3aece1e47b8a0823998b324de39b746a7be5357860a2d55dcf55"
+    },
+    {
+     "bytes": 3084,
+     "path": "gamefish_sauger/metadata.json",
+     "sha256": "4f16ac7378e0fd5d26708d1ae1b18c1a3c83dfa132b0ad403f583ab829be4f18"
+    },
+    {
+     "bytes": 224592,
+     "path": "gamefish_smallmouth_bass/current.png",
+     "sha256": "b1b02680711a50613672aba73724817d31c6b2981d61d070e97193e8e744bb8f"
+    },
+    {
+     "bytes": 24498,
+     "path": "gamefish_smallmouth_bass/legend.png",
+     "sha256": "28af0b19fd1684fd74dbffaadf935e0a5c019744bc94a7dc3ec57e1499327d07"
+    },
+    {
+     "bytes": 3097,
+     "path": "gamefish_smallmouth_bass/metadata.json",
+     "sha256": "d7b372210d2c5b731c9e293fd94f36076ea1e532720d71850640427365a642c4"
+    },
+    {
+     "bytes": 204033,
+     "path": "gamefish_steelhead/current.png",
+     "sha256": "f398fecae6d365e3020b7cd407eb7ea5cd9d74308c5e795eefaebd5b938928d7"
+    },
+    {
+     "bytes": 24003,
+     "path": "gamefish_steelhead/legend.png",
+     "sha256": "36bfbdfd2bc374b4ee14e3aaca67b653845db30f1e0e70eb8b4700a723744dac"
+    },
+    {
+     "bytes": 3086,
+     "path": "gamefish_steelhead/metadata.json",
+     "sha256": "67fce546a61890b70c16306b074eff9d0cb80fbba97359195677c22875710ac6"
+    },
+    {
+     "bytes": 198162,
+     "path": "gamefish_walleye/current.png",
+     "sha256": "fcc3ed6d896982f5497acc97144dd71e0329c6d8266850669a590b8dd7a55c7b"
+    },
+    {
+     "bytes": 24190,
+     "path": "gamefish_walleye/legend.png",
+     "sha256": "adabde26c9ffb67838b871621cabe4924a4c9866186b92ba5e6f85de0ec279b3"
+    },
+    {
+     "bytes": 3084,
+     "path": "gamefish_walleye/metadata.json",
+     "sha256": "ea080fa4c2511c50d554ef531cf6316bd46286f51f067bfd061220a9ad17e969"
+    },
+    {
+     "bytes": 200471,
+     "path": "gamefish_yellow_perch/current.png",
+     "sha256": "df37759702b1c24ac05eaf45e17ca84f5178956bad3bb1208034fd3d3a6edf60"
+    },
+    {
+     "bytes": 24733,
+     "path": "gamefish_yellow_perch/legend.png",
+     "sha256": "c6e002d838b7aca01772a3a59d1d508a9ce200ab7ad72443fcbda6ddb82f9ff0"
+    },
+    {
+     "bytes": 3089,
+     "path": "gamefish_yellow_perch/metadata.json",
+     "sha256": "84256718343a55a42edb9c6450ffd9eed528f4b7768551e39c193cc837f55c4b"
+    },
+    {
+     "bytes": 1360987,
+     "path": "humidity/current.png",
+     "sha256": "b0d0d017da206f114de1a8115105c05852e5c5000dda2aa8245362faf52d9ad4"
+    },
+    {
+     "bytes": 17957,
+     "path": "humidity/legend.png",
+     "sha256": "a5f7faa18eac04b6a91af4be5ab802a6a6808521dbc0e5eeaf5be2ae4c95f096"
+    },
+    {
+     "bytes": 4027,
+     "path": "humidity/metadata.json",
+     "sha256": "47b449a7c20d704a0f1fe4d7327a9ffc4967855a458e602e37e9621246fe6308"
+    },
+    {
+     "bytes": 25767,
+     "path": "ice_coverage/current.png",
+     "sha256": "481be7aa82294a2a99155c1e0799f3b0cd8b2a31150397d944eeb77b43ddb0a6"
+    },
+    {
+     "bytes": 17325,
+     "path": "ice_coverage/legend.png",
+     "sha256": "0a2537dfb89b64b8731301d346ac9fbf1e59636319b1bc784718ab975d280650"
+    },
+    {
+     "bytes": 3467,
+     "path": "ice_coverage/metadata.json",
+     "sha256": "b3ce3310bf3d6993fafd65e9bcd3180730ba47692c9d51848c3cc9051700e129"
+    },
+    {
+     "bytes": 8292,
+     "path": "ice_thickness/current.png",
+     "sha256": "9de56bac947e19a80b527ec2c8d035c2f7f6e930f5b9254bd657c5d9966ca1b2"
+    },
+    {
+     "bytes": 17278,
+     "path": "ice_thickness/legend.png",
+     "sha256": "fa72a47fa38aee85511c95ef766b6be33e27473389a925bf2299c986edf0813d"
+    },
+    {
+     "bytes": 3870,
+     "path": "ice_thickness/metadata.json",
+     "sha256": "0f67eef0cd4f600d2c1a147a9a42bcb385eff798b038f11ecca62dcf39a45c87"
+    },
+    {
+     "bytes": 8292,
+     "path": "ice_type/current.png",
+     "sha256": "9de56bac947e19a80b527ec2c8d035c2f7f6e930f5b9254bd657c5d9966ca1b2"
+    },
+    {
+     "bytes": 78860,
+     "path": "ice_type/legend.png",
+     "sha256": "603103088442066f1e96474582f7583247ea5440a99814c42b3534e8721e5d3c"
+    },
+    {
+     "bytes": 9960,
+     "path": "ice_type/metadata.json",
+     "sha256": "acf6d9920a0c7c8145c2351633b1c6da1727bfe0fe88b32475d4a9e415e74cc9"
+    },
+    {
+     "bytes": 19854,
+     "path": "index.html",
+     "sha256": "92238e8aade9f590791719f372c8833ef6bc75122c1e9808e796a737b2c66bad"
+    },
+    {
+     "bytes": 2903,
+     "path": "kml/BROWN_TROUT_LIVE.kml",
+     "sha256": "2898c7a986ce23d98f2d26a91890bb759d6f5be07a869f1fd12e439718f57ee4"
+    },
+    {
+     "bytes": 2866,
+     "path": "kml/BURBOT_LIVE.kml",
+     "sha256": "398ec93eeba067cecc55ebdd947f0d30b89639adf5c904c0a10a2f0c61094b95"
+    },
+    {
+     "bytes": 2922,
+     "path": "kml/CHINOOK_SALMON_LIVE.kml",
+     "sha256": "f4254e9c2e79c69a58c0d3dbf336f15772440d1b0ee72eb1565d4abee2e37e98"
+    },
+    {
+     "bytes": 2919,
+     "path": "kml/CISCO_LIVE.kml",
+     "sha256": "3ca603eb63a0b2eecc2b309cc400dd6e833d8505a3387f562878df6783c8efad"
+    },
+    {
+     "bytes": 2903,
+     "path": "kml/COHO_SALMON_LIVE.kml",
+     "sha256": "5325dbaea38acc2a205fa3f59b4edb5ab3cca704487ad862fc4d14ee26878cb2"
+    },
+    {
+     "bytes": 2329,
+     "path": "kml/Global_Live_Ovation_Aurora_Forecast.kml",
+     "sha256": "5998d45b81e633fdeb6c009de1a8a99a198635116034f7022f81672b4b7f3ffc"
+    },
+    {
+     "bytes": 2596,
+     "path": "kml/Great_Lakes_Live_Air_Quality.kml",
+     "sha256": "8a99fec2ca7d5e842581a4d8e6969747dae151700331d1e28415904cf1e5d064"
+    },
+    {
+     "bytes": 2567,
+     "path": "kml/Great_Lakes_Live_Atmospheric_Visibility.kml",
+     "sha256": "2981c678ee8443f0d52ba20fece0d7df00db9bd576919c76398da487062f8fcf"
+    },
+    {
+     "bytes": 2218,
+     "path": "kml/Great_Lakes_Live_Dew_Point.kml",
+     "sha256": "c0d22e4a277ee32e670b656181ec8ab1778872ce3806b39716cdfadfbee64057"
+    },
+    {
+     "bytes": 2915,
+     "path": "kml/Great_Lakes_Live_Fog_Risk.kml",
+     "sha256": "dca7e96d220e553a50cbbe3dbd7b6cb4bf5150c319f3addb3307f204ca779880"
+    },
+    {
+     "bytes": 1916,
+     "path": "kml/Great_Lakes_Live_Ice_Coverage.kml",
+     "sha256": "38cab47919ffe2c7d42a415cbb04214960c4638066ce7a903d98d178dfabf7b5"
+    },
+    {
+     "bytes": 1991,
+     "path": "kml/Great_Lakes_Live_Ice_Thickness.kml",
+     "sha256": "b2a05ccdbcd155a1a8428611015a00297585f16f99028c4393c52e423f8a5d94"
+    },
+    {
+     "bytes": 5708,
+     "path": "kml/Great_Lakes_Live_Ice_Type.kml",
+     "sha256": "05bc98884f6e2d537d84795ed4c750cb9d27fe8473b66724823127d20fa26726"
+    },
+    {
+     "bytes": 3023,
+     "path": "kml/Great_Lakes_Live_Leaf_Color.kml",
+     "sha256": "0893ecdbc35412791a1eb474572bc7f86bf47dbeb93b960e5ab628d4842a9c61"
+    },
+    {
+     "bytes": 3429,
+     "path": "kml/Great_Lakes_Live_Light_Pollution.kml",
+     "sha256": "db662c1f4a54a9a5becf6d60a59ccabbf5cbaf27b0a2d9d2fd585d636ba591ec"
+    },
+    {
+     "bytes": 2212,
+     "path": "kml/Great_Lakes_Live_Relative_Humidity.kml",
+     "sha256": "721970db78d12d2ab967480c650463fab4f1ee813bab1705d86237b6fd9e8ec0"
+    },
+    {
+     "bytes": 2138,
+     "path": "kml/Great_Lakes_Live_Snow_Coverage.kml",
+     "sha256": "22bba05d0ecb0e8cc1c74dd3c33c9c2ba19b15194a3983c80a662038159a188e"
+    },
+    {
+     "bytes": 2833,
+     "path": "kml/Great_Lakes_Live_Solar_Radiation.kml",
+     "sha256": "5657a193c4c29b1e7d6376ead494cd4f6f9dcac38f2cb1cfa380eeba0ce64d92"
+    },
+    {
+     "bytes": 3063,
+     "path": "kml/Great_Lakes_Live_Surface_Currents.kml",
+     "sha256": "11cdd5bc5ca1a0edd67de92c45301d1a0d35efa519614ac0e8de0c9d880e9d5f"
+    },
+    {
+     "bytes": 2423,
+     "path": "kml/Great_Lakes_Live_Surface_Pressure.kml",
+     "sha256": "c9530ef0f44805c89a846d9fa3180312720b83adafadb6e77b580066dda5fce4"
+    },
+    {
+     "bytes": 2035,
+     "path": "kml/Great_Lakes_Live_UV_Index.kml",
+     "sha256": "283dc2b04b3f6a01386fa9cb5e092391da7bc05a245d909f697c25d73ea1ac80"
+    },
+    {
+     "bytes": 2326,
+     "path": "kml/Great_Lakes_Live_Water_Clarity_Turbidity.kml",
+     "sha256": "2e84fec03cbd51f33859910cf597d1054c40d758822e08e10cb666df11eb1dd5"
+    },
+    {
+     "bytes": 3268,
+     "path": "kml/Great_Lakes_Live_Water_Quality.kml",
+     "sha256": "858116bb2a3c842254c1ce39692400d2a11173f2f884fc128c94eb820a1bc0e2"
+    },
+    {
+     "bytes": 2466,
+     "path": "kml/Great_Lakes_Live_Water_Temperature.kml",
+     "sha256": "e5e443746356628f8f303731df8903d1bda604aced808d95f5b80f9373eb016f"
+    },
+    {
+     "bytes": 2723,
+     "path": "kml/Great_Lakes_Live_Wave_Direction.kml",
+     "sha256": "2fe4ad3066fcc841ba92542a993d01ad350f6989284035250b5d95c6d164d66a"
+    },
+    {
+     "bytes": 3851,
+     "path": "kml/Great_Lakes_Live_Wave_Height.kml",
+     "sha256": "2ca7bd591a97cf81d3e9960f864603f71c8f037f9f36274af60aa05f44772308"
+    },
+    {
+     "bytes": 2718,
+     "path": "kml/Great_Lakes_Live_Wave_Height_Period_Direction.kml",
+     "sha256": "7b40ab2ee09f5a71481bed85b8e8821d601700a7cd9c695caf0c8d27781d7f27"
+    },
+    {
+     "bytes": 2917,
+     "path": "kml/LAKE_STURGEON_LIVE.kml",
+     "sha256": "df6628bf44764afdb7dc9097a29bd23af347427b6c0cee68a94412ad92974f20"
+    },
+    {
+     "bytes": 2896,
+     "path": "kml/LAKE_TROUT_LIVE.kml",
+     "sha256": "291eabb9c10011688e1970228e42a812159c7591ab6feb3a5e6ab08b07ac7c3d"
+    },
+    {
+     "bytes": 2924,
+     "path": "kml/LAKE_WHITEFISH_LIVE.kml",
+     "sha256": "a5f626b621f9fe0996a4a63af706851047ee366251db3817b12ffba7ce51be38"
+    },
+    {
+     "bytes": 2927,
+     "path": "kml/LARGEMOUTH_BASS_LIVE.kml",
+     "sha256": "83ecdfe088c20fe12535710f46003bf772a7341d2609794af22dca446f680265"
+    },
+    {
+     "bytes": 2901,
+     "path": "kml/MUSKELLUNGE_LIVE.kml",
+     "sha256": "74d4142e67bc0440fbf2d5d8986a3810e52b632e1305382671eb2e4374e80bc8"
+    },
+    {
+     "bytes": 2915,
+     "path": "kml/NORTHERN_PIKE_LIVE.kml",
+     "sha256": "86027f6c8cca001addea898cd1e0a4349059cc4f49a6b5d1fb3acf395a208263"
+    },
+    {
+     "bytes": 2966,
+     "path": "kml/North_America_Live_Air_Temperature.kml",
+     "sha256": "4ab20f7a0abce637e72289dfa4d7a2e11ae05f2453ca6b8522086a55b663b00c"
+    },
+    {
+     "bytes": 2259,
+     "path": "kml/North_America_Live_Cloud_Cover.kml",
+     "sha256": "b9a1aa607709b1b3bb39af1b21b1c6af423fbf7043d538811b04e5c77edff84e"
+    },
+    {
+     "bytes": 4265,
+     "path": "kml/North_America_Live_Precipitation.kml",
+     "sha256": "c585872cc914514340ed3645472f642a7603d2245cfee34fff819f99709638be"
+    },
+    {
+     "bytes": 2010,
+     "path": "kml/North_America_Live_Wind.kml",
+     "sha256": "cf774af34672eb0ac452397885b372cb72e83bcdadc040ee97e2e61d683e2936"
+    },
+    {
+     "bytes": 2868,
+     "path": "kml/SAUGER_LIVE.kml",
+     "sha256": "779e52ff2b1325f02cd6600445245abda9183453858eae4de1b224c1a4c9c979"
+    },
+    {
+     "bytes": 2929,
+     "path": "kml/SMALLMOUTH_BASS_LIVE.kml",
+     "sha256": "987a47dc01ef2a727122b9b18ca2b4720d755fc9cc0123adc45aa87581e452c7"
+    },
+    {
+     "bytes": 2887,
+     "path": "kml/STEELHEAD_LIVE.kml",
+     "sha256": "2870ee6182e37e9dee2fad8428cbb21376117a743aef0c818126905cef22135e"
+    },
+    {
+     "bytes": 2875,
+     "path": "kml/WALLEYE_LIVE.kml",
+     "sha256": "177329238247d5ecd77f1d9fc7f92af7462cd7c920a4d03e5c186ddcf3c09bb5"
+    },
+    {
+     "bytes": 2910,
+     "path": "kml/YELLOW_PERCH_LIVE.kml",
+     "sha256": "fa9ea0193aa5295c56b1668c322a3e79b50b26ce1354c1bfc51393eee5505dda"
+    },
+    {
+     "bytes": 2986,
+     "path": "kml/live/BROWN_TROUT_LIVE.kml",
+     "sha256": "1770c3a2e1f57eabac0ecb3c8c45d6180fd5f4b88339ab7c38c5b59724d3526a"
+    },
+    {
+     "bytes": 2960,
+     "path": "kml/live/BURBOT_LIVE.kml",
+     "sha256": "c40b56de580187931b10149c7717648631d6de145789ad230ba427a731c95641"
+    },
+    {
+     "bytes": 3000,
+     "path": "kml/live/CHINOOK_SALMON_LIVE.kml",
+     "sha256": "0129304f7e582dfe2c732bc2ef1d1517b6c8884168008f0e7cd884f049c6210c"
+    },
+    {
+     "bytes": 3000,
+     "path": "kml/live/CISCO_LIVE.kml",
+     "sha256": "31eb5fa4dc5c6c6fa6fba2c322109c1b2c0c1f4aa235d2ad3a636ed86dfccfc5"
+    },
+    {
+     "bytes": 2986,
+     "path": "kml/live/COHO_SALMON_LIVE.kml",
+     "sha256": "ff08c386d15e18b0f6a8c29b85952a66793ce84ad21a0c03721caf423e8a8ef2"
+    },
+    {
+     "bytes": 2810,
+     "path": "kml/live/Global_Live_Ovation_Aurora_Forecast.kml",
+     "sha256": "92296fa767e75c152fac558fdcf17d4e51691b1a5d0732a3251a38b1638e2537"
+    },
+    {
+     "bytes": 4260,
+     "path": "kml/live/Great_Lakes_Live_Air_Quality.kml",
+     "sha256": "4d15a3cabf05dd3dd0a22a460c9379b1db7ecffa4035aaa98fb1c4c64e93df0d"
+    },
+    {
+     "bytes": 3837,
+     "path": "kml/live/Great_Lakes_Live_Atmospheric_Visibility.kml",
+     "sha256": "4f96a06de3e586a25452f852a2d335326f764d3238407e50f66442711d723927"
+    },
+    {
+     "bytes": 4019,
+     "path": "kml/live/Great_Lakes_Live_Chlorophyll.kml",
+     "sha256": "21ac5f0e4b6aa3e7e180a8e086449ee4e794a22163b20550fa9a1633ec5ecd76"
+    },
+    {
+     "bytes": 3534,
+     "path": "kml/live/Great_Lakes_Live_Dew_Point.kml",
+     "sha256": "7055312677b0ba69000341f2b98295f579d6cf01c3d6b73d8454f32d537353e7"
+    },
+    {
+     "bytes": 4893,
+     "path": "kml/live/Great_Lakes_Live_Fog_Risk.kml",
+     "sha256": "9c6cbe67d8c282c2f4e20c735c573914d1d5291c8ceb3276fd0c66a48a48b78a"
+    },
+    {
+     "bytes": 2575,
+     "path": "kml/live/Great_Lakes_Live_Ice_Coverage.kml",
+     "sha256": "e69d9b421ee487804aab3775b129dda53723c2f2c979d10a06285a5271e91553"
+    },
+    {
+     "bytes": 2530,
+     "path": "kml/live/Great_Lakes_Live_Ice_Thickness.kml",
+     "sha256": "0b95034571be7d23571d54285c39743ebdaaf78497b027e4a5258e8d1131124d"
+    },
+    {
+     "bytes": 6235,
+     "path": "kml/live/Great_Lakes_Live_Ice_Type.kml",
+     "sha256": "4d163cc0e019428e59d88396638ee58f558b225455ebf5abdf601b116bf85a9a"
+    },
+    {
+     "bytes": 3588,
+     "path": "kml/live/Great_Lakes_Live_Leaf_Color.kml",
+     "sha256": "a77face59c33977f6ac536f6205ea6ab254b6e16d494ce625d36fdf46b44efc2"
+    },
+    {
+     "bytes": 5203,
+     "path": "kml/live/Great_Lakes_Live_Light_Pollution.kml",
+     "sha256": "0f68a24469bb2ebd6e112de0e9f290da937cf7eafb8b6af5ff3df005147a85d1"
+    },
+    {
+     "bytes": 3479,
+     "path": "kml/live/Great_Lakes_Live_Relative_Humidity.kml",
+     "sha256": "2722b330fb070be451b29bf9ca0b1f868be6aa7ccddd10bcd909dbba723b3507"
+    },
+    {
+     "bytes": 2846,
+     "path": "kml/live/Great_Lakes_Live_Snow_Coverage.kml",
+     "sha256": "e613f9fb030f10c0ed153d330ab10d1b5f6857368b1c02faad6fb14b1235b3f7"
+    },
+    {
+     "bytes": 3961,
+     "path": "kml/live/Great_Lakes_Live_Solar_Radiation.kml",
+     "sha256": "af375e2194176301a56aa5feea2925be9f971fe4b808a4444d2fd2473f6dcbed"
+    },
+    {
+     "bytes": 4387,
+     "path": "kml/live/Great_Lakes_Live_Surface_Currents.kml",
+     "sha256": "cebf4d4686a35944fbf626e02462257e37486be35cda5bc43e860735aa2ebae0"
+    },
+    {
+     "bytes": 3100,
+     "path": "kml/live/Great_Lakes_Live_Surface_Pressure.kml",
+     "sha256": "b2aadcd682b85f5bd6b94047512a2f6022f025cb9dc4e320491f046d2e2581ed"
+    },
+    {
+     "bytes": 3070,
+     "path": "kml/live/Great_Lakes_Live_UV_Index.kml",
+     "sha256": "3f3bf9c3b1646f4665d1c40fa14deaf17440c70ac2f3372ecdf2923f012b174b"
+    },
+    {
+     "bytes": 3615,
+     "path": "kml/live/Great_Lakes_Live_Water_Clarity_Turbidity.kml",
+     "sha256": "a6847338b6af24edf7a4472df39f3be0369d71b0fb130d1c6f940457f862ced7"
+    },
+    {
+     "bytes": 6984,
+     "path": "kml/live/Great_Lakes_Live_Water_Quality.kml",
+     "sha256": "d725c5005fcdf2fed538ba03fc7085236abc9531c86c7a0679cb48e11756e867"
+    },
+    {
+     "bytes": 11208,
+     "path": "kml/live/Great_Lakes_Live_Water_Temperature.kml",
+     "sha256": "f568cd85ec0bc7fdcc2782c7cf376cd82984d3bd13cb44bf7ec51de4f3128d9d"
+    },
+    {
+     "bytes": 3617,
+     "path": "kml/live/Great_Lakes_Live_Wave_Direction.kml",
+     "sha256": "43f61483b16946dc463d0f50d18ad6d635e6d925ac4d847c5cf43ed83a97b74d"
+    },
+    {
+     "bytes": 2656,
+     "path": "kml/live/Great_Lakes_Live_Wave_Height.kml",
+     "sha256": "f18cf39569ffcb510e513a0d81015da4f9c015e67ce939ee511b134aecf60535"
+    },
+    {
+     "bytes": 3102,
+     "path": "kml/live/Great_Lakes_Live_Wave_Height_Period_Direction.kml",
+     "sha256": "336838f168c1c41074b6830dd519caf37ca146027bde8705d9cd57dd751f3ffb"
+    },
+    {
+     "bytes": 2996,
+     "path": "kml/live/LAKE_STURGEON_LIVE.kml",
+     "sha256": "5b9fd60f2402f71eed100b08d16b3a91a434f5c4631878609d367a3a11e02ba8"
+    },
+    {
+     "bytes": 2981,
+     "path": "kml/live/LAKE_TROUT_LIVE.kml",
+     "sha256": "e93cf523ac21fedb012b89cbe0a929312feacb4f5c6946c80b126c397640ed2e"
+    },
+    {
+     "bytes": 3001,
+     "path": "kml/live/LAKE_WHITEFISH_LIVE.kml",
+     "sha256": "e8fe0a6370bc77ab89cb9288d5f948afc9389c3d76427c003e98c0757da925d0"
+    },
+    {
+     "bytes": 3004,
+     "path": "kml/live/LARGEMOUTH_BASS_LIVE.kml",
+     "sha256": "29d440eeb54f3eab6420586887d40bab4757e94a5d09cd8273fe2de37beef53f"
+    },
+    {
+     "bytes": 2985,
+     "path": "kml/live/MUSKELLUNGE_LIVE.kml",
+     "sha256": "44eb351e3e7e52329169f5ab4544b7455e35c5067ac943bd1b734be55956c01d"
+    },
+    {
+     "bytes": 2995,
+     "path": "kml/live/NORTHERN_PIKE_LIVE.kml",
+     "sha256": "a50b3ef44a64c88d165bb09a550835d43684c30524060bd644b358df84c89ce2"
+    },
+    {
+     "bytes": 5894,
+     "path": "kml/live/North_America_Live_Air_Temperature.kml",
+     "sha256": "8387d23782a87b500b78f5e0faaa9a0bd2f97469bca31b35b358910d191fcca2"
+    },
+    {
+     "bytes": 4391,
+     "path": "kml/live/North_America_Live_Cloud_Cover.kml",
+     "sha256": "1038620c5cc9205feb95d7a59d10fa61b591282f22bf317a8177768dece9dd3f"
+    },
+    {
+     "bytes": 6816,
+     "path": "kml/live/North_America_Live_Precipitation.kml",
+     "sha256": "bb9cd548b27e71682268c3f1f19e9bd2484e003ff99a59f61c94a68b72c1871e"
+    },
+    {
+     "bytes": 4280,
+     "path": "kml/live/North_America_Live_Wind.kml",
+     "sha256": "f8ed1f8a126d5fe901873f395eb971a068dff5bc5e0d816435ff34be0793786e"
+    },
+    {
+     "bytes": 2961,
+     "path": "kml/live/SAUGER_LIVE.kml",
+     "sha256": "7e1dddbe2fe30c9d9555ad739671205ed2d5f0e9a44f4a61dfc74e83bca608df"
+    },
+    {
+     "bytes": 3005,
+     "path": "kml/live/SMALLMOUTH_BASS_LIVE.kml",
+     "sha256": "939d305ac98fb69d371a9acdb5efbe68544cf17b2d273a844b3266c496352f09"
+    },
+    {
+     "bytes": 2975,
+     "path": "kml/live/STEELHEAD_LIVE.kml",
+     "sha256": "ac98b16cd6211212ce66e71c343c3eeb7927a3cb9cfb9f0aa514cf29ac8da91f"
+    },
+    {
+     "bytes": 2966,
+     "path": "kml/live/WALLEYE_LIVE.kml",
+     "sha256": "d21225238a9820f4d50468a6a933fc4c88f4e149dd886dda2281fec4794f07f7"
+    },
+    {
+     "bytes": 2991,
+     "path": "kml/live/YELLOW_PERCH_LIVE.kml",
+     "sha256": "0407fea8f091924b6ffb29909428d6c79a19596e7a7e5e7b6c6ae12aef4b5ea5"
+    },
+    {
+     "bytes": 3136525,
+     "path": "leaf_color/current.png",
+     "sha256": "277d92397508d7d84e693e14e326ef244f6bfa8d136988291a39562546cc53e1"
+    },
+    {
+     "bytes": 28356,
+     "path": "leaf_color/legend.png",
+     "sha256": "cc581999fd2fa0a97c83226e3998bb1c910997cbd3ceb5772e6ae4ea8453a547"
+    },
+    {
+     "bytes": 35069,
+     "path": "leaf_color/metadata.json",
+     "sha256": "a15bd4b9cd4c736a7b3bb396a30f6566cf85c8f0fe6b3809cdd6af85a96fe44c"
+    },
+    {
+     "bytes": 1151833,
+     "path": "light_pollution/current.png",
+     "sha256": "26dad8f9ea2353cb4c85ebc0d07702b8000b1f4145f0acef15eea4c26e488b08"
+    },
+    {
+     "bytes": 27239,
+     "path": "light_pollution/legend.png",
+     "sha256": "9bfd896a92b79661005d69def050269827e0446abb352bb8a2318fdb340cb980"
+    },
+    {
+     "bytes": 8396,
+     "path": "light_pollution/metadata.json",
+     "sha256": "625afecb8bece2367350baf87532031df38de876e650ffd56faff5220b0fe8d8"
+    },
+    {
+     "bytes": 488810,
+     "path": "precipitation_na/current.png",
+     "sha256": "2c04719a224dd0f0ae329e1de8434b197280d04c0e43d4339265cf7dae838787"
+    },
+    {
+     "bytes": 27505,
+     "path": "precipitation_na/legend.png",
+     "sha256": "b12ba0ead0e7d16d890469f052c3ba3fdd4f79d5287f119d7139d4a49063f5bf"
+    },
+    {
+     "bytes": 11523,
+     "path": "precipitation_na/metadata.json",
+     "sha256": "3e756718b90bd52a6f42d469a157773afb704918203cce79873c5f286bda1b9b"
+    },
+    {
+     "bytes": 157841,
+     "path": "precipitation_na_basin/current.png",
+     "sha256": "e61aa767b8ce794071edfd8aa21065d87ab343b15091e0279853e9658d4b5a82"
+    },
+    {
+     "bytes": 67757,
+     "path": "precipitation_na_basin/legend.png",
+     "sha256": "203913d51093321825a8b897e9c13f573d8b5376494254f302ba41da2d4324ef"
+    },
+    {
+     "bytes": 11392,
+     "path": "precipitation_na_basin/metadata.json",
+     "sha256": "34541b864b4e69dc9aa87da92b05363ce793f192c3a346086614e762e43a3f30"
+    },
+    {
+     "bytes": 289900,
+     "path": "precipitation_na_continental/current.png",
+     "sha256": "48d95e689eeead122d60e2c3053da288ada595a162dfd8e90f28f93c8399c5cc"
+    },
+    {
+     "bytes": 66948,
+     "path": "precipitation_na_continental/legend.png",
+     "sha256": "a8f84feaae5f29845e7faae7143baed6f3e6f2187161d614994857a1c0ed55b5"
+    },
+    {
+     "bytes": 11245,
+     "path": "precipitation_na_continental/metadata.json",
+     "sha256": "ba8a7d550c854d1fc8493301666b09bbfc27b10a0696f6e70b24968631472ff2"
+    },
+    {
+     "bytes": 488810,
+     "path": "precipitation_na_global/current.png",
+     "sha256": "2c04719a224dd0f0ae329e1de8434b197280d04c0e43d4339265cf7dae838787"
+    },
+    {
+     "bytes": 11147,
+     "path": "precipitation_na_global/metadata.json",
+     "sha256": "b7b86a76f14cf41578c12d7f3fbd959abba550aaaad492fdffbd0f0f009a9563"
+    },
+    {
+     "bytes": 933323,
+     "path": "snow_coverage/current.png",
+     "sha256": "9cfbe14ec5dea337ff9e1655b073283167155e5c1c39fb23ee6d2744de173886"
+    },
+    {
+     "bytes": 18472,
+     "path": "snow_coverage/legend.png",
+     "sha256": "ba6d188b2494f29140477525b8149cd3ab135e3a8d4cb4daf86a8ebb9549e1ca"
+    },
+    {
+     "bytes": 4228,
+     "path": "snow_coverage/metadata.json",
+     "sha256": "ea4e85e5a00386309364678992785d4994ba3bfe4b14964a73c15aa440341169"
+    },
+    {
+     "bytes": 139957,
+     "path": "solar_radiation/current.png",
+     "sha256": "9febaaa375507a68340b98e9a8ba87f64273b40a9c1ec069a1bd29979889183c"
+    },
+    {
+     "bytes": 20151,
+     "path": "solar_radiation/legend.png",
+     "sha256": "65b4882bb65662d4023ae4920fa3f2b15ae6bfc4940015e413a7cbf5955b0821"
+    },
+    {
+     "bytes": 5359,
+     "path": "solar_radiation/metadata.json",
+     "sha256": "571d69e9bac0aeeb0bb55342312861322e1aa539b771afe94ff2d27c370530a6"
+    },
+    {
+     "bytes": 586991,
+     "path": "surface_currents/current.png",
+     "sha256": "1c25d6b4852470c97196363abf522f88731f3c0dabe31266a9b1ed46c460dfc5"
+    },
+    {
+     "bytes": 21430,
+     "path": "surface_currents/legend.png",
+     "sha256": "507d1e30d473be7414a297eb4b50f795ffbd68dbdf5871a6c6ff1da6b68489a4"
+    },
+    {
+     "bytes": 8783,
+     "path": "surface_currents/metadata.json",
+     "sha256": "87ae3ea617ae5d47a241604006504a7d70fdf5f1eb0931de39be023da31e22ce"
+    },
+    {
+     "bytes": 132233,
+     "path": "surface_pressure/current.png",
+     "sha256": "9fc4f1c2d31234ec754d73a2f8ecc823d22301e7b1e036dd20ce0440ffff2bec"
+    },
+    {
+     "bytes": 19875,
+     "path": "surface_pressure/legend.png",
+     "sha256": "bfa589a9b9cb4e3d14acc12d59c8e904e04423acdafa723cede2ce6a6c3d6706"
+    },
+    {
+     "bytes": 3936,
+     "path": "surface_pressure/metadata.json",
+     "sha256": "67bd765075e91cceee7b891737942424bc42577d6e65be5d71b5a88e54862c8f"
+    },
+    {
+     "bytes": 13242,
+     "path": "uv_index/current.png",
+     "sha256": "77a7870639756a75db7d60ee543e5f6d6c70e4a81247418926eee941301ebd41"
+    },
+    {
+     "bytes": 22275,
+     "path": "uv_index/legend.png",
+     "sha256": "6d26b744c57fd457c4cbc1dc0826a94203d5c7050fc2d9d795f8ff4cd5772701"
+    },
+    {
+     "bytes": 4072,
+     "path": "uv_index/metadata.json",
+     "sha256": "4697bb8752ac3184175dc70a0583bd2d816f9c0070b745150d9d294448da50c8"
+    },
+    {
+     "bytes": 1023486,
+     "path": "visibility/current.png",
+     "sha256": "347fc3d706079b1bbcfbae98ec6e977718eda38750f6acbfaf6ef5cbdd702c52"
+    },
+    {
+     "bytes": 30612,
+     "path": "visibility/legend.png",
+     "sha256": "8d05c2d108831e5e0589a7fdd9d2739745e23fa5012f7d0a93eefd96cff55a66"
+    },
+    {
+     "bytes": 5966,
+     "path": "visibility/metadata.json",
+     "sha256": "b71d7350dbb527845283fe963ed4da4d36cfd7b0c71991d8d07709982f4d209c"
+    },
+    {
+     "bytes": 187302,
+     "path": "water_clarity/current.png",
+     "sha256": "076ce17daa31078c7d0c561be43fbe4768c66e20253c0ac092d71d94c3b16f73"
+    },
+    {
+     "bytes": 20066,
+     "path": "water_clarity/legend.png",
+     "sha256": "9f3ebd7789ca6ac6fb229073714eab420571a4034a0cbbdcc9786aaf0186011e"
+    },
+    {
+     "bytes": 5490,
+     "path": "water_clarity/metadata.json",
+     "sha256": "768386d8344be495b21354a50fe74f2db1582b814d8a293a98a39c04aed7ed68"
+    },
+    {
+     "bytes": 359170,
+     "path": "water_temperature/current.png",
+     "sha256": "fa8bfd6ec0e8a7dfa0d4131bb0be8c760fd4a5404158524ea8c7741884be2d7b"
+    },
+    {
+     "bytes": 17201,
+     "path": "water_temperature/legend.png",
+     "sha256": "9c43f3678f9f3cddea4b92ee7db70537de9a2bc150db2d993a02f244aac7a675"
+    },
+    {
+     "bytes": 15461,
+     "path": "water_temperature/metadata.json",
+     "sha256": "8b69931cc6414af9abb41e8db9bc97af157c0e4c327abb0cdc43b4182d658b93"
+    },
+    {
+     "bytes": 165618,
+     "path": "water_temperature_continental/current.png",
+     "sha256": "4c8c9cf0fa7fe12f74d7e2980567debcb2e17aba5ce09f3e4dfb388fcfbf99c0"
+    },
+    {
+     "bytes": 19708,
+     "path": "water_temperature_continental/legend.png",
+     "sha256": "cf475956e854cc1e6b50d0492ef96dd844b0281fe07eb9ed8916d43f66944051"
+    },
+    {
+     "bytes": 4519,
+     "path": "water_temperature_continental/metadata.json",
+     "sha256": "535f5f5bb1d3429f94966fbf970c2e7f7cc770d8ce3a740d88b92174a0a6d22a"
+    },
+    {
+     "bytes": 2010459,
+     "path": "water_temperature_global/current.png",
+     "sha256": "5236f7096b15ba9a9fc4bdc81f0f229a21267f77f51d9be37e95b8bde4ed1530"
+    },
+    {
+     "bytes": 17204,
+     "path": "water_temperature_global/legend.png",
+     "sha256": "6287358ab6b1e93a6e0d05f57259becdbe911b9fb95fc9ff1887f8096a08304b"
+    },
+    {
+     "bytes": 4602,
+     "path": "water_temperature_global/metadata.json",
+     "sha256": "b7f879dfa0aee2cad49d09bad3db3ee776fa75fb1ca5906da53dc03bfe764f1d"
+    },
+    {
+     "bytes": 286983,
+     "path": "wave_combined/current.png",
+     "sha256": "f1b103ca787d043ced90861613dbff1885838c3a7ac90858c3a0daee36db5037"
+    },
+    {
+     "bytes": 45253,
+     "path": "wave_combined/legend.png",
+     "sha256": "aec4a0912292126da4523ff1b10fbcb57e55c3b33c6dcdf269fad3a8baf6084e"
+    },
+    {
+     "bytes": 4245,
+     "path": "wave_combined/metadata.json",
+     "sha256": "c322571ac769a180f0e9bf144693aba9b99936d1d9579bc177e1d334b2bbfe0f"
+    },
+    {
+     "bytes": 303924,
+     "path": "wave_direction/current.png",
+     "sha256": "4cae89f5c749fd24e170e4035146070081b30363f1ff96a759ca6bd6addb2e4e"
+    },
+    {
+     "bytes": 20392,
+     "path": "wave_direction/legend.png",
+     "sha256": "581f417e0631afeab24bfa16f8415e1fcb7528f615faf8eb1965c08702d8bdf5"
+    },
+    {
+     "bytes": 5451,
+     "path": "wave_direction/metadata.json",
+     "sha256": "b66155b1ade5c69cf2fc8bd73bbb5c72cb7e675fd70f9b12aea791e96f1e93bf"
+    },
+    {
+     "bytes": 110145,
+     "path": "wave_height/current.png",
+     "sha256": "66132cd2ce3f71ea4f7c396c0a7fe45a442049cb53095f9dbd64fc99bbfc72e7"
+    },
+    {
+     "bytes": 35096,
+     "path": "wave_height/legend.png",
+     "sha256": "612bba222ef8bf55028968627f46f96d789bde4851edf48978cd6492f7a48a87"
+    },
+    {
+     "bytes": 4255,
+     "path": "wave_height/metadata.json",
+     "sha256": "e246ece035455d6ec7a52a5375b2c397b5429d1f0d4b855f2c9cff3981e03329"
+    },
+    {
+     "bytes": 1426939,
+     "path": "wind_global/current.png",
+     "sha256": "97eacbcd5e0ad3536e316566c5ed5b2cb35762235bd490fc5b23ed5f00f1a0f0"
+    },
+    {
+     "bytes": 1406,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_000.kml",
+     "sha256": "fdc7340415f64d8426eedadb8716228f71112c3fe4d6a8261b5996c583a1b81f"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_001.kml",
+     "sha256": "3f26bb9249059324cedce019fa3c7afad639708517a28ed958410c9a35f520ca"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_002.kml",
+     "sha256": "fe571eb3c28549d826394efed12469fdf024b1eef4aae39455708b2663475702"
+    },
+    {
+     "bytes": 1446,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_003.kml",
+     "sha256": "3ddd731960863b4ede03255eecfde288f6fb6e424e26421481a12764cedf505a"
+    },
+    {
+     "bytes": 1446,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_004.kml",
+     "sha256": "79b91a5e2e314f10bd95d4c949da09e38a98a50eee3a0be19f8fd3f0ba7f3e38"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_005.kml",
+     "sha256": "e2be43df4248fb6b9144935df0e451d4749800778bac401c121b109d8617a7e7"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_006.kml",
+     "sha256": "059766aac1824770aa2e71826d1daa26df9aa19524d9f0d6a50fdacde8da08e7"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_007.kml",
+     "sha256": "17081a628fd23716284f2f59d3df9605f0c30de99791cac4ee1eddfd5b48128a"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_008.kml",
+     "sha256": "1e7aef5cf9d4198772f391c2f914c8039fcad07f3f202f9a5751f30f21594f49"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_009.kml",
+     "sha256": "7e74c2e4430c163b5ef10617346fda1fbf91ea3d8bc70db68ef55d477ccd93fb"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_010.kml",
+     "sha256": "bf60b8cb2596a274fee8b2b4a8aed6f0bb14dd2b504a35d54cad91fc8a375cab"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_011.kml",
+     "sha256": "387e96d0162429ab4b4bba3673c310dd60e63b0274e579c5eb46c0051a6faa96"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_012.kml",
+     "sha256": "63847ce0f5ae4b660741c2fe9beaab6ad2b5ab2c65b6a07b6c1dc9fb115ecdb7"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_013.kml",
+     "sha256": "e1b228a0c55771b045420c8a9fd9a52d856141599f45b49cb735820a107be72f"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_014.kml",
+     "sha256": "951c3eb1e2f73ab3276b9450e70bebda4c3d74505d9818c45388c621a0afa5dd"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_015.kml",
+     "sha256": "fe8168eccc667f107e84fc1dad3decf076651e2d05fe0e7fc406dca7045b8864"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_016.kml",
+     "sha256": "83c7778087d4ce73e7c0ec7e68e730fd0197e4705ed2a8667ed5843ad2a8e847"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_017.kml",
+     "sha256": "49a22b66e5cb5bf1a0d6eb52b75fbb5134f55c949bb66cc8cc82fcb0fec39e08"
+    },
+    {
+     "bytes": 1446,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_018.kml",
+     "sha256": "0d37d1f96919f6e882dfb980c6be323d6f83daf9f0f37d59511b9ed9037588e6"
+    },
+    {
+     "bytes": 1446,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_019.kml",
+     "sha256": "9472266cb7c89db4b378eb38686071d003cc8111528ebade1e373df0e16cf621"
+    },
+    {
+     "bytes": 1445,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_020.kml",
+     "sha256": "eb952d171aaba7a5927ff09838176401086878f82719ca4143612a3e5156ff6d"
+    },
+    {
+     "bytes": 1440,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_021.kml",
+     "sha256": "1502e5c445c2afbfd15e45e8123bb0092d8b31d709a4a6ccff008134683667bc"
+    },
+    {
+     "bytes": 1396,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_022.kml",
+     "sha256": "830dbf23a37fdca4be69f329393c3c4c3378fbd6d75d6d7cf802d2f352ee47a5"
+    },
+    {
+     "bytes": 1401,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_023.kml",
+     "sha256": "73641298eaa368d23ae27938a0105dd68f65ba13fc0382668f281cfc1da8c5b9"
+    },
+    {
+     "bytes": 1450,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_024.kml",
+     "sha256": "6d7be1b9a2ec5b6113f9a09c10a69caccbb27e4abd7601f2d3345cd5f2620672"
+    },
+    {
+     "bytes": 1455,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_025.kml",
+     "sha256": "77980480cb6e008eaf0e29683102c00ba01b082a0f502a7ce44a157ec79af8d2"
+    },
+    {
+     "bytes": 1456,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_026.kml",
+     "sha256": "039a1ddac44cd8c1987b9a137886b81f15bac4ddb935702790dba988163b8c94"
+    },
+    {
+     "bytes": 1456,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_027.kml",
+     "sha256": "b76fa5fe51aa14515dadd1471867f3d35dee0b6fa97ad1f2ab641a713340e459"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_028.kml",
+     "sha256": "97578cdb8b4d3516f509299123543aa2faf365020db6b6042bf1fd02b7c29688"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_029.kml",
+     "sha256": "4d828b5d9c2586cb871dc9a11b053407c6ff48242eaefee4016625da487241b0"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_030.kml",
+     "sha256": "eef8aff416a9ad154c55600d992c6c6e00d24c146fbcb2fb6c8e60618a294cfe"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_031.kml",
+     "sha256": "0e011fcf203d5032447ad4bc2e3601fb260bdab5aec32eedad773d5f6ede5c94"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_032.kml",
+     "sha256": "2f35c4a1a60bdf5b1e35c7a49816768706116a039d6b1f56770ad3981bb03927"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_033.kml",
+     "sha256": "cabd27eab34488a4e86b46abbbf71b2ac53ccb97c3083ff2c6bb405b4ba18369"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_034.kml",
+     "sha256": "e53cceec4a7004e644a763dbd9945cc13e32921ffeb47fcbe3ba54c66cd82f44"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_035.kml",
+     "sha256": "3e79498d258ee1cbe8bfed6a5a35c323630b3052f2e49d2e079fd07d18048fd8"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_036.kml",
+     "sha256": "bbbe9c0c3f5c1ba4bbfdae898c163aafc5713e0d14e7dfeeba99d21ba076f5c1"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_037.kml",
+     "sha256": "1e3f4f3e21c6bf031e51bbaa4f71a50af78c65d1da8f38c003f9012b43bcdf9d"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_038.kml",
+     "sha256": "a3261bd78c4be2774d3b3088e977fc2cb5a151d7bb109843bdbd1f116d283c9f"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_039.kml",
+     "sha256": "bed3b4eaee82067a6fae3d10f2287d6fbf76c92a689dd6ab4a067d5ef53521b8"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_040.kml",
+     "sha256": "089d04e89d9cf641e0ecdb96144234e1d60cb4e1a98f6d2c88a4b311121482c8"
+    },
+    {
+     "bytes": 1456,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_041.kml",
+     "sha256": "cd54f9038645a7382f39599ec0d6e04ad3aeeddb648723a99dc9c87ac0f86f87"
+    },
+    {
+     "bytes": 1456,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_042.kml",
+     "sha256": "51b3121bf1a130f2aa6bdceeeb2516212e3fd65acad2ed7a2f5755fd9ff9e20f"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_043.kml",
+     "sha256": "64e0364a767a3285f06a7f76045fb12dee38c4d16084014946a0340749f505a9"
+    },
+    {
+     "bytes": 1460,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_044.kml",
+     "sha256": "135b61f05af55f1ed5950f166e1feab26428a9ff3dc6138207b6d2307f1c8d44"
+    },
+    {
+     "bytes": 1416,
+     "path": "wind_global/generations/a34adaa2fffa0831/children/child_045.kml",
+     "sha256": "e8a764e38ad5225b568d4cbe56fe1e55162fd78732f79a1343547fbbe691b519"
+    },
+    {
+     "bytes": 13482,
+     "path": "wind_global/generations/a34adaa2fffa0831/parent.kml",
+     "sha256": "5544d41260670547e9651a6b3f0fce6e0685bd8af72dfeb6e8be68ff9a3fdf60"
+    },
+    {
+     "bytes": 6935,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_000_t0.png",
+     "sha256": "f136a10850da1c2d1519fda16ce457ed4e9898d32d39a92d4e07699ce06fd655"
+    },
+    {
+     "bytes": 7637,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_000_t1.png",
+     "sha256": "236e0c94db9a016eb67f3d076362804960da6d0a372a884d00697e254a712989"
+    },
+    {
+     "bytes": 10754,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_000_t2.png",
+     "sha256": "c88c9c84501affbf0f20e165b2d1a4664acb36961504d44efb0cb2f6c409aa4c"
+    },
+    {
+     "bytes": 7457,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_000_t3.png",
+     "sha256": "2b339fa912b10d547016f65868cd140e648a0553d8487d5e17280b8022974e05"
+    },
+    {
+     "bytes": 16225,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_001_t0.png",
+     "sha256": "66cc6ae9c5f88b73692894fa533715821fc89f41c16bd79a68a4cd8f055aceeb"
+    },
+    {
+     "bytes": 15010,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_001_t1.png",
+     "sha256": "a0ecc47f58b209945a9fb82740dad8302a3b571bb99071fb2058bfea0a75f97d"
+    },
+    {
+     "bytes": 12657,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_001_t2.png",
+     "sha256": "daee62aebfec61a7adc34321072706159fb1ed86388ac35de68e2a12e6879c99"
+    },
+    {
+     "bytes": 10892,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_001_t3.png",
+     "sha256": "ec0e58322e4645f57cdde7d4941aaae40964dbfae809922e661a76b73d1c9b74"
+    },
+    {
+     "bytes": 21321,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_002_t0.png",
+     "sha256": "f844308a11346ad7eb2be9b5968c8870bc6e1be298375b47776f879f75522750"
+    },
+    {
+     "bytes": 18344,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_002_t1.png",
+     "sha256": "49efb26f744fe360e2e6ffaaf978ddcf762ab14f51de0bc6558cd915df15c529"
+    },
+    {
+     "bytes": 17308,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_002_t2.png",
+     "sha256": "46e697fe247d1a40b3c7e31276e3b2c6146a14c43ad71e2073c6be8c057ccb7a"
+    },
+    {
+     "bytes": 18690,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_002_t3.png",
+     "sha256": "27e86cef997f33e02c5dd56f8683e90504c24e78727dd0c353021d0d73bb5057"
+    },
+    {
+     "bytes": 20422,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_003_t0.png",
+     "sha256": "0c1366385cbde79aa50ccb60f57006ebd60150064c8ad1a4a776fceecfacd675"
+    },
+    {
+     "bytes": 18819,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_003_t1.png",
+     "sha256": "6f840988c0e637e52a5895062138da3886d9ab2afaa1088f2897ae8db7983b78"
+    },
+    {
+     "bytes": 20279,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_003_t2.png",
+     "sha256": "0c3cf9e20f7f09d3a3151107759af0bf4c1ba9a9db68a99dfaf28cc6d94db72b"
+    },
+    {
+     "bytes": 20137,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_003_t3.png",
+     "sha256": "c47eb946536047ab95fc16e267d7b103cac0af7dca8d246a83ee045b31a17676"
+    },
+    {
+     "bytes": 20338,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_004_t0.png",
+     "sha256": "0d5f84a075849d11934d978f09021eecd63ac73013195d5ecb61a2e3d17859cc"
+    },
+    {
+     "bytes": 25121,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_004_t1.png",
+     "sha256": "d595f2a6b76b1bf538d9e82d02065a5889ea6cdc34f96c1457c7796d7a8aeb38"
+    },
+    {
+     "bytes": 27252,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_004_t2.png",
+     "sha256": "1bdad3a86bf0b2d16fa924fcc9776ed3b179c2e16ea4cfc9fcee42ef8528dec6"
+    },
+    {
+     "bytes": 22056,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_004_t3.png",
+     "sha256": "a9dc87a258a04f938c19647b6a0880bb9b732865549c3d71a98a6da0cc1b690b"
+    },
+    {
+     "bytes": 21546,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_005_t0.png",
+     "sha256": "f1929d8d2be26bd2b8caebeb7098619e7af58a4f8f036012f4e20ce63203ce79"
+    },
+    {
+     "bytes": 27162,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_005_t1.png",
+     "sha256": "f17ab4cb9ffb87f241ef295bb07811ec78e6c3fa3d98cf559038e55f55faac3a"
+    },
+    {
+     "bytes": 30112,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_005_t2.png",
+     "sha256": "04187cb9fdaea2039b5fb70da4b4e42c0b0447ed3f303be2a615bef32146dd8e"
+    },
+    {
+     "bytes": 24213,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_005_t3.png",
+     "sha256": "d8c4ef14c58f7f7fa05da053637b26769760224b9081643cef54d65b78e5925f"
+    },
+    {
+     "bytes": 24717,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_006_t0.png",
+     "sha256": "1c32dc3ef7aded17589457c086684acc389c1156bb4634e31d80b3bcd25fc259"
+    },
+    {
+     "bytes": 28900,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_006_t1.png",
+     "sha256": "2d89b0a598f2933449346368fb5e319ae184d001e5fca59a26163797015bae99"
+    },
+    {
+     "bytes": 30622,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_006_t2.png",
+     "sha256": "a5300119afd0fd1843162607e1395adc20f7fb8b62aec48ed91e69be7292396e"
+    },
+    {
+     "bytes": 22679,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_006_t3.png",
+     "sha256": "314ba7ef7b38459356461b1ea79bdcb73f7c77185ab60e52b0d93520ae9f65bf"
+    },
+    {
+     "bytes": 29155,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_007_t0.png",
+     "sha256": "031c989314f75085f2be6f4b5a02c6083ce490e3e7b088b2c979790ed2c86a5b"
+    },
+    {
+     "bytes": 27888,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_007_t1.png",
+     "sha256": "317d426d9ddac09032b500c7adfb80fecfeb54d5164e3cdb2af47f8fe6287385"
+    },
+    {
+     "bytes": 28255,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_007_t2.png",
+     "sha256": "bf89f978b2074c84b85200a6d2ed0db3c2f84e476c4b7b1fd94ad028599406db"
+    },
+    {
+     "bytes": 25684,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_007_t3.png",
+     "sha256": "41a5bcc4eece6dedfa6bf69757beab2ed15c5706474350923de99b7cfe76a1f7"
+    },
+    {
+     "bytes": 29279,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_008_t0.png",
+     "sha256": "d495bb32beb38b1bdb2ba11b8352b036332897c07e2fd8fcb0d3480921bd94c2"
+    },
+    {
+     "bytes": 28414,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_008_t1.png",
+     "sha256": "bebc29f8764bc94b5dbd2f7b45cf29483e491a4ef9239605fd2e12a56dc5ac9e"
+    },
+    {
+     "bytes": 26195,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_008_t2.png",
+     "sha256": "1a8fab95f4f6b3fd57a08bb8967e2b53dc834427d40316920ac177fbcbda2243"
+    },
+    {
+     "bytes": 25534,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_008_t3.png",
+     "sha256": "e58b89ca54ffb3952ff8d73abf936f65a58197ddb9bd1f5e0a01a0685ecf88ea"
+    },
+    {
+     "bytes": 27484,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_009_t0.png",
+     "sha256": "d8c57386dd28eb75e6290133d64dacfb2e5c6ee70a489d3601d892ace7c8adbf"
+    },
+    {
+     "bytes": 26134,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_009_t1.png",
+     "sha256": "07647879071271b57fa5c02e83817ab8d682bf40088d97c6a98d81afcafcb9ab"
+    },
+    {
+     "bytes": 26919,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_009_t2.png",
+     "sha256": "50a787974e9dc17ad7d950770167561136a0c17696887d67ffc866ccd5aab43f"
+    },
+    {
+     "bytes": 26102,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_009_t3.png",
+     "sha256": "b54e3b4d32388ea5e3c026d32911188426adb0309cca66023f5944a0f93610c6"
+    },
+    {
+     "bytes": 28771,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_010_t0.png",
+     "sha256": "3689ef8b05526825f63343b550e3cbe8d97c71600976476d107a056ebc990be4"
+    },
+    {
+     "bytes": 30849,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_010_t1.png",
+     "sha256": "c571329456d68d529b79d7c28c15a3965fe05b8a0a1ce9928872245820d0bc04"
+    },
+    {
+     "bytes": 29349,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_010_t2.png",
+     "sha256": "8a015c5f215709410357b12904ed241d0235c4cb776f01bd966271722398c392"
+    },
+    {
+     "bytes": 32270,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_010_t3.png",
+     "sha256": "2d8a944c10e0de496ce1f26ed2f89af3ce2d84834a405153bd35dca2ee849df7"
+    },
+    {
+     "bytes": 27702,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_011_t0.png",
+     "sha256": "4ea6a42057f7b250e39ffc9bf7dec0d793d702bc2eee6f08b730610216d7adcb"
+    },
+    {
+     "bytes": 30086,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_011_t1.png",
+     "sha256": "842be19343062ebf2a5820ec38835cf7225d974575ee98bd7ccf48f723330244"
+    },
+    {
+     "bytes": 36185,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_011_t2.png",
+     "sha256": "2c5f465b15c3ea0a6db82bf275b022bf599feae865d7d13b3ccd9fbfbfd776d8"
+    },
+    {
+     "bytes": 31308,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_011_t3.png",
+     "sha256": "1cb5aebd96548fdbd2f19d801bfe8842ebc005b1f3c75664eecf0cd8cad0fe63"
+    },
+    {
+     "bytes": 30913,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_012_t0.png",
+     "sha256": "b3fa5fc419b0998270177f3789c85df3e575cadee7eccce307f37aabc2c12594"
+    },
+    {
+     "bytes": 29357,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_012_t1.png",
+     "sha256": "fcfbc651864952b99c8c36d42bc02ba777bdadbe8ec861d498306a21436885cb"
+    },
+    {
+     "bytes": 37421,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_012_t2.png",
+     "sha256": "2be3cf9f441b4f3be7e3aaaa91bc73fab1a574909d0b963f25fc4878d9e3d26a"
+    },
+    {
+     "bytes": 27041,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_012_t3.png",
+     "sha256": "fab48ca1fb3ae18d558d5c6efd9ec2d5d37ee58021de66fb98c664ebd108e239"
+    },
+    {
+     "bytes": 32204,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_013_t0.png",
+     "sha256": "e5d63f2372ab5a4a35d4fc33a22ffb66510ee3680ca8a1cbc3ddcc3b355a5240"
+    },
+    {
+     "bytes": 28129,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_013_t1.png",
+     "sha256": "c3c27eb2d01327ee5e8ae9915c90da99fdee46e1f9e32305e2af0df20b2aea8f"
+    },
+    {
+     "bytes": 36157,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_013_t2.png",
+     "sha256": "49764e9c70e2d69023b1809f3ab35a8ed968b2273ccb81a73c10f5ef016f295c"
+    },
+    {
+     "bytes": 31658,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_013_t3.png",
+     "sha256": "cc9b03272708fc4784e9f7ae5abe41a0aaccd0453c2683ff4edea58bd3ff7eb2"
+    },
+    {
+     "bytes": 29271,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_014_t0.png",
+     "sha256": "7d656e29969e149ec03b26af6e11f0e82496f47ee2d4dd293ae4fd5c046e2286"
+    },
+    {
+     "bytes": 28869,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_014_t1.png",
+     "sha256": "acf3448eb456d7acb1737d7bcc481298e9b035ee2ebeb61f42f0d52e479fb1ca"
+    },
+    {
+     "bytes": 33812,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_014_t2.png",
+     "sha256": "fae4aba3f2bcaeaec68a3ad3db1c867b2bb37b2c7844c195e0e446a36871c063"
+    },
+    {
+     "bytes": 28464,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_014_t3.png",
+     "sha256": "9b18234eb9e1415158504600ab946ea27ad1c9f30ce883f741dd5def51d29277"
+    },
+    {
+     "bytes": 28961,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_015_t0.png",
+     "sha256": "540e11789f15c0d6e68e3225773fe798eb778c5f0a0d7abef061a3cd44d48272"
+    },
+    {
+     "bytes": 27306,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_015_t1.png",
+     "sha256": "a1dd69b250a867efe2f4ade9b6f962b14339282efee00e8a324a8511b4035805"
+    },
+    {
+     "bytes": 31259,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_015_t2.png",
+     "sha256": "da0b7077ae4684a3e9b4f4e55a8bf1aadb7430470fa4ee71b00337dbd2302fe3"
+    },
+    {
+     "bytes": 24672,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_015_t3.png",
+     "sha256": "20417a47779302ebfa737a7d7137cafcedf9ef0a3c8b74db62314ed0c168e61f"
+    },
+    {
+     "bytes": 27154,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_016_t0.png",
+     "sha256": "3ae9affdf7edc38f28551c67f2d99aa64c3f9d1fe4bac505c230973184959b7d"
+    },
+    {
+     "bytes": 25249,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_016_t1.png",
+     "sha256": "1c81011d3f36358edffc54abc3f2d3b086f757fa4d8a3edf7fd256cc22bcc96c"
+    },
+    {
+     "bytes": 31207,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_016_t2.png",
+     "sha256": "f20c9d3a459575622163be82803a30f0f3c1863526bb8080516d987d710f909a"
+    },
+    {
+     "bytes": 25498,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_016_t3.png",
+     "sha256": "b96fd4f4c35fe94f05df25666d7623206d448b929891b476fa22a6d8602eef94"
+    },
+    {
+     "bytes": 23324,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_017_t0.png",
+     "sha256": "3e3c92e7d51d8a12b5be05ae219fcec0e3e6ee38447b3345d0ee8faaa0929aae"
+    },
+    {
+     "bytes": 23451,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_017_t1.png",
+     "sha256": "3f3f5b6ca8ea82033850cbeb715ca0e72676ba955123c46288aebfd7f02c1dcf"
+    },
+    {
+     "bytes": 28822,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_017_t2.png",
+     "sha256": "5b34e8403b8084df9239d398d29dbebf7567c6369c855eb71aa2855468e9c292"
+    },
+    {
+     "bytes": 24024,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_017_t3.png",
+     "sha256": "47df9fad20f8cb16c4efdcbd481b4062edc66de785db236c1ae722900a8dd665"
+    },
+    {
+     "bytes": 22033,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_018_t0.png",
+     "sha256": "9a8d02824606c5f4e968be25fdcbc3e1780574e6bec0ee8af2b33b76dc7683c9"
+    },
+    {
+     "bytes": 24830,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_018_t1.png",
+     "sha256": "2c4d9fff2942e9027c4961a82fec1ad0a0aeed22776cb3aba24b7fda5936e999"
+    },
+    {
+     "bytes": 26881,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_018_t2.png",
+     "sha256": "0ade7f3736676a83492f1e11936642bce1bdf08671f259b058a757a6a2b29590"
+    },
+    {
+     "bytes": 23857,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_018_t3.png",
+     "sha256": "4b93fcfdb136b4d314e366926f952e94ad4fcbb9085836c911065f2e4c2d1817"
+    },
+    {
+     "bytes": 22864,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_019_t0.png",
+     "sha256": "5906ee98b0e0f70971d303f27506e215144c1e4827523c6b6bf5bb885d06979d"
+    },
+    {
+     "bytes": 24533,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_019_t1.png",
+     "sha256": "50fb6b6a830cb04721fa47969b19db5a534b49d3db2d95bbbc227034a14ddad4"
+    },
+    {
+     "bytes": 25722,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_019_t2.png",
+     "sha256": "91b94df92b7839f9986af5186420af59a46999a5977f8a85d34fdc95a9b41d77"
+    },
+    {
+     "bytes": 23779,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_019_t3.png",
+     "sha256": "e6478ee152dd52616167be8049461e2a03ce176f40ae05711c82764bd4c4dcbd"
+    },
+    {
+     "bytes": 18924,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_020_t0.png",
+     "sha256": "e64efa9585580e3e605b5c69022865fccbf7a1bbdb39aed379a49caa71dbc9e2"
+    },
+    {
+     "bytes": 26913,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_020_t1.png",
+     "sha256": "35480b5501d649531f2a1b721e0bdc6185eea3319f8898c4efc4e5554f4dd0d6"
+    },
+    {
+     "bytes": 27166,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_020_t2.png",
+     "sha256": "24f922f50999cc8adac4bccfdae1b3cdcbf4b57d41439f72bd06dde3ab6df1e6"
+    },
+    {
+     "bytes": 24410,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_020_t3.png",
+     "sha256": "cc45481e3a03246bdecba2ee1d54acbbf63994c058740a25c71dee775daaa7db"
+    },
+    {
+     "bytes": 19030,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_021_t0.png",
+     "sha256": "b4f4fa3c6c6c4947ccc53da5318ae3f359a25df94ad77481473eada51125eb5d"
+    },
+    {
+     "bytes": 25220,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_021_t1.png",
+     "sha256": "2f0c8ba62c0e310b223186579a241f1d648b415dcbde15df3217713071c9dd32"
+    },
+    {
+     "bytes": 27738,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_021_t2.png",
+     "sha256": "3185ca017b3f2837d79c696b7c952c4dca8874fad63bd74e5a65c4a2eb5c6db1"
+    },
+    {
+     "bytes": 22958,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_021_t3.png",
+     "sha256": "e967dbd4ff38554c9bcfb084c82c5cef92c4ac86e42507e54c62d3df0d59285f"
+    },
+    {
+     "bytes": 23789,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_022_t0.png",
+     "sha256": "71e08bacb611fb847c3eee9fe12bc605465356dd04ae475d811ce5438b87fac3"
+    },
+    {
+     "bytes": 24695,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_022_t1.png",
+     "sha256": "70c824736ffea561f077a5a428b3a3f048bf56c9b3c1b2f77893d6861e81069c"
+    },
+    {
+     "bytes": 25749,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_022_t2.png",
+     "sha256": "2de32032004282cebbfd2179bd5fd5ffc2eacb00fe6564846cacc1ad407cfda2"
+    },
+    {
+     "bytes": 24408,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_022_t3.png",
+     "sha256": "8bedee776d89a96242e2cc0987ed5e9d7a68dfefda19e43f24ef73229c375801"
+    },
+    {
+     "bytes": 28507,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_023_t0.png",
+     "sha256": "97ba63fed5e9b728391a768374556e3cd917f5733f83529e3cf391c93240cdd3"
+    },
+    {
+     "bytes": 27397,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_023_t1.png",
+     "sha256": "76cb8abf42df61af751ca3dcf8fd8ac97f4a45584440eea86793d114da55b007"
+    },
+    {
+     "bytes": 28098,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_023_t2.png",
+     "sha256": "9ffe415eb23467531085c6483a8681c6038a80a7cad06557188285780fde0dd1"
+    },
+    {
+     "bytes": 28528,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_023_t3.png",
+     "sha256": "79e359d6480158b7a65c2953ec2bb6e3386dffe144be2ce10ef9cfe4db698547"
+    },
+    {
+     "bytes": 27976,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_024_t0.png",
+     "sha256": "d332c6fa38c8b6e7ffcb0f30bc7bd777216956017e88fcf9b1aece7935837314"
+    },
+    {
+     "bytes": 25676,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_024_t1.png",
+     "sha256": "888fd94403550c0a61a076a1938783e64feacc98876d30efd572aaad18aed876"
+    },
+    {
+     "bytes": 27573,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_024_t2.png",
+     "sha256": "e1674dd2cb366a42e1b3f375370faf9fc7eaa4d620a2426550c725ebe48932ee"
+    },
+    {
+     "bytes": 32022,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_024_t3.png",
+     "sha256": "449d8a8da1d864895ee40cdb3a966fe0fe643e5d6d24dfde6176699a11ae96e7"
+    },
+    {
+     "bytes": 24765,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_025_t0.png",
+     "sha256": "1730735c67ce732114e62a46898311f8cc9bf5ca662a7320c2cf81c63792e1dd"
+    },
+    {
+     "bytes": 27052,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_025_t1.png",
+     "sha256": "701958ab6df8551d28ea50202a77e8b6b26788c9139aa1ab0108a238610e0c21"
+    },
+    {
+     "bytes": 26297,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_025_t2.png",
+     "sha256": "c1609cd88c286a32c03af71905422a1c9f646ddb65c0279968a29df3c02d50d9"
+    },
+    {
+     "bytes": 31614,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_025_t3.png",
+     "sha256": "da23b02fcf8dbcde5e6afe61d9b6465feaadebe3f994a1fb9ecbcaf4e31f4d84"
+    },
+    {
+     "bytes": 23242,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_026_t0.png",
+     "sha256": "7799dede63bd2b3af6c1cdf2cc9ea3e149458f9e935f71ec2becd1b5bdd7e3e5"
+    },
+    {
+     "bytes": 27579,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_026_t1.png",
+     "sha256": "eac5519b4ca4075fc78009606732e25175f511e34e4c03e5ce23a0385b7a469f"
+    },
+    {
+     "bytes": 26513,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_026_t2.png",
+     "sha256": "c37500569d7be080c002e6e42fd388e5a18c789dfa736b3353eeb88fef1fd040"
+    },
+    {
+     "bytes": 27943,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_026_t3.png",
+     "sha256": "834c839cd8c7b442fcf46908e4340ffdda1ff87fc8ba24287834a120c47d16a9"
+    },
+    {
+     "bytes": 25363,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_027_t0.png",
+     "sha256": "0475d54df0099e9b0e172d1f47593932f9e8bb18823bff311b0c525ae9f8329a"
+    },
+    {
+     "bytes": 29985,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_027_t1.png",
+     "sha256": "a63555c000d1f61afe40057de7d436c8c9dc9631211fa1aea52ea7902d615d73"
+    },
+    {
+     "bytes": 29089,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_027_t2.png",
+     "sha256": "c0ff4590cf9e4f551eb1ec11ab2e8068df4c49080323b9ecffd4c67e613d1acc"
+    },
+    {
+     "bytes": 27338,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_027_t3.png",
+     "sha256": "9936b43e6f1d3bae652ff72b9f263d2ad8a2298798652b29e626bc2f80b8fbb3"
+    },
+    {
+     "bytes": 24714,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_028_t0.png",
+     "sha256": "4d2d497a131866966cacf90300daf1e77bc4cb2eba5cee5286e206882932141e"
+    },
+    {
+     "bytes": 27167,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_028_t1.png",
+     "sha256": "e4a443a3e237a49e61fb06b43a64724634f2823508a41e5a2bdc98a9703e7ca6"
+    },
+    {
+     "bytes": 31177,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_028_t2.png",
+     "sha256": "d8fb5a18776eee668ba2bb6bc1494e96db4e4280e35e1961fd7a0e440fd62801"
+    },
+    {
+     "bytes": 27442,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_028_t3.png",
+     "sha256": "0f7f61e63bef48d4095392f48d3e7f5b91b0b7a58b7db9624be5850430876793"
+    },
+    {
+     "bytes": 22205,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_029_t0.png",
+     "sha256": "bedc8835fda513fc1b669f5022cd5ce2984e700a72c6bd766f873b9a98a62c8d"
+    },
+    {
+     "bytes": 28217,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_029_t1.png",
+     "sha256": "4a3ce122d55778b8a651d8397c5e868a4e1e338a99362abd68bec4bd4b7cf4ab"
+    },
+    {
+     "bytes": 30177,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_029_t2.png",
+     "sha256": "14bc7b65a80c91a694d0faf56911ee2a8020d59cbdf52185b24c2e836e91d74d"
+    },
+    {
+     "bytes": 28412,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_029_t3.png",
+     "sha256": "68b01470dbce3122a8b22706d45bfe93df7f8c0852fd02ff766f58c89b9167ee"
+    },
+    {
+     "bytes": 22759,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_030_t0.png",
+     "sha256": "f4c489a66da97d5fbac020d3defdce76bb001027c81e5327f86b5aa878f679ce"
+    },
+    {
+     "bytes": 24720,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_030_t1.png",
+     "sha256": "8ab818bc15c70596538153c0fa723c46d64b57304a7dd4f735e4acaebedd70b4"
+    },
+    {
+     "bytes": 28834,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_030_t2.png",
+     "sha256": "9584290278def345db5114040babca050588c0f9aaf79f99411b4cfe7c6a609e"
+    },
+    {
+     "bytes": 29388,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_030_t3.png",
+     "sha256": "1fbe6dad5b40b0637a99b58d622855a34ca07bbdb1b8d09c7a7d4b48b774103a"
+    },
+    {
+     "bytes": 24160,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_031_t0.png",
+     "sha256": "4cd40dc901151d78ab4ccc50e4d554ad9cc64fed9829d4b59b71e8d025dcf825"
+    },
+    {
+     "bytes": 29290,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_031_t1.png",
+     "sha256": "b285f7e93df0eb6d8a6af7a7448300dd83877f2fe3ac1413adea6e5feaef56f1"
+    },
+    {
+     "bytes": 24965,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_031_t2.png",
+     "sha256": "ab0c0a45d1735688ce7f8a5bb483dd064d1f0fefef1f2880ae380be6c7269944"
+    },
+    {
+     "bytes": 30209,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_031_t3.png",
+     "sha256": "bde96494a81afe3b50e461a3d4db47b47ddc8e6ece11c64597571ac07a09746a"
+    },
+    {
+     "bytes": 25743,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_032_t0.png",
+     "sha256": "305f742bb64dae48d2a04e145016ef578cc1750638d258d09f3a9ebe8986eb6f"
+    },
+    {
+     "bytes": 24792,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_032_t1.png",
+     "sha256": "448f4a4bbc5fca2fb19f09b622732b23b8a9dc19d7c55f42017e2b39fe41dbf2"
+    },
+    {
+     "bytes": 19106,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_032_t2.png",
+     "sha256": "99aa4f481999eddf92cf897eda4052742dbc5680f203d72e736b5768bcb674e3"
+    },
+    {
+     "bytes": 25184,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_032_t3.png",
+     "sha256": "d1e382cba0859e837cc3c4331ac06ca9eea8a50ff558b0e0d3ec7c6d92f3ab6d"
+    },
+    {
+     "bytes": 24846,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_033_t0.png",
+     "sha256": "5b17dea48b3886d3492fda6b1fde3de262652120fceea631f6f44c6c2658afff"
+    },
+    {
+     "bytes": 23272,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_033_t1.png",
+     "sha256": "38925bfd05595c4e3fc81886b7945a8cf8dd085eb4fc40d4e0f3a61463789995"
+    },
+    {
+     "bytes": 24064,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_033_t2.png",
+     "sha256": "8211cbc93cf06ccdb55c9c9baeb9024b5cb41ad13817f159ccb9969576d7d796"
+    },
+    {
+     "bytes": 21173,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_033_t3.png",
+     "sha256": "216c1461989ee85e473d709f6222132ddc976f74df462b05d718675c490fcef8"
+    },
+    {
+     "bytes": 23238,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_034_t0.png",
+     "sha256": "9cd3a8d50d74e123f507643c05d4a3c225cad52a54f24bba94aab1bd5816e2bc"
+    },
+    {
+     "bytes": 25255,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_034_t1.png",
+     "sha256": "50e75d4880e5599ce12f4dae95a9416b8091226a2e66140521a5549b27b866e5"
+    },
+    {
+     "bytes": 25009,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_034_t2.png",
+     "sha256": "ff6a7ace4b12230476c8b9010e1e3add12d41a828011f9284a0b6d2c2fe27215"
+    },
+    {
+     "bytes": 20892,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_034_t3.png",
+     "sha256": "e146bb9108d2a5eb197d4d980c3e590fb73eebd3e5c95d53cc0f14e18cb87b12"
+    },
+    {
+     "bytes": 22291,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_035_t0.png",
+     "sha256": "2049e08c3f9485ed9231236c1d564f42d29b07f3bde24866d57c09899d309b5c"
+    },
+    {
+     "bytes": 20987,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_035_t1.png",
+     "sha256": "b96fe5355fc744323aa9c8a93b600fc5dc7e2b24db243a46583d8bd97ed4cbf1"
+    },
+    {
+     "bytes": 22860,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_035_t2.png",
+     "sha256": "107e376270ea6def68635e37b85bd11952c7bff8938682d133e7e849f66d8f9a"
+    },
+    {
+     "bytes": 18920,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_035_t3.png",
+     "sha256": "92d5ae5be637dc475d75bd3f46573f0525592e77dad34a4a2869960efc02543b"
+    },
+    {
+     "bytes": 20141,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_036_t0.png",
+     "sha256": "bcdaa7fada9b638b65a141218d811d071bc294f4dab45b5e7f524ef9a1566902"
+    },
+    {
+     "bytes": 20192,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_036_t1.png",
+     "sha256": "d2d99691be73b54d440b16cedc80ed60135d8fcdcbe6ec301e4f8f9ce466c692"
+    },
+    {
+     "bytes": 23948,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_036_t2.png",
+     "sha256": "f2969059a125aa3a1bde959cfa9e7958c26f023bac23d44278c63760462102eb"
+    },
+    {
+     "bytes": 21458,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_036_t3.png",
+     "sha256": "d0fbe99ab4c2d8d3a2e74b5569d79c61a5856f73284ac9abfcdc98ea073b7007"
+    },
+    {
+     "bytes": 19111,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_037_t0.png",
+     "sha256": "76aa50a36d197c4b540019e3c9550e58b5917f540feb0f69ac39e8f9d235fc72"
+    },
+    {
+     "bytes": 21564,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_037_t1.png",
+     "sha256": "6825c94d33685262d2eeba122b663a3d56b029dc880492cce05b1e51c4df41b5"
+    },
+    {
+     "bytes": 24092,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_037_t2.png",
+     "sha256": "90bb74de1661c11a1370d7b1426d1659ed3281c45a52dcadfa0d2c2898a7b94a"
+    },
+    {
+     "bytes": 23147,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_037_t3.png",
+     "sha256": "f470e1e38799dc9da26d7ea947f7d2e11f3ac17f11d35baae2ea12a529afde18"
+    },
+    {
+     "bytes": 18273,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_038_t0.png",
+     "sha256": "e0ccf73fd371ef4a11e1d1dabf7a787c2487de2422ead6d4cf4c785c388e9d55"
+    },
+    {
+     "bytes": 22181,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_038_t1.png",
+     "sha256": "fde88f43b51fb8e1539d52eb47ea4dc200b101980c938ce88ab796ee671d89a3"
+    },
+    {
+     "bytes": 22352,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_038_t2.png",
+     "sha256": "d51ddc73bd5ca19d15a3d326b9442503e52a716d6ac7a38454fbecc227aa7304"
+    },
+    {
+     "bytes": 21919,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_038_t3.png",
+     "sha256": "914490a279df93c5dec39dbef25ddf1845153590fa36dbcf63813d0ba22dff42"
+    },
+    {
+     "bytes": 15179,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_039_t0.png",
+     "sha256": "448193399a73b79c2bdfaedda2213dfe9d4c458eff624ec88f0a0da1708a571f"
+    },
+    {
+     "bytes": 19992,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_039_t1.png",
+     "sha256": "ac99a8797ea0313f59571a93eef367b49dcd825a0335ff0fa33c5e3391d466ed"
+    },
+    {
+     "bytes": 22007,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_039_t2.png",
+     "sha256": "148658a60e6d132c50492bd468c4e17728b51061510c2575946fd86ee2672c63"
+    },
+    {
+     "bytes": 20646,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_039_t3.png",
+     "sha256": "ec272e9d6ee01d2c3548f5b8b9703400d08e84d07b9acee70fb6c1892643275c"
+    },
+    {
+     "bytes": 16006,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_040_t0.png",
+     "sha256": "50bfe2b26c73b3a2f4ad412400009fbb2819a3598cc736e8e52539c808d108e1"
+    },
+    {
+     "bytes": 22530,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_040_t1.png",
+     "sha256": "c13738d5d58c6fb1c033b95c71978313ff65893cc07a7fb55d6c94a431721b90"
+    },
+    {
+     "bytes": 17234,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_040_t2.png",
+     "sha256": "d3ef20970e0a164aca9a9577b84c8ca8527e496c96584a1c61771fee130de962"
+    },
+    {
+     "bytes": 25540,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_040_t3.png",
+     "sha256": "751fec10ec7f7b8f01a220e285cd435cebda8749778f093b6a76a641ab5f13ce"
+    },
+    {
+     "bytes": 21815,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_041_t0.png",
+     "sha256": "9169e7b4eea7c6d3afd9c5b9a5be4f589588930e112b137dd9af89a654449d71"
+    },
+    {
+     "bytes": 23409,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_041_t1.png",
+     "sha256": "817f580e3f64d1d9cba70e4b5e0b4cfd76c1f80aefd6fed68b00b515745f6d54"
+    },
+    {
+     "bytes": 17026,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_041_t2.png",
+     "sha256": "d5526906a531c86f8c2240a71698e0a509269eeb81cf3fd920bf721a0f96d6f0"
+    },
+    {
+     "bytes": 24849,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_041_t3.png",
+     "sha256": "6d3d66c441f29465b5389a46c28469d92d1ded1d6eeb8b3fe855669890597ff8"
+    },
+    {
+     "bytes": 21564,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_042_t0.png",
+     "sha256": "a92a88d05c6a3da05865873d8860f5b582bd0e6cb5a574a36352ebb6761c0e30"
+    },
+    {
+     "bytes": 17360,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_042_t1.png",
+     "sha256": "28d29ea4e75f04017d8c7ba923853c24a7bca77a0129ae02655d17cadf088667"
+    },
+    {
+     "bytes": 13619,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_042_t2.png",
+     "sha256": "1687a5e1071f602ba927bc3bb74bf30d52b3a23373762864e5b351877bd092ad"
+    },
+    {
+     "bytes": 20058,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_042_t3.png",
+     "sha256": "1b1e8ca0394be63bdb7226c918f1e27c3fe4076c77e2474382b975696b9970c8"
+    },
+    {
+     "bytes": 15351,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_043_t0.png",
+     "sha256": "6a0438b3378173f5376cd5066d455e556029d28feda98bb83c73ac6abc558779"
+    },
+    {
+     "bytes": 16265,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_043_t1.png",
+     "sha256": "b703f8ba6fe43f649c3b6edd75a35a7d9eea6684dcedf23103716904484e4b85"
+    },
+    {
+     "bytes": 12600,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_043_t2.png",
+     "sha256": "56442fe4d933bc765be2ad3f01fc0d52c373c1a3d9540452c234534875898210"
+    },
+    {
+     "bytes": 18087,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_043_t3.png",
+     "sha256": "129c289d55905e3e1b49572f2902f8cc2221c965e8740d2f81df0ad2a27199e4"
+    },
+    {
+     "bytes": 10573,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_044_t0.png",
+     "sha256": "369c5e5e78d5be548a36bfbb6ffdef211b292f90cc13460bd55b9486097112cb"
+    },
+    {
+     "bytes": 10098,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_044_t1.png",
+     "sha256": "9b4ffc3cc48f534335ec08049ee312149601fb1df488a80683abe46d2030df95"
+    },
+    {
+     "bytes": 9679,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_044_t2.png",
+     "sha256": "a2d22086ad0370dd7ddc80d23e6d9b4762ea638139a1322bbc97ee25bcddcff8"
+    },
+    {
+     "bytes": 15512,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_044_t3.png",
+     "sha256": "ac33333b138308bfde4d6ba946eb96256c69c8e2f16ea879023ba379203f5250"
+    },
+    {
+     "bytes": 6098,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_045_t0.png",
+     "sha256": "ea5f43202bf785a4833367a3847e4fd50c4743f4ec135f2d32e52fcbce4fcd75"
+    },
+    {
+     "bytes": 10275,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_045_t1.png",
+     "sha256": "8ee91cb303f6cf718a70d0a69039da18af862ba1db45cb74d94e5d327b756314"
+    },
+    {
+     "bytes": 6692,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_045_t2.png",
+     "sha256": "c17032085b6c9cabbeb7a87a3403efbc222501683c1db538e6b47c11980bd757"
+    },
+    {
+     "bytes": 11329,
+     "path": "wind_global/generations/a34adaa2fffa0831/tiles/band_045_t3.png",
+     "sha256": "a12f8ae1125f4166a255e094f205db6918109df04621b43b859e508d404503a7"
+    },
+    {
+     "bytes": 470,
+     "path": "wind_global/loader.kml",
+     "sha256": "36ddb36da480a20979777d78e3060cbdcf895ce97e2f93cd56091303630d2caa"
+    },
+    {
+     "bytes": 1022,
+     "path": "wind_global/metadata.json",
+     "sha256": "0cd977ed3b5d305d4e6d1617ab940d72d09f5d812ed3be307af8f21a403f7b63"
+    },
+    {
+     "bytes": 950782,
+     "path": "wind_na/basin.png",
+     "sha256": "0eb940f95cebc29bb8fa884e67efe104d868d40a7a8ec3333303407d9129b3fb"
+    },
+    {
+     "bytes": 5084119,
+     "path": "wind_na/current.png",
+     "sha256": "2ee69550a823d21be065130207aae6fd312c2cd010989e0b76724c6656008db5"
+    },
+    {
+     "bytes": 53242,
+     "path": "wind_na/legend.png",
+     "sha256": "07017eda15fc905b63c201cfc8b1bd09f720a2d0d4213df6fc3bb0f70bf9b62e"
+    },
+    {
+     "bytes": 6170,
+     "path": "wind_na/metadata.json",
+     "sha256": "e52cc612d8010b6149c299b0ee580212c2f3131458f85bce123fb12ca6fc5397"
+    },
+    {
+     "bytes": 1191446,
+     "path": "wind_na_basin/current.png",
+     "sha256": "b1e19e8e779a3be353db2c7666c99cfa7fb408a049372d92717564e494a95cff"
+    },
+    {
+     "bytes": 65663,
+     "path": "wind_na_basin/legend.png",
+     "sha256": "a96622ba243024a3d7288f8f6adc40c2e2aab66ba10964014b394e9c295e1b63"
+    },
+    {
+     "bytes": 5838,
+     "path": "wind_na_basin/metadata.json",
+     "sha256": "cc7d1c2c5aefe2d16248d6614cf45b0986a23ea72386819ba5f1476f499a63e1"
+    },
+    {
+     "bytes": 536203,
+     "path": "wind_na_continental/current.png",
+     "sha256": "2a98133b6d3d853ad90b1cc973824ea55463cd0ba6c3194fa45bc7e7f65c207d"
+    },
+    {
+     "bytes": 65328,
+     "path": "wind_na_continental/legend.png",
+     "sha256": "c9125fbd22b33fd880fbddc8c3d8021c27020ac620293bf0a50440e1ada4722d"
+    },
+    {
+     "bytes": 6079,
+     "path": "wind_na_continental/metadata.json",
+     "sha256": "53de4190c2aa99663f466d8060b6ab5b08b547f8bcc52e86dfebbea12d4c1dfa"
+    },
+    {
+     "bytes": 5084119,
+     "path": "wind_na_global/current.png",
+     "sha256": "2ee69550a823d21be065130207aae6fd312c2cd010989e0b76724c6656008db5"
+    },
+    {
+     "bytes": 5927,
+     "path": "wind_na_global/metadata.json",
+     "sha256": "bf8dba9299f1937b279705be68f15d784b61a67887b8e6ed63166174f5d2c4d9"
+    }
+   ],
+   "schema": 1
+  },
+  "products": {
+   "cloud_cover_na": {
+    "current_png_sha256": "9baba67b77345a467d60653df637624da022c12f873ad51870d287cd380a509a",
+    "legend_png_sha256": "6731004295500035d539400c7aef04f4a672cddd3f5f0be9c953c2ed62e185e1",
+    "metadata_sha256": "cb37235b2db79d890562de08be9c7bc6a2901c6c9f3d0c4c04fc626944e90342",
+    "processing_epoch": 1798928580,
+    "processing_time_utc": "2027-01-02 05:23 PM EST",
+    "source_version": "cloudIR-GOES-18-20270102T2200-GOES-19-20270102T2200-HIMAWARI-9-20270102T2130-METEOSAT-FES-20270102T2200-METEOSAT-IODC-20270102T2200-VIIRS-2026-11-02-2026-11-02-v8",
+    "version_epoch": 1798927200
+   },
+   "cloud_cover_na_basin": {
+    "current_png_sha256": "08be9098385d88b0d1d449bfdcaba181549123630c8f135cedbb5dbdbc5fc844",
+    "legend_png_sha256": "6731004295500035d539400c7aef04f4a672cddd3f5f0be9c953c2ed62e185e1",
+    "metadata_sha256": "377ca9a56a531a3ed06d2edc77e50164ac2e776c821dd382da22bcaae8d304b7",
+    "processing_epoch": 1798928580,
+    "processing_time_utc": "2027-01-02 05:23 PM EST",
+    "source_version": "cloudIR-GOES-18-20270102T2200-GOES-19-20270102T2200-HIMAWARI-9-20270102T2130-METEOSAT-FES-20270102T2200-METEOSAT-IODC-20270102T2200-VIIRS-2026-11-02-2026-11-02-v8",
+    "version_epoch": 1798927200
+   },
+   "cloud_cover_na_continental": {
+    "current_png_sha256": "f76d2215c0fc2d67562f93490afa23edc533920d703d6e7c4691add0afb87637",
+    "legend_png_sha256": "3ac85cc54e2826ff8510487b93ad1048c8b3c633e928afd952d35122fcc319ca",
+    "metadata_sha256": "35fdc04512fca1469b5871f508a03b29a947743a12fbddac387273a020bf49ab",
+    "processing_epoch": 1797206880,
+    "processing_time_utc": "2026-12-13 07:08 PM EST",
+    "source_version": "cloudIR-GOES-18-20261213T2340-GOES-19-20261213T2340-HIMAWARI-9-20261213T2310-METEOSAT-FES-20261213T2330-METEOSAT-IODC-20261213T2330-VIIRS-2026-11-02-2026-11-02-v8",
+    "version_epoch": 1797205200
+   },
+   "cloud_cover_na_global": {
+    "current_png_sha256": "9baba67b77345a467d60653df637624da022c12f873ad51870d287cd380a509a",
+    "legend_png_sha256": "6731004295500035d539400c7aef04f4a672cddd3f5f0be9c953c2ed62e185e1",
+    "metadata_sha256": "d500395f61fe4250bc5ffaf12c6a3894c29cd85e713da51f7a06546de98d45cd",
+    "processing_epoch": 1798928580,
+    "processing_time_utc": "2027-01-02 05:23 PM EST",
+    "source_version": "cloudIR-GOES-18-20270102T2200-GOES-19-20270102T2200-HIMAWARI-9-20270102T2130-METEOSAT-FES-20270102T2200-METEOSAT-IODC-20270102T2200-VIIRS-2026-11-02-2026-11-02-v8",
+    "version_epoch": 1798927200
+   },
+   "precipitation_na": {
+    "current_png_sha256": "2c04719a224dd0f0ae329e1de8434b197280d04c0e43d4339265cf7dae838787",
+    "legend_png_sha256": "b12ba0ead0e7d16d890469f052c3ba3fdd4f79d5287f119d7139d4a49063f5bf",
+    "metadata_sha256": "3e756718b90bd52a6f42d469a157773afb704918203cce79873c5f286bda1b9b",
+    "processing_epoch": 1798928520,
+    "processing_time_utc": "2027-01-02 05:22 PM EST",
+    "source_version": "na-precip-20270102-2220-r13",
+    "version_epoch": 1798928400
+   },
+   "precipitation_na_basin": {
+    "current_png_sha256": "e61aa767b8ce794071edfd8aa21065d87ab343b15091e0279853e9658d4b5a82",
+    "legend_png_sha256": "203913d51093321825a8b897e9c13f573d8b5376494254f302ba41da2d4324ef",
+    "metadata_sha256": "34541b864b4e69dc9aa87da92b05363ce793f192c3a346086614e762e43a3f30",
+    "processing_epoch": 1798928520,
+    "processing_time_utc": "2027-01-02 05:22 PM EST",
+    "source_version": "na-precip-20270102-2220-r13",
+    "version_epoch": 1798928400
+   },
+   "precipitation_na_continental": {
+    "current_png_sha256": "48d95e689eeead122d60e2c3053da288ada595a162dfd8e90f28f93c8399c5cc",
+    "legend_png_sha256": "a8f84feaae5f29845e7faae7143baed6f3e6f2187161d614994857a1c0ed55b5",
+    "metadata_sha256": "ba8a7d550c854d1fc8493301666b09bbfc27b10a0696f6e70b24968631472ff2",
+    "processing_epoch": 1797451020,
+    "processing_time_utc": "2026-12-16 02:57 PM EST",
+    "source_version": "na-precip-20261216-1955-r13",
+    "version_epoch": 1797450900
+   },
+   "precipitation_na_global": {
+    "current_png_sha256": "2c04719a224dd0f0ae329e1de8434b197280d04c0e43d4339265cf7dae838787",
+    "legend_png_sha256": null,
+    "metadata_sha256": "b7b86a76f14cf41578c12d7f3fbd959abba550aaaad492fdffbd0f0f009a9563",
+    "processing_epoch": 1798928520,
+    "processing_time_utc": "2027-01-02 05:22 PM EST",
+    "source_version": "na-precip-20270102-2220-r13",
+    "version_epoch": 1798928400
+   }
+  },
+  "products_manifest_sha256": "0f0dcae396676c38b8a8e337c56f824c1270f95fff584999736213d3705dbff4",
+  "revision": 9397,
+  "rollback": null,
+  "run_id": "53366938311",
+  "state": "intent"
+ },
  "retired": {
   "condensation": {
    "deployed": {
@@ -2077,7 +4621,7 @@
    "retired_utc": "2026-12-15T01:36:05Z"
   }
  },
- "revision": 9396,
+ "revision": 9397,
  "schema": 1,
- "updated_utc": "2027-01-02T22:18:33Z"
+ "updated_utc": "2027-01-02T22:23:45Z"
 }
